@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
-using Plantry.SharedKernel.Tenancy;
+using Plantry.Web.Intake;
 
 namespace Plantry.Web.Pages.Intake;
 
@@ -17,10 +17,7 @@ namespace Plantry.Web.Pages.Intake;
 /// The committed session is no longer Ready, so a non-committed/foreign session must never render this page.</para>
 /// </summary>
 [Authorize]
-public sealed class DoneModel(
-    IImportSessionRepository sessions,
-    DisplayCurrencyAccessor displayCurrency,
-    ITenantContext tenant) : PageModel
+public sealed class DoneModel(IntakeHistoryService history) : PageModel
 {
     /// <summary>Session id from the route; bound on GET.</summary>
     [BindProperty(SupportsGet = true)]
@@ -33,11 +30,9 @@ public sealed class DoneModel(
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
-        if (tenant.HouseholdId is null)
+        var result = await history.SummaryAsync(Id, ct);
+        if (result.Error == Error.Unauthorized)
             return Forbid();
-
-        var result = await new GetCommittedSessionSummaryQuery(
-            ImportSessionId.From(Id), sessions, tenant).ExecuteAsync(ct);
 
         if (result.IsFailure)
         {
@@ -45,8 +40,8 @@ public sealed class DoneModel(
             return RedirectToPage("/Pantry/Index");
         }
 
-        Summary = result.Value;
-        DisplayCurrency = await displayCurrency.GetAsync(ct);
+        Summary = result.Value.Summary;
+        DisplayCurrency = result.Value.DisplayCurrency;
         return Page();
     }
 }

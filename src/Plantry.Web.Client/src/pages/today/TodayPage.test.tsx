@@ -66,6 +66,7 @@ describe('TodayPage', () => {
     expect(await screen.findByText('Good morning, Rivera.')).toBeInTheDocument();
     expect(screen.getByText('Next 10 days')).toBeInTheDocument();
     expect(screen.getByText('Receipt · 2 hours ago')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/intake/review/sess-1');
     const spinachLink = screen.getByRole('link', { name: /Spinach/i });
     expect(spinachLink.getAttribute('href')).toBe(`/pantry/products/${prodId}`);
   });

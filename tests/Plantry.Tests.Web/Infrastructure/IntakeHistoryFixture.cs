@@ -171,7 +171,7 @@ public sealed class FakeSessionUnitRepository(Unit unit) : IUnitRepository
     public Task<Unit?> FindAsync(Plantry.Pantry.Domain.UnitId id, CancellationToken ct = default) =>
         Task.FromResult(id == unit.Id ? unit : null);
     public Task<Unit?> FindByCodeAsync(string code, CancellationToken ct = default) => Task.FromResult<Unit?>(null);
-    public Task<List<Unit>> ListAsync(CancellationToken ct = default) => Task.FromResult(new List<Unit>());
+    public Task<List<Unit>> ListAsync(CancellationToken ct = default) => Task.FromResult(new List<Unit> { unit });
     public Task AddAsync(Unit u, CancellationToken ct = default) => Task.CompletedTask;
     public Task SaveChangesAsync(CancellationToken ct = default) => Task.CompletedTask;
 }

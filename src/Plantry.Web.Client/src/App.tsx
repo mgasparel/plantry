@@ -1,4 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { IntakeUploadPage } from './pages/intake/IntakeUploadPage';
+import { IntakeManualPage } from './pages/intake/IntakeManualPage';
+import { IntakeHistoryPage, IntakeSessionPage, IntakeDonePage } from './pages/intake/IntakeHistory';
+import { IntakeReviewPage } from './pages/intake/IntakeReviewPage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
@@ -91,20 +95,13 @@ export function AppRoutes() {
         <Route path="/shopping" element={<ShoppingPage />} />
         <Route path="/deals" element={<DealsPage />} />
         <Route path="/deals/review" element={<DealReviewPage />} />
-        <Route
-          path="/intake/manual"
-          element={
-            <MigratingPlaceholderPage
-              title="Enter a purchase"
-              sliceLabel="Slice 6"
-              legacyHref="/Intake/Manual"
-            />
-          }
-        />
-        <Route
-          path="/intake/*"
-          element={<MigratingPlaceholderPage title="Intake" sliceLabel="Slice 6" legacyHref="/Intake/Upload" />}
-        />
+        <Route path="/intake" element={<Navigate to="/intake/upload" replace />} />
+        <Route path="/intake/upload" element={<IntakeUploadPage />} />
+        <Route path="/intake/manual" element={<IntakeManualPage />} />
+        <Route path="/intake/history" element={<IntakeHistoryPage />} />
+        <Route path="/intake/session/:sessionId" element={<IntakeSessionPage />} />
+        <Route path="/intake/done/:sessionId" element={<IntakeDonePage />} />
+        <Route path="/intake/review/:sessionId" element={<IntakeReviewPage />} />
         {/* Slice 5: Take Stock */}
         <Route path="/pantry/take-stock" element={<TakeStockIndexPage />} />
         <Route path="/pantry/take-stock/no-location" element={<TakeStockNoLocationPage />} />

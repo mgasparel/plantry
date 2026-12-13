@@ -9,7 +9,7 @@ using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
-using Plantry.SharedKernel.Tenancy;
+using Plantry.Web.Intake;
 using Plantry.Web.Pages.Shared;
 
 namespace Plantry.Web.Pages.Intake;
@@ -36,19 +36,7 @@ namespace Plantry.Web.Pages.Intake;
 /// mode worth guarding against).</para>
 /// </summary>
 [Authorize]
-public sealed class ManualModel(
-    IImportSessionRepository sessions,
-    IReviewReferenceDataProvider referenceData,
-    ICreateProductPort createProduct,
-    IAddStockPort addStock,
-    IRecordPricePort recordPrice,
-    IEnsurePurchaseStorePort ensureStore,
-    ISeedConversionPort seedConversion,
-    IClock clock,
-    ITenantContext tenant,
-    DisplayCurrencyAccessor displayCurrency,
-    ILogger<CommitSessionCommand> commitLogger,
-    ILogger<LogManualPurchaseCommand> logger) : PageModel
+public sealed class ManualModel(IntakeManualService manual) : PageModel
 {
     private static readonly JsonSerializerOptions RowsJsonOptions = new()
     {
@@ -89,7 +77,7 @@ public sealed class ManualModel(
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        Input.PurchaseDate = clock.ToLocalDate(clock.UtcNow);
+        Input.PurchaseDate = manual.Today;
         await LoadReferenceDataAsync(ct);
     }
 
@@ -144,12 +132,8 @@ public sealed class ManualModel(
                 l.Quantity!.Value, l.UnitId!.Value, l.LocationId!.Value, l.Price, l.ExpiryDate))
             .ToList();
 
-        var command = new LogManualPurchaseCommand(
-            CurrentUserId, Input.MerchantText, Input.SelectedStoreId, Input.PurchaseDate, lines,
-            sessions, createProduct, addStock, recordPrice, ensureStore, referenceData, seedConversion,
-            clock, tenant, commitLogger, logger);
-
-        var result = await command.ExecuteAsync(ct);
+        var result = await manual.LogAsync(CurrentUserId, Input.MerchantText, Input.SelectedStoreId,
+            Input.PurchaseDate, lines, ct);
         if (result.IsFailure)
         {
             ModelState.AddModelError(string.Empty, result.Error.Description);
@@ -177,11 +161,11 @@ public sealed class ManualModel(
         if (string.IsNullOrWhiteSpace(q))
             return Content("", "text/html");
 
-        var reference = await referenceData.GetAsync(ct);
+        var reference = await manual.GetReferenceAsync(ct);
         var byId = reference.Products.ToDictionary(p => p.Id);
         var hits = ProductNameMatcher.Rank(reference.Products.Select(p => (p.Id, p.Name)), q.Trim());
         var lookups = ReviewPrefill.BuildLookups(reference);
-        var today = clock.ToLocalDate(clock.UtcNow);
+        var today = manual.Today;
 
         var html = string.Join("", hits.Select((h, i) =>
         {
@@ -214,7 +198,7 @@ public sealed class ManualModel(
 
     private async Task<ReviewReferenceData> LoadReferenceDataAsync(CancellationToken ct)
     {
-        var reference = await referenceData.GetAsync(ct);
+        var reference = await manual.GetReferenceAsync(ct);
 
         UnitOptions = BuildUnitOptions(reference.Units);
         CategoryOptions = reference.Categories
@@ -226,7 +210,7 @@ public sealed class ManualModel(
         StoresJson = JsonSerializer.Serialize(
             reference.Stores.Select(s => new { id = s.Id.ToString(), name = s.Name }).ToList(),
             RowsJsonOptions);
-        CurrencySymbol = MoneyDisplay.Symbol(await displayCurrency.GetAsync(ct));
+        CurrencySymbol = await manual.GetCurrencySymbolAsync(ct);
 
         return reference;
     }
