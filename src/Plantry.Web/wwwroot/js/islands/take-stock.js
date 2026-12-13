@@ -825,6 +825,7 @@ export function mountTakeStockWalk(root, config) {
         newGroupId:       detail.newGroupId       || "",
         newGroupName:     detail.newGroupName      || "",
         categoryId:       detail.newStapleCategoryId || null,
+        defaultLocationId: detail.newStapleDefaultLocationId || null,
         expiryDate:       detail.expiryDate || null,
       };
 

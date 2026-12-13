@@ -16,6 +16,9 @@ import { PantryProductDetailPage } from './pages/pantry/PantryProductDetailPage'
 import { ShoppingPage } from './pages/shopping/ShoppingPage';
 import { DealsPage } from './pages/deals/DealsPage';
 import { DealReviewPage } from './pages/deals/DealReviewPage';
+import { TakeStockIndexPage } from './pages/take-stock/TakeStockIndexPage';
+import { TakeStockWalkPage } from './pages/take-stock/TakeStockWalkPage';
+import { TakeStockNoLocationPage } from './pages/take-stock/TakeStockNoLocationPage';
 import { CatalogHubPage } from './pages/catalog/CatalogHubPage';
 import { UnitsPage } from './pages/catalog/UnitsPage';
 import { CategoriesPage } from './pages/catalog/CategoriesPage';
@@ -102,16 +105,11 @@ export function AppRoutes() {
           path="/intake/*"
           element={<MigratingPlaceholderPage title="Intake" sliceLabel="Slice 6" legacyHref="/Intake/Upload" />}
         />
-        <Route
-          path="/pantry/take-stock/*"
-          element={
-            <MigratingPlaceholderPage
-              title="Take Stock"
-              sliceLabel="Slice 5"
-              legacyHref="/pantry/take-stock"
-            />
-          }
-        />
+        {/* Slice 5: Take Stock */}
+        <Route path="/pantry/take-stock" element={<TakeStockIndexPage />} />
+        <Route path="/pantry/take-stock/no-location" element={<TakeStockNoLocationPage />} />
+        <Route path="/pantry/take-stock/walk/:locationId" element={<TakeStockWalkPage />} />
+        <Route path="/pantry/take-stock/:locationId" element={<TakeStockWalkPage />} />
         {/* Slice 3: Pantry */}
         <Route path="/pantry" element={<PantryPage />} />
         <Route path="/pantry/products/detail/:id" element={<PantryProductDetailPage />} />
