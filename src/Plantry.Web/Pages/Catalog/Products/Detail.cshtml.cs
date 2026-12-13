@@ -13,6 +13,7 @@ using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
+using Plantry.Web.Catalog;
 using Plantry.Web.Pages.Shared;
 using Plantry.Web.TagHelpers;
 
@@ -35,16 +36,11 @@ public sealed class DetailModel(
     ILogger<PromoteConversionCommand> promoteConversionLogger,
     ILogger<MakeVariantCommand> makeVariantLogger,
     ILogger<CreateVariantCommand> createVariantLogger,
-    ApplyDeferredUnitGaps deferredUnitGaps,
-    // Substitutions (plantry-aqpa.5) — the Recipes-owned concept is authored here because this is
-    // where the household is standing when they think "what can stand in for this?" (composition,
-    // not a context violation: the page model calls Recipes' own application seams directly, the
-    // same pattern Cook.cshtml.cs already uses for the fulfillment/cook-picker touchpoints).
-    ISubstitutionReader substitutionReader,
+    DeferredUnitGapRunner deferredUnitGapRunner,
+    ProductSubstitutionViewBuilder substitutionViews,
     ISubstitutionRepository substitutionRepository,
     ILogger<CreateSubstitution> createSubstitutionLogger,
-    ILogger<DeleteSubstitution> deleteSubstitutionLogger,
-    ILogger<DetailModel> logger) : PageModel
+    ILogger<DeleteSubstitution> deleteSubstitutionLogger) : PageModel
 {
     public ProductId Id { get; private set; }
     public ProductDetail? Product { get; private set; }
@@ -532,20 +528,8 @@ public sealed class DetailModel(
     /// any missed application from durable state (ADR-014). Mirrors <c>CookRecipe</c>'s best-effort
     /// reconciliation sweep. <see cref="OperationCanceledException"/> propagates.
     /// </summary>
-    private async Task TryApplyDeferredUnitGapsAsync(Guid id)
-    {
-        try
-        {
-            await deferredUnitGaps.ExecuteAsync([id], HttpContext.RequestAborted);
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Deferred unit-gap retro-apply failed after a conversion landed for product {ProductId}; the next cook of the product self-heals.",
-                id);
-        }
-    }
+    private Task TryApplyDeferredUnitGapsAsync(Guid id) =>
+        deferredUnitGapRunner.TryApplyAsync(id, HttpContext.RequestAborted);
 
     private async Task<IActionResult> ReloadAsync(bool keepInput = false)
     {
@@ -625,38 +609,9 @@ public sealed class DetailModel(
         int householdDays,
         ProductExpiryMode? selectedMode,
         int? localDays,
-        bool thawing)
-    {
-        var mode = selectedMode is { } postedMode
-            && Enum.IsDefined(typeof(ProductExpiryMode), postedMode)
-            ? postedMode
-            : InitialMode(product, thawing);
-        // A rejected form post is re-rendered with the bound value still in the page model. Do
-        // not feed an out-of-range value back into the value object: its constructor deliberately
-        // throws for negative days, while the page needs to survive long enough to show the
-        // field-level validation message. A null display value leaves the Set days input blank;
-        // the household default is only the safe effective-policy fallback for the preview.
-        var safeLocalDays = localDays is >= 0 and <= 3650 ? localDays : null;
-        var effectivePolicy = mode switch
-        {
-            ProductExpiryMode.Never => new ExpiryTransitionPolicy.Never(),
-            ProductExpiryMode.SetDays => new ExpiryTransitionPolicy.Days(safeLocalDays ?? householdDays),
-            ProductExpiryMode.Inherit => inheritedPolicy,
-            _ => new ExpiryTransitionPolicy.Days(householdDays),
-        };
-
-        return new ExpiryPolicyEditorViewModel(
-            FieldPrefix: thawing ? "DefaultDueDaysAfterThawing" : "DefaultDueDaysAfterFreezing",
-            Label: thawing ? "Expiry after thawing" : "Expiry after freezing",
-            IsVariant: product.IsVariant,
-            Mode: mode,
-            HouseholdDays: householdDays,
-            LocalDays: safeLocalDays,
-            InheritedNever: inheritedPolicy is ExpiryTransitionPolicy.Never,
-            InheritedDays: inheritedPolicy is ExpiryTransitionPolicy.Days inheritedDays ? inheritedDays.Value : null,
-            EffectiveNever: effectivePolicy is ExpiryTransitionPolicy.Never,
-            EffectiveDays: effectivePolicy is ExpiryTransitionPolicy.Days effectiveDays ? effectiveDays.Value : null);
-    }
+        bool thawing) =>
+        ProductExpiryModeMapper.BuildExpiryPolicyEditor(
+            product, inheritedPolicy, householdDays, selectedMode, localDays, thawing);
 
     private (bool? Never, int? Days) ResolvePostedPolicy(
         Plantry.Pantry.Domain.Product product,
@@ -674,40 +629,19 @@ public sealed class DetailModel(
             return (thawing ? product.NeverExpiresAfterThawing : product.NeverExpiresAfterFreezing, days);
         }
 
-        if (mode is null)
+        var resolved = ProductExpiryModeMapper.ResolvePostedPolicy(product, mode, days, thawing);
+        if (!resolved.IsValid)
         {
-            return thawing
-                ? (product.NeverExpiresAfterThawing, days)
-                : (product.NeverExpiresAfterFreezing, days);
+            var key = resolved.FieldErrorKey switch
+            {
+                "defaultDueDaysAfterThawing" => "Input.DefaultDueDaysAfterThawing",
+                "defaultDueDaysAfterFreezing" => "Input.DefaultDueDaysAfterFreezing",
+                _ => string.Empty,
+            };
+            ModelState.AddModelError(key, resolved.ErrorMessage!);
         }
 
-        if (mode == ProductExpiryMode.SetDays && days is null)
-        {
-            ModelState.AddModelError(
-                $"Input.{(thawing ? "DefaultDueDaysAfterThawing" : "DefaultDueDaysAfterFreezing")}",
-                "Enter the number of days for a custom expiry policy.");
-            return (false, null);
-        }
-
-        if (!product.IsVariant && mode == ProductExpiryMode.Inherit)
-        {
-            ModelState.AddModelError(string.Empty, "A root product cannot inherit an expiry policy.");
-            return (null, days);
-        }
-
-        return mode switch
-        {
-            ProductExpiryMode.Never => (true, null),
-            ProductExpiryMode.SetDays => (false, days),
-            ProductExpiryMode.Default => (product.IsVariant ? false : null, null),
-            // Day-count inheritance remains the Catalog snapshot convention; the new Never decision
-            // is the live nullable contract. Keeping the stored day value here avoids silently
-            // replacing a variant's existing snapshot when only its Never mode is changed.
-            ProductExpiryMode.Inherit => (null, thawing
-                ? product.DefaultDueDaysAfterThawing
-                : product.DefaultDueDaysAfterFreezing),
-            _ => (null, days),
-        };
+        return (resolved.Never, resolved.Days);
     }
 
     private bool IsUndefinedPostedMode(ProductExpiryMode? mode, string modeFieldName)
@@ -720,17 +654,8 @@ public sealed class DetailModel(
             && !Enum.IsDefined(typeof(ProductExpiryMode), numericValue);
     }
 
-    private static ProductExpiryMode InitialMode(Plantry.Pantry.Domain.Product product, bool thawing)
-    {
-        var never = thawing ? product.NeverExpiresAfterThawing : product.NeverExpiresAfterFreezing;
-        var days = thawing ? product.DefaultDueDaysAfterThawing : product.DefaultDueDaysAfterFreezing;
-
-        if (never == true) return ProductExpiryMode.Never;
-        if (product.IsVariant && never is null) return ProductExpiryMode.Inherit;
-        if (never == false && days is not null) return ProductExpiryMode.SetDays;
-        if (days is not null) return ProductExpiryMode.SetDays;
-        return ProductExpiryMode.Default;
-    }
+    private static ProductExpiryMode InitialMode(Plantry.Pantry.Domain.Product product, bool thawing) =>
+        ProductExpiryModeMapper.InitialMode(product, thawing);
 
     private async Task LoadOptionsAsync()
     {
@@ -783,42 +708,7 @@ public sealed class DetailModel(
     /// </summary>
     private async Task LoadSubstitutionsAsync()
     {
-        var edges = await substitutionReader.ListTouchingProductAsync(Id.Value, HttpContext.RequestAborted);
-        if (edges.Count == 0)
-        {
-            Substitutions = [];
-            return;
-        }
-
-        var otherProductIds = edges
-            .Select(e => e.TargetProductId == Id.Value ? e.SubstituteProductId : e.TargetProductId)
-            .Distinct()
-            .Select(ProductId.From)
-            .ToList();
-        var otherProducts = await products.ListByIdsAsync(otherProductIds, HttpContext.RequestAborted);
-        var otherProductNames = otherProducts.ToDictionary(p => p.Id.Value, p => p.Name);
-
-        var unitCodesById = (await units.ListAsync(HttpContext.RequestAborted)).ToDictionary(u => u.Id.Value, u => u.Code);
-        string UnitCode(Guid unitId) => unitCodesById.GetValueOrDefault(unitId, "?");
-        string ProductName(Guid productId) => otherProductNames.GetValueOrDefault(productId, "(unknown product)");
-
-        Substitutions = edges
-            .Select(edge =>
-            {
-                var isIncoming = edge.TargetProductId == Id.Value;
-                var otherProductId = isIncoming ? edge.SubstituteProductId : edge.TargetProductId;
-                var otherName = ProductName(otherProductId);
-                var primaryText = isIncoming ? $"Satisfied by {otherName}" : $"Stands in for {otherName}";
-                var ratioText = isIncoming
-                    ? $"{edge.SubstituteQuantity.ToString("0.######")} {UnitCode(edge.SubstituteUnitId)} of {otherName} ≡ {edge.TargetQuantity.ToString("0.######")} {UnitCode(edge.TargetUnitId)} of this"
-                    : $"{edge.SubstituteQuantity.ToString("0.######")} {UnitCode(edge.SubstituteUnitId)} of this ≡ {edge.TargetQuantity.ToString("0.######")} {UnitCode(edge.TargetUnitId)} of {otherName}";
-                return new SubstitutionListItem(edge.Id, isIncoming, otherProductId, otherName, primaryText, ratioText);
-            })
-            // Incoming ("satisfied by") edges first, then outgoing ("stands in for") — a stable,
-            // direction-grouped order rather than raw storage order.
-            .OrderByDescending(s => s.IsIncoming)
-            .ThenBy(s => s.OtherProductName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        Substitutions = await substitutionViews.ListForProductAsync(Id.Value, HttpContext.RequestAborted);
     }
 }
 

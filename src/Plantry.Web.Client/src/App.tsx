@@ -2,12 +2,31 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
+import { ToastProvider } from './components/ui/ToastContext';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { JoinPage } from './pages/JoinPage';
 import { LoginPage } from './pages/LoginPage';
 import { MigratingPlaceholderPage } from './pages/MigratingPlaceholderPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { TidyUpPage } from './pages/tidy-up/TidyUpPage';
+import { CatalogHubPage } from './pages/catalog/CatalogHubPage';
+import { UnitsPage } from './pages/catalog/UnitsPage';
+import { CategoriesPage } from './pages/catalog/CategoriesPage';
+import { LocationsPage } from './pages/catalog/LocationsPage';
+import { ProductCreatePage } from './pages/catalog/ProductCreatePage';
+import { ProductDetailPage } from './pages/catalog/ProductDetailPage';
+import { SettingsHubPage } from './pages/settings/SettingsHubPage';
+import { MembersSettingsPage } from './pages/settings/MembersSettingsPage';
+import { CurrencySettingsPage } from './pages/settings/CurrencySettingsPage';
+import { TagsSettingsPage } from './pages/settings/TagsSettingsPage';
+import { MealSlotsSettingsPage } from './pages/settings/MealSlotsSettingsPage';
+import { PreferencesSettingsPage } from './pages/settings/PreferencesSettingsPage';
+import { MealPlanningSettingsPage } from './pages/settings/MealPlanningSettingsPage';
+import { PantrySettingsPage } from './pages/settings/PantrySettingsPage';
+import { ExpirySettingsPage } from './pages/settings/ExpirySettingsPage';
+import { AiSettingsPage } from './pages/settings/AiSettingsPage';
+import { StoresSettingsPage } from './pages/settings/StoresSettingsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -97,18 +116,33 @@ export function AppRoutes() {
           path="/pantry/*"
           element={<MigratingPlaceholderPage title="Pantry" sliceLabel="Slice 3" legacyHref="/Pantry" />}
         />
-        <Route
-          path="/catalog/*"
-          element={<MigratingPlaceholderPage title="Catalog" sliceLabel="Slice 2" legacyHref="/Catalog" />}
-        />
-        <Route
-          path="/tidy-up/*"
-          element={<MigratingPlaceholderPage title="Tidy Up" sliceLabel="Slice 2" legacyHref="/TidyUp" />}
-        />
-        <Route
-          path="/settings/*"
-          element={<MigratingPlaceholderPage title="Settings" sliceLabel="Slice 2" legacyHref="/Settings" />}
-        />
+
+        {/* Slice 2: Tidy Up */}
+        <Route path="/tidy-up" element={<TidyUpPage />} />
+
+        {/* Slice 2: Catalog */}
+        <Route path="/catalog" element={<CatalogHubPage />} />
+        <Route path="/catalog/units" element={<UnitsPage />} />
+        <Route path="/catalog/categories" element={<CategoriesPage />} />
+        <Route path="/catalog/locations" element={<LocationsPage />} />
+        <Route path="/catalog/products" element={<Navigate to="/pantry" replace />} />
+        <Route path="/catalog/products/create" element={<ProductCreatePage />} />
+        <Route path="/catalog/products/:id" element={<ProductDetailPage />} />
+
+        {/* Slice 2: Settings */}
+        <Route path="/settings" element={<SettingsHubPage />} />
+        <Route path="/settings/members" element={<MembersSettingsPage />} />
+        <Route path="/settings/currency" element={<CurrencySettingsPage />} />
+        <Route path="/settings/tags" element={<TagsSettingsPage />} />
+        <Route path="/settings/meal-slots" element={<MealSlotsSettingsPage />} />
+        <Route path="/settings/preferences" element={<PreferencesSettingsPage />} />
+        <Route path="/settings/meal-planning" element={<MealPlanningSettingsPage />} />
+        <Route path="/settings/pantry" element={<PantrySettingsPage />} />
+        <Route path="/settings/expiry" element={<ExpirySettingsPage />} />
+        <Route path="/settings/ai" element={<AiSettingsPage />} />
+        <Route path="/settings/stores" element={<StoresSettingsPage />} />
+        <Route path="/settings/stores-and-deals" element={<StoresSettingsPage />} />
+
         <Route path="*" element={<Navigate to="/today" replace />} />
       </Route>
     </Routes>
@@ -118,11 +152,13 @@ export function AppRoutes() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename="/app">
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter basename="/app">
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </BrowserRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }
