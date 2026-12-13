@@ -6,7 +6,7 @@ import { intakeApi, type Review, type ReviewRow } from '../../api/slice6';
 import { IntakeManualPage } from './IntakeManualPage';
 import { IntakeReviewPage } from './IntakeReviewPage';
 import { IntakeUploadPage } from './IntakeUploadPage';
-import { draftFor, selectStaged, section } from './intakeReviewLogic';
+import { draftFor, selectProduct, selectStaged, section } from './intakeReviewLogic';
 
 const ref = {
   products: [
@@ -164,15 +164,95 @@ describe('Intake', () => {
     expect(screen.getByText('Finish receipt')).toBeDisabled();
   });
 
-  it('keeps incomplete suggestions in the deck and reuses staged defaults across lines', () => {
+  it.each(['catalog', 'staged'])(
+    'preserves the receipt measurements on save after a %s match',
+    async (choice) => {
+      const product = {
+        id: 'beans',
+        name: 'Beans',
+        categoryId: null,
+        defaultUnitId: 'ea',
+        defaultLocationId: 'cupboard',
+      };
+      vi.spyOn(intakeApi, 'review').mockResolvedValue({
+        ...review,
+        units: [...ref.units, { id: 'ea', code: 'ea', name: 'Each' }],
+        locations: [...ref.locations, { id: 'cupboard', name: 'Cupboard' }],
+        products: [
+          ...ref.products,
+          {
+            id: product.id,
+            name: product.name,
+            defaults: { unitId: 'ea', locationId: 'cupboard', expiry: '2027-10-01' },
+            skus: [],
+          },
+        ],
+        stagedProducts: choice === 'staged' ? [{ ...product, id: 'staged-beans' }] : null,
+      });
+      const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+      display(<IntakeReviewPage />);
+      fireEvent.click(await screen.findByRole('checkbox'));
+      fireEvent.click(screen.getByText('Change match'));
+      const name = choice === 'staged' ? 'Beans New in this review' : 'Beans';
+      fireEvent.click(screen.getByRole('button', { name }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith(
+          'test',
+          'one',
+          expect.objectContaining({
+            productId: choice === 'staged' ? null : 'beans',
+            stagedProductId: choice === 'staged' ? 'staged-beans' : null,
+            unitId: 'l',
+            locationId: 'fridge',
+            expiryDate: '2026-08-21',
+          }),
+        ),
+      );
+    },
+  );
+
+  it('uses catalog defaults only for missing line fields when switching matches', () => {
+    const original = {
+      ...draftFor(row),
+      unitId: 'ml',
+      locationId: 'freezer',
+      expiryDate: '2026-10-01',
+    };
+    expect(selectProduct(draftFor(), ref.products[0])).toMatchObject({
+      unitId: 'l',
+      locationId: 'fridge',
+      expiryDate: '2026-08-21',
+    });
+    const cleared = selectProduct(original);
+    expect(selectProduct(cleared, ref.products[0])).toMatchObject({
+      productId: 'milk',
+      unitId: 'ml',
+      locationId: 'freezer',
+      expiryDate: '2026-10-01',
+    });
+    expect(selectProduct({ ...cleared, unitId: '' }, ref.products[0])).toMatchObject({
+      unitId: 'l',
+      locationId: 'freezer',
+    });
+  });
+
+  it('keeps staged product defaults separate from both chosen and empty lot locations', () => {
     const incomplete = { ...row, prefill: { ...row.prefill, locationId: null } };
-    const selected = selectStaged(draftFor(incomplete), {
+    const staged = {
       id: 'stage',
       name: 'Oats',
       categoryId: null,
       defaultUnitId: 'g',
       defaultLocationId: 'cupboard',
+    };
+    expect(selectStaged(draftFor(row), staged)).toMatchObject({
+      unitId: 'l',
+      locationId: 'fridge',
+      newProductDefaultUnitId: 'g',
+      newProductDefaultLocationId: 'cupboard',
     });
+    const selected = selectStaged({ ...draftFor(incomplete), unitId: '' }, staged);
     expect(selected).toMatchObject({
       createNew: true,
       productId: null,
@@ -181,7 +261,7 @@ describe('Intake', () => {
       newProductName: 'Oats',
       newProductDefaultUnitId: 'g',
       newProductDefaultLocationId: 'cupboard',
-      locationId: 'cupboard',
+      locationId: '',
       unitId: 'g',
     });
     expect(section(incomplete, false)).toBe('needs');

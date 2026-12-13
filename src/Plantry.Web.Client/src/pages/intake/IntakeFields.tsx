@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { IntakeOptions, ReviewRow, StagedProduct } from '../../api/slice6';
 import { Badge, SegmentedControl, uiStyles as ui } from '../../components/ui/Primitives';
-import { selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
+import { selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
 import { ghost, secondary } from './IntakeCommon';
 import styles from './Intake.module.css';
 
@@ -213,7 +213,9 @@ export function LineFields({
                 className={secondary}
                 key={p.id}
                 type="button"
-                onClick={() => onChange(selectProduct(draft, p))}
+                onClick={() =>
+                  onChange(row ? selectProduct(draft, p) : selectManualProduct(draft, p))
+                }
               >
                 {p.name}
               </button>

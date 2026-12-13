@@ -72,7 +72,8 @@ internal static class IntakeEndpoints
         return ApiProblem.Create(429, "Too many uploads", IntakeUploadService.RateLimitMessage, "rate_limited");
     }
 
-    private static async Task<IResult> UploadAsync(HttpContext http, IntakeUploadService upload, CancellationToken ct)
+    private static async Task<IResult> UploadAsync(HttpContext http, IntakeUploadService upload,
+        ILogger<IntakeUploadService> logger, CancellationToken ct)
     {
         if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return Problem(Error.Unauthorized);
@@ -99,10 +100,12 @@ internal static class IntakeEndpoints
         }
         catch (BadHttpRequestException ex) when (ex.StatusCode == 413)
         {
+            logger.LogWarning(ex, "Rejected oversized receipt upload for user {UserId}.", userId);
             return TooLarge();
         }
-        catch (InvalidDataException)
+        catch (InvalidDataException ex)
         {
+            logger.LogWarning(ex, "Rejected malformed multipart receipt upload for user {UserId}.", userId);
             return ApiProblem.Create(400, "Invalid upload", "Choose a valid receipt photo under 10 MB.", "invalid_upload");
         }
 

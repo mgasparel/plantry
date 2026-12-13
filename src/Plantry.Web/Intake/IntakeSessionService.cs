@@ -40,7 +40,8 @@ public sealed class IntakeSessionService(
     IHouseholdMemberReader members,
     ITenantContext tenant,
     DisplayCurrencyAccessor displayCurrency,
-    IClock clock)
+    IClock clock,
+    ILogger<IntakeSessionService> logger)
 {
     public CommittedSessionDetail Detail { get; private set; } = null!;
     public ImportStatus? Status { get; private set; }
@@ -62,17 +63,24 @@ public sealed class IntakeSessionService(
 
     public async Task<Result<IntakeSessionView>> LoadAsync(Guid id, CancellationToken ct)
     {
+        Result<IntakeSessionView> LoadFailure(Error error)
+        {
+            logger.LogWarning("Could not load intake session {SessionId} in household {HouseholdId}: {ErrorCode}.",
+                id, tenant.HouseholdId, error.Code);
+            return error;
+        }
+
         if (tenant.HouseholdId is not { } hid)
-            return Error.Unauthorized;
+            return LoadFailure(Error.Unauthorized);
 
         var session = await sessions.FindAsync(ImportSessionId.From(id), ct);
         if (session is null || session.HouseholdId.Value != hid)
-            return Error.NotFound;
+            return LoadFailure(Error.NotFound);
 
         Status = session.Status;
         var result = await new GetCommittedSessionDetailQuery(session, tenant).ExecuteAsync(ct);
         if (result.IsFailure)
-            return result.Error;
+            return LoadFailure(result.Error);
 
         Detail = result.Value;
         var currency = await displayCurrency.GetAsync(ct);

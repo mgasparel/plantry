@@ -8,7 +8,7 @@ using Plantry.Web.Intake;
 namespace Plantry.Web.Pages.Intake;
 
 [Authorize]
-public sealed class ReviewModel(IntakeReviewService review) : PageModel
+public sealed class ReviewModel(IntakeReviewService review, ILogger<ReviewModel> logger) : PageModel
 {
     [BindProperty(SupportsGet = true)]
     public Guid Id { get; set; }
@@ -40,8 +40,9 @@ public sealed class ReviewModel(IntakeReviewService review) : PageModel
         {
             edit = await JsonSerializer.DeserializeAsync<TEdit>(Request.Body, JsonSerializerOptions.Web, ct);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            logger.LogWarning(ex, "Could not read {EditType} for intake session {SessionId}.", typeof(TEdit).Name, Id);
             return JsonError("Invalid request body.");
         }
 

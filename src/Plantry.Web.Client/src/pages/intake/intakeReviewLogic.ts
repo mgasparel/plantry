@@ -37,9 +37,21 @@ export function selectProduct(draft: Draft, product?: IntakeOptions['products'][
     newProductDefaultLocationId: null,
     skuId: null,
     stagedProductId: null,
-    unitId: product?.defaults.unitId ?? draft.unitId,
-    locationId: product?.defaults.locationId ?? draft.locationId,
-    expiryDate: product ? product.defaults.expiry : draft.expiryDate,
+    unitId: draft.unitId || product?.defaults.unitId || '',
+    locationId: draft.locationId || product?.defaults.locationId || '',
+    expiryDate: draft.expiryDate ?? product?.defaults.expiry ?? null,
+  };
+}
+
+export function selectManualProduct(
+  draft: Draft,
+  product: IntakeOptions['products'][number],
+): Draft {
+  return {
+    ...selectProduct(draft, product),
+    unitId: product.defaults.unitId ?? draft.unitId,
+    locationId: product.defaults.locationId ?? draft.locationId,
+    expiryDate: product.defaults.expiry,
   };
 }
 
@@ -54,8 +66,8 @@ export function selectStaged(draft: Draft, product: StagedProduct): Draft {
     newProductCategoryId: product.categoryId,
     newProductDefaultUnitId: product.defaultUnitId,
     newProductDefaultLocationId: product.defaultLocationId,
-    unitId: product.defaultUnitId,
-    locationId: product.defaultLocationId ?? draft.locationId,
+    // The staged product's default location is catalog metadata. Each lot needs its own location.
+    unitId: draft.unitId || product.defaultUnitId,
   };
 }
 

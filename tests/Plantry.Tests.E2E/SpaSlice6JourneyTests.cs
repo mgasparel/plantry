@@ -39,6 +39,10 @@ public sealed class SpaSlice6JourneyTests(AppHostFixture appHost)
         await SelectAsync("Default location", "Fridge");
         await Button("Confirm").ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Granola bars New in this review" }).ClickAsync();
+        // The staged product's default must not silently assign the second lot's location.
+        await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Location", Exact = true })).ToHaveValueAsync("");
+        await Expect(Button("Confirm")).ToBeDisabledAsync();
+        await SelectAsync("Location", "Fridge");
         await Button("Confirm").ClickAsync();
         await Button("Add to pantry").ClickAsync();
         await page.WaitForURLAsync("**/app/intake/done/*");
