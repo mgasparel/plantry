@@ -15,6 +15,7 @@ using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Web.Pages.Shared;
+using Plantry.Web.Pantry;
 
 namespace Plantry.Web.Pages.Pantry.Products;
 
@@ -76,15 +77,8 @@ public sealed class DetailModel(
     /// <c>internal</c> so the wording is unit-testable without a full page render (mirrors
     /// <see cref="FormatMarkOpenedToast"/>).
     /// </summary>
-    internal static string FormatRelativeWhen(DateTimeOffset local, DateTimeOffset nowLocal)
-    {
-        var date = DateOnly.FromDateTime(local.DateTime);
-        var today = DateOnly.FromDateTime(nowLocal.DateTime);
-        var day = date == today ? "Today"
-            : date == today.AddDays(-1) ? "Yesterday"
-            : local.ToString("d MMM");
-        return $"{day} {local:HH:mm}";
-    }
+    internal static string FormatRelativeWhen(DateTimeOffset local, DateTimeOffset nowLocal) =>
+        PantryProductDetailService.FormatRelativeWhen(local, nowLocal);
 
     /// <summary>Today's date in the clock's local zone — the "now" the vitals strip's Next-expiry tile
     /// and the lot rows' expiry hybrid (plantry-fdoq) both classify against.</summary>
@@ -348,19 +342,8 @@ public sealed class DetailModel(
     /// inline notice this page already shows for a consume result. A multi-lot consume can auto-open
     /// more than one lot, so each gets its own sentence.
     /// </summary>
-    internal static string? BuildConsumeNotice(ConsumeOutcome outcome)
-    {
-        var parts = new List<string>();
-        if (outcome.HasShortfall)
-            parts.Add($"Consumed what was available — {outcome.ShortfallAmount:0.###} could not be satisfied.");
-        foreach (var opened in outcome.AutoOpened)
-        {
-            parts.Add(opened.DefaultApplied
-                ? $"Marked opened — now expires {opened.ExpiryDate:d MMM yyyy}."
-                : "Marked opened — expiry unchanged.");
-        }
-        return parts.Count > 0 ? string.Join(" ", parts) : null;
-    }
+    internal static string? BuildConsumeNotice(ConsumeOutcome outcome) =>
+        PantryProductDetailService.BuildConsumeNotice(outcome);
 
     /// <summary>Discards an entire lot in one action (SPEC §1c) — amount and unit are read from the
     /// aggregate server-side so they cannot be spoofed via URL manipulation.</summary>
@@ -422,16 +405,12 @@ public sealed class DetailModel(
     /// is the honest signal here, not whether the date happens to differ (a tight clamp can leave it
     /// unchanged even though a default was applied).</summary>
     internal static string FormatMarkOpenedToast(MarkOpenedOutcome outcome) =>
-        outcome.DefaultApplied
-            ? $"Opened — now expires {outcome.ExpiryDate:d MMM yyyy}"
-            : "Opened — expiry unchanged";
+        PantryProductDetailService.FormatMarkOpenedToast(outcome);
 
     /// <summary>"Unmarked — expiry stays 5 Aug 2026" — stated honestly: un-marking never recomputes,
     /// so whatever expiry opening left behind is what remains.</summary>
     internal static string FormatUnmarkedToast(UnmarkOpenedOutcome outcome) =>
-        outcome.ExpiryDate is { } expiry
-            ? $"Unmarked — expiry stays {expiry:d MMM yyyy}"
-            : "Unmarked — no expiry set";
+        PantryProductDetailService.FormatUnmarkedToast(outcome);
 
     /// <summary>Opens the Move sheet (plantry-6owm) — the third per-lot row action, beside Use/Discard.
     /// Mirrors <see cref="OnGetConsumeSheetAsync"/>'s shape.</summary>

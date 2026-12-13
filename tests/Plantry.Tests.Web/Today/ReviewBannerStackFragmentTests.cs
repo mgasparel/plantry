@@ -65,15 +65,16 @@ public sealed class ReviewBannerStackOneSessionTests(TodayReviewBannerOneFactory
         Assert.Contains("Whole Foods", text, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact(DisplayName = "BannerStack — banner sub-text mentions 'Forwarded by email'")]
-    public async Task BannerStack_Banner_SubTextMentionsForwardedByEmail()
+    [Fact(DisplayName = "BannerStack — banner sub-text mentions 'Receipt' (drops stale email copy)")]
+    public async Task BannerStack_Banner_SubTextMentionsReceipt()
     {
         var html = await GetTodayPageAsync();
         var doc = Parser.ParseDocument(html);
 
         var sub = doc.QuerySelector(".today-banner__sub");
         Assert.NotNull(sub);
-        Assert.Contains("Forwarded by email", sub.TextContent, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Receipt", sub.TextContent, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Forwarded by email", sub.TextContent, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact(DisplayName = "BannerStack — banner has a Review action link pointing to /Intake/Review/...")]

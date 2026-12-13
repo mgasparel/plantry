@@ -491,6 +491,9 @@ builder.Services.AddScoped<DismissFindingCommand>();
 builder.Services.AddScoped<RestoreFindingCommand>();
 builder.Services.AddScoped<Plantry.Web.Catalog.DeferredUnitGapRunner>();
 builder.Services.AddScoped<Plantry.Web.Catalog.ProductSubstitutionViewBuilder>();
+builder.Services.AddScoped<Plantry.Web.Today.TodayDashboardQuery>();
+builder.Services.AddScoped<Plantry.Web.Pantry.PantryListQuery>();
+builder.Services.AddScoped<Plantry.Web.Pantry.PantryProductDetailService>();
 
 // Tidy Up's ADR-021 read models (ADR-024 Phase A) — raw SQL over an RLS-armed connection, shared by
 // the two detector families: IStockFactsReadModel backs D1/D3/D4/D6 (stock+catalog facts),

@@ -836,6 +836,246 @@ export interface paths {
         patch: operations["PatchSettingsStoreSubscription"];
         trace?: never;
     };
+    "/api/v1/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPantryProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/add-stock-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPantryAddStockOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPantryProductDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryProductStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/consume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryProductConsume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/lots/{entryId}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryLotDiscard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/lots/{entryId}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryLotOpen"];
+        delete: operations["DeletePantryLotOpen"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/lots/{entryId}/move-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPantryLotMovePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/lots/{entryId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryLotMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/threshold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["PutPantryProductThreshold"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryProductPrice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/lots/{entryId}/amend-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPantryLotAmendPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pantry/products/{id}/lots/{entryId}/amend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PostPantryLotAmend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -847,6 +1087,26 @@ export interface components {
             toUnitId: string;
             /** Format: double */
             factor: number | string;
+        };
+        AddPantryStockRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            locationId: string;
+            expiryDate: null | string;
+        };
+        AddProductStockRequest: {
+            /** Format: double */
+            quantity: number | string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            locationId: string;
+            expiryDate: null | string;
         };
         AddSkuRequest: {
             label: string;
@@ -876,6 +1136,10 @@ export interface components {
             categoryId: null | string;
             /** Format: uuid */
             defaultLocationId: null | string;
+        };
+        AmendPantryPurchaseRequest: {
+            /** Format: double */
+            quantity: number | string;
         };
         CatalogCategoriesResponse: {
             categories: components["schemas"]["CatalogCategoryDto"][];
@@ -1044,6 +1308,15 @@ export interface components {
         CatalogUnitsResponse: {
             units: components["schemas"]["CatalogUnitDto"][];
         };
+        ConsumePantryStockRequest: {
+            /** Format: double */
+            amount: number | string;
+            /** Format: uuid */
+            unitId: string;
+            reason: string;
+            /** Format: uuid */
+            targetEntryId: null | string;
+        };
         CreateCategoryRequest: {
             name: string;
             /** Format: int32 */
@@ -1126,6 +1399,255 @@ export interface components {
             /** Format: uuid */
             parentProductId: string;
         };
+        MovePantryLotRequest: {
+            /** Format: uuid */
+            locationId: string;
+            /** Format: double */
+            quantity: number | string;
+        };
+        PantryAddStockOptionsResponse: {
+            products: components["schemas"]["PantryStockableProductDto"][];
+            units: components["schemas"]["PantryUnitOptionDto"][];
+            locations: components["schemas"]["PantryLocationOptionDto"][];
+        };
+        PantryAmendPreviewResponse: {
+            /** Format: uuid */
+            entryId: string;
+            blocked: boolean;
+            blockedMessage: null | string;
+            merchantText: null | string;
+            receiptDateDisplay: string;
+            receiptLineText: string;
+            /** Format: double */
+            price: null | number | string;
+            /** Format: double */
+            enteredQuantity: number | string;
+            /** Format: double */
+            previouslyFixedQuantity: null | number | string;
+            /** Format: double */
+            consumedTotal: number | string;
+            unitCode: string;
+            currencySymbol: string;
+        };
+        PantryConsumeResponse: {
+            detail: components["schemas"]["PantryProductDetailResponse"];
+            notice: null | string;
+            /** Format: double */
+            shortfallAmount: number | string;
+        };
+        PantryHistoryRowDto: {
+            /** Format: uuid */
+            journalId: string;
+            /** Format: uuid */
+            stockEntryId: string;
+            /** Format: double */
+            delta: number | string;
+            unitCode: string;
+            reason: string;
+            sourceType: null | string;
+            /** Format: date-time */
+            occurredAt: string;
+            whenLocal: string;
+            provenance: null | components["schemas"]["PantryProvenanceChipDto"];
+            canAmend: boolean;
+            /** Format: uuid */
+            amendImportLineId: null | string;
+        };
+        PantryListItemDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            categoryName: null | string;
+            locationDisplay: null | string;
+            isVariant: boolean;
+            isParent: boolean;
+            isArchived: boolean;
+            isProduced: boolean;
+            isStocked: boolean;
+            /** Format: double */
+            totalQuantity: number | string;
+            displayUnitCode: string;
+            /** Format: int32 */
+            lotCount: number | string;
+            soonestExpiry: null | string;
+            expiryTone: string;
+            expiryLabel: null | string;
+            expiryTier: null | string;
+        };
+        PantryListResponse: {
+            scope: string;
+            today: string;
+            items: components["schemas"]["PantryListItemDto"][];
+            categories: string[];
+            locations: string[];
+        };
+        PantryLocationOptionDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            isFrozen: boolean;
+        };
+        PantryLotActionResponse: {
+            detail: components["schemas"]["PantryProductDetailResponse"];
+            toast: string;
+        };
+        PantryMoveDestinationDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            isFrozen: boolean;
+            isCurrent: boolean;
+        };
+        PantryMoveExpiryPreviewDto: {
+            kind: string;
+            candidateDisplay: null | string;
+            note: string;
+        };
+        PantryMovePreviewResponse: {
+            /** Format: uuid */
+            entryId: string;
+            productName: string;
+            /** Format: double */
+            lotQuantity: number | string;
+            unitCode: string;
+            sourceLocationName: string;
+            sourceIsFrozen: boolean;
+            existingExpiryDisplay: string;
+            transitionFactDisplay: null | string;
+            thawedAtDisplay: null | string;
+            freezePreview: components["schemas"]["PantryMoveExpiryPreviewDto"];
+            thawPreview: components["schemas"]["PantryMoveExpiryPreviewDto"];
+            destinations: components["schemas"]["PantryMoveDestinationDto"][];
+            /** Format: uuid */
+            defaultDestinationId: string;
+        };
+        PantryNextExpiryDto: {
+            expiryDate: string;
+            shortDate: string;
+            locationName: null | string;
+            tone: string;
+            label: null | string;
+            tier: null | string;
+        };
+        PantryPriceDisplayDto: {
+            hasPrice: boolean;
+            displayText: string;
+            canEdit: boolean;
+            disabledReason: null | string;
+        };
+        PantryPricePointDto: {
+            observedOn: string;
+            /** Format: double */
+            unitPrice: number | string;
+        };
+        PantryProductDetailResponse: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            categoryName: null | string;
+            displayUnitCode: string;
+            /** Format: uuid */
+            defaultUnitId: string;
+            isParentProduct: boolean;
+            /** Format: double */
+            totalQuantity: number | string;
+            /** Format: double */
+            lowStockThreshold: null | number | string;
+            isRunningLow: boolean;
+            today: string;
+            /** Format: int32 */
+            expiringSoonDays: number | string;
+            nextExpiry: null | components["schemas"]["PantryNextExpiryDto"];
+            price: components["schemas"]["PantryPriceDisplayDto"];
+            stats: null | components["schemas"]["PantryStatsDto"];
+            lots: components["schemas"]["PantryStockLotDto"][];
+            variants: components["schemas"]["PantryVariantStockDto"][];
+            unconvertedVariantIds: string[];
+            history: components["schemas"]["PantryHistoryRowDto"][];
+            recipes: components["schemas"]["PantryRecipeUsageDto"][];
+        };
+        PantryProvenanceChipDto: {
+            kind: string;
+            label: string;
+            /** Format: uuid */
+            targetId: string;
+            /** Format: uuid */
+            lineAnchorId: null | string;
+        };
+        PantryRecipeUsageDto: {
+            /** Format: uuid */
+            recipeId: string;
+            name: string;
+            isConsumer: boolean;
+            isProducer: boolean;
+        };
+        PantryStatsDto: {
+            priceHistory: components["schemas"]["PantryPricePointDto"][];
+            sparklinePoints: string;
+            /** Format: double */
+            medianUnitPrice: null | number | string;
+            medianUnitCode: null | string;
+            currency: string;
+            medianFormatted: null | string;
+            /** Format: double */
+            daysOfSupply: null | number | string;
+            /** Format: double */
+            wasteRate: null | number | string;
+        };
+        PantryStockableProductDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            defaultUnitId: string;
+            /** Format: uuid */
+            defaultLocationId: null | string;
+        };
+        PantryStockAddedResponse: {
+            /** Format: uuid */
+            entryId: string;
+        };
+        PantryStockLotDto: {
+            /** Format: uuid */
+            entryId: string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: uuid */
+            unitId: string;
+            unitCode: string;
+            expiryDate: null | string;
+            shortExpiryDate: null | string;
+            expiryTone: string;
+            expiryLabel: null | string;
+            expiryTier: null | string;
+            /** Format: uuid */
+            locationId: string;
+            locationName: null | string;
+            purchasedShortDate: null | string;
+            isOpen: boolean;
+            /** Format: date-time */
+            frozenAt: null | string;
+            /** Format: date-time */
+            thawedAt: null | string;
+        };
+        PantryUnitOptionDto: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            dimension: string;
+        };
+        PantryVariantStockDto: {
+            /** Format: uuid */
+            variantId: string;
+            name: string;
+            /** Format: double */
+            onHand: number | string;
+            unitCode: string;
+            /** Format: double */
+            convertedOnHand: null | number | string;
+            isLow: boolean;
+        };
         PatchStoreSubscriptionRequest: {
             action: string;
         };
@@ -1186,6 +1708,18 @@ export interface components {
         };
         SetMealSlotAutoPlanRequest: {
             enabled: boolean;
+        };
+        SetPantryPriceRequest: {
+            /** Format: double */
+            price: number | string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: uuid */
+            unitId: string;
+        };
+        SetPantryThresholdRequest: {
+            /** Format: double */
+            threshold: null | number | string;
         };
         SetPreferenceStanceRequest: {
             /** Format: uuid */
@@ -1364,6 +1898,94 @@ export interface components {
             isAllTidy: boolean;
             groups: components["schemas"]["TidyUpGroupDto"][];
             dismissed: components["schemas"]["DismissedTidyUpFindingDto"][];
+        };
+        TodayAttendeeDto: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            initials: string;
+            /** Format: int32 */
+            colorIndex: number | string;
+        };
+        TodayExpiringItemDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            /** Format: double */
+            totalQuantity: number | string;
+            displayUnitCode: string;
+            locationDisplay: null | string;
+            soonestExpiry: string;
+            /** Format: int32 */
+            daysLeft: number | string;
+            isExpired: boolean;
+            expiryLabel: string;
+            expiryTier: string;
+        };
+        TodayMealSlotDto: {
+            /** Format: uuid */
+            slotId: string;
+            slotLabel: string;
+            isPlanned: boolean;
+            /** Format: uuid */
+            mealId: null | string;
+            /** Format: uuid */
+            recipeId: null | string;
+            recipeName: null | string;
+            hasPhoto: boolean;
+            photoUrl: null | string;
+            dishes: components["schemas"]["TodayPlannedDishDto"][];
+            note: null | string;
+            /** Format: int32 */
+            cookTimeMinutes: null | number | string;
+            effectiveAttendees: components["schemas"]["TodayAttendeeDto"][];
+            isFullyCookable: boolean;
+            hasExpiringIngredients: boolean;
+            isCooked: boolean;
+        };
+        TodayPlannedDishDto: {
+            name: string;
+            kind: string;
+            /** Format: int32 */
+            servings: number | string;
+            /** Format: double */
+            quantity: null | number | string;
+            unitCode: null | string;
+            formattedQuantity: string;
+        };
+        TodayResponse: {
+            greeting: string;
+            householdName: string;
+            dateDisplay: string;
+            today: string;
+            /** Format: int32 */
+            expiringSoonDays: number | string;
+            isColdStart: boolean;
+            showTakeStockCta: boolean;
+            pendingReviewBanners: components["schemas"]["TodayReviewBannerDto"][];
+            plannedMealsToday: components["schemas"]["TodayMealSlotDto"][];
+            allMealsPlanned: boolean;
+            expiringSoon: components["schemas"]["TodayExpiringItemDto"][];
+            expiringUrgent: boolean;
+            stats: null | components["schemas"]["TodayStatsDto"];
+        };
+        TodayReviewBannerDto: {
+            kind: string;
+            sessionId: string;
+            title: string;
+            sub: string;
+            actionUrl: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        TodayStatsDto: {
+            rotatingFactText: string;
+            streakChips: components["schemas"]["TodayStreakChipDto"][];
+        };
+        TodayStreakChipDto: {
+            icon: string;
+            value: string;
+            label: string;
         };
         UpdateAiSettingsRequest: {
             enabled: boolean;
@@ -3714,6 +4336,656 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetToday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodayResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPantryProducts: {
+        parameters: {
+            query?: {
+                scope?: string;
+                q?: string;
+                expiry?: string;
+                category?: string;
+                location?: string;
+                hideVariants?: boolean;
+                produced?: boolean;
+                sort?: string;
+                desc?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryListResponse"];
+                };
+            };
+        };
+    };
+    GetPantryAddStockOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryAddStockOptionsResponse"];
+                };
+            };
+        };
+    };
+    PostPantryStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPantryStockRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryStockAddedResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPantryProductDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryProductDetailResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PostPantryProductStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddProductStockRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryProductDetailResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PostPantryProductConsume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsumePantryStockRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryConsumeResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PostPantryLotDiscard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryConsumeResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PostPantryLotOpen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryLotActionResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DeletePantryLotOpen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryLotActionResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPantryLotMovePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryMovePreviewResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PostPantryLotMove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovePantryLotRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryProductDetailResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PutPantryProductThreshold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPantryThresholdRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryProductDetailResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PostPantryProductPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPantryPriceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryProductDetailResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPantryLotAmendPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryAmendPreviewResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PostPantryLotAmend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmendPantryPurchaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PantryLotActionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -208,12 +208,13 @@ public sealed class TodayIndexModelTests
             new Plantry.Tests.Web.Infrastructure.FakeDealStoreReader(),
             FixedClock);
 
-        return new IndexModel(
+        return new IndexModel(new Plantry.Web.Today.TodayDashboardQuery(
             new FakeHouseholdRepository("Test Household"),
             stockRepo,
             sessionRepo,
             new PendingReviewQuery(sessionRepo),
             inventoryQueries,
+            new FixedExpiringSoonHorizon(),
             mealPlanRepo,
             slotConfigRepo,
             fulfillmentService,
@@ -225,11 +226,16 @@ public sealed class TodayIndexModelTests
             new Plantry.Tests.Web.Infrastructure.NullCookStatusReader(),
             new TodayStatsService(new Plantry.Tests.Web.Infrastructure.NullWasteJournalReader(), new MealPlanStreakQuery(mealPlanRepo), FixedClock),
             FixedClock,
-            tenant);
+            tenant));
     }
 
     private static PlanFulfillmentService BuildNullFulfillmentService() =>
         new PlanFulfillmentService(new NullRecipeReadModelStub(), new NullMealPlanStockReader(), new NullExpiringSoonHorizonReader());
+
+    private sealed class FixedExpiringSoonHorizon : IExpiringSoonHorizon
+    {
+        public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(7);
+    }
 
     // ── Fakes -----------------------------------------------------------------
 
@@ -457,12 +463,13 @@ public sealed class ExpiringWidgetModelTests
             new Plantry.Tests.Web.Infrastructure.FakeDealStoreReader(),
             FixedClock);
 
-        return new IndexModel(
+        return new IndexModel(new Plantry.Web.Today.TodayDashboardQuery(
             new FakeHouseholdRepo2("Test Household"),
             stockRepo,
             sessionRepo,
             new PendingReviewQuery(sessionRepo),
             inventoryQueries,
+            new FixedExpiringSoonHorizon2(),
             mealPlanRepo,
             slotConfigRepo,
             fulfillmentService,
@@ -474,7 +481,12 @@ public sealed class ExpiringWidgetModelTests
             new Plantry.Tests.Web.Infrastructure.NullCookStatusReader(),
             new TodayStatsService(new Plantry.Tests.Web.Infrastructure.NullWasteJournalReader(), new MealPlanStreakQuery(mealPlanRepo), FixedClock),
             FixedClock,
-            tenant);
+            tenant));
+    }
+
+    private sealed class FixedExpiringSoonHorizon2 : IExpiringSoonHorizon
+    {
+        public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(7);
     }
 
     // ── Onboard state ────────────────────────────────────────────────────────
@@ -761,14 +773,14 @@ public sealed class BuildBannerSubTests
     public void BannerSub_AgeUnderOneMinute_JustNow()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromSeconds(45)), Now);
-        Assert.Equal("Forwarded by email · just now", result);
+        Assert.Equal("Receipt · just now", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 0 → 'just now'")]
     public void BannerSub_AgeZero_JustNow()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.Zero), Now);
-        Assert.Equal("Forwarded by email · just now", result);
+        Assert.Equal("Receipt · just now", result);
     }
 
     // ── minutes branch ───────────────────────────────────────────────────────────
@@ -777,21 +789,21 @@ public sealed class BuildBannerSubTests
     public void BannerSub_OneMinute_SingularMinute()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(1)), Now);
-        Assert.Equal("Forwarded by email · 1 minute ago", result);
+        Assert.Equal("Receipt · 1 minute ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 5 minutes → '5 minutes ago' (plural)")]
     public void BannerSub_FiveMinutes_PluralMinutes()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(5)), Now);
-        Assert.Equal("Forwarded by email · 5 minutes ago", result);
+        Assert.Equal("Receipt · 5 minutes ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 59 minutes → minutes branch (not hours)")]
     public void BannerSub_FiftyNineMinutes_StillMinutesBranch()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(59)), Now);
-        Assert.Equal("Forwarded by email · 59 minutes ago", result);
+        Assert.Equal("Receipt · 59 minutes ago", result);
     }
 
     // ── hours branch ──────────────────────────────────────────────────────────────
@@ -800,28 +812,28 @@ public sealed class BuildBannerSubTests
     public void BannerSub_SixtyMinutes_OneHourAgo()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(60)), Now);
-        Assert.Equal("Forwarded by email · 1 hour ago", result);
+        Assert.Equal("Receipt · 1 hour ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 1 hour → '1 hour ago' (singular)")]
     public void BannerSub_OneHour_SingularHour()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromHours(1)), Now);
-        Assert.Equal("Forwarded by email · 1 hour ago", result);
+        Assert.Equal("Receipt · 1 hour ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 3 hours → '3 hours ago' (plural)")]
     public void BannerSub_ThreeHours_PluralHours()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromHours(3)), Now);
-        Assert.Equal("Forwarded by email · 3 hours ago", result);
+        Assert.Equal("Receipt · 3 hours ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 23 hours → hours branch (not days)")]
     public void BannerSub_TwentyThreeHours_StillHoursBranch()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromHours(23)), Now);
-        Assert.Equal("Forwarded by email · 23 hours ago", result);
+        Assert.Equal("Receipt · 23 hours ago", result);
     }
 
     // ── days branch ───────────────────────────────────────────────────────────────
@@ -830,13 +842,13 @@ public sealed class BuildBannerSubTests
     public void BannerSub_OneDay_SingularDay()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromDays(1)), Now);
-        Assert.Equal("Forwarded by email · 1 day ago", result);
+        Assert.Equal("Receipt · 1 day ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 2 days → '2 days ago' (plural)")]
     public void BannerSub_TwoDays_PluralDays()
     {
         var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromDays(2)), Now);
-        Assert.Equal("Forwarded by email · 2 days ago", result);
+        Assert.Equal("Receipt · 2 days ago", result);
     }
 }

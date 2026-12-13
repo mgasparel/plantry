@@ -396,12 +396,12 @@ export function ProductDetailPage() {
         actions={
           <>
             {product.hasPantryStock ? (
-              <a
-                href={`/Pantry/Products/Detail/${product.id}`}
+              <Link
+                to={`/pantry/products/${product.id}`}
                 className={`${uiStyles.btn} ${uiStyles.btnSecondary}`}
               >
                 View in pantry →
-              </a>
+              </Link>
             ) : (
               <span className={uiStyles.hint}>Not in pantry yet</span>
             )}
