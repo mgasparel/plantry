@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Web;
+using Plantry.Web.Api;
 using Plantry.Ai.Infrastructure;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -112,6 +113,8 @@ builder.Services.AddSession(opts =>
     opts.Cookie.IsEssential = true;
 });
 
+builder.Services.AddOpenApi("v1");
+
 builder.Services.AddRazorPages(options =>
 {
     // Explicit create-recipe route: the page-level route "/Recipes/{id:guid?}/Edit" only matches when
@@ -186,6 +189,26 @@ builder.Services.ConfigureApplicationCookie(opts =>
     opts.LoginPath = "/Account/Login";
     opts.LogoutPath = "/Account/Logout";
     opts.AccessDeniedPath = "/Account/AccessDenied";
+    opts.Events.OnRedirectToLogin = ctx =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api"))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+        ctx.Response.Redirect(ctx.RedirectUri);
+        return Task.CompletedTask;
+    };
+    opts.Events.OnRedirectToAccessDenied = ctx =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api"))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+        ctx.Response.Redirect(ctx.RedirectUri);
+        return Task.CompletedTask;
+    };
 });
 
 if (builder.Environment.IsEnvironment("Testing")
@@ -875,7 +898,14 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapStaticAssets();
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+{
+    app.MapOpenApi("/openapi/{documentName}.json");
+}
+app.MapPlantryApi();
 app.MapRazorPages().WithStaticAssets();
+app.MapFallbackToFile("/app/{*path:nonfile}", "app/index.html");
+app.MapFallbackToFile("/app", "app/index.html");
 app.MapDefaultEndpoints();
 
 // T6 badge warmup (plantry-h0qq): fire-and-forget once the host finishes starting, so the badge cache

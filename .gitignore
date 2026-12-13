@@ -21,8 +21,9 @@ x86/
 *.nupkg
 **/[Pp]ackages/*
 
-# Node / JS test rig (ADR-020 amended 2026-06-24 — test-time Node only; no shipped node_modules)
+# Node / JS (ADR-025 SPA build output + node_modules)
 node_modules/
+src/Plantry.Web/wwwroot/app/
 
 # Test output
 TestResults/

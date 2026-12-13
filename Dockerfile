@@ -6,6 +6,16 @@
 #           -e Database__AppUserPassword="..." \
 #           <image-ref>
 
+# ── Stage 0: frontend SPA build (ADR-025) ────────────────────────────────────
+# Builds the React + TypeScript + Vite SPA into static assets; Node never enters
+# the final ASP.NET runtime image.
+FROM node:22-alpine AS frontend
+WORKDIR /client
+COPY src/Plantry.Web.Client/package.json src/Plantry.Web.Client/package-lock.json ./
+RUN npm ci
+COPY src/Plantry.Web.Client/ ./
+RUN npm run build -- --outDir /client/dist
+
 # ── Stage 1: restore ─────────────────────────────────────────────────────────
 # Pinned by digest to SDK 10.0.300 (matches global.json's rollForward:latestPatch
 # band) — the floating `:10.0` tag drifted to SDK 10.0.401, a different feature
@@ -29,8 +39,9 @@ RUN dotnet restore src/Plantry.Web/Plantry.Web.csproj
 FROM restore AS publish
 WORKDIR /src
 
-# Copy full source (restore cache already warm)
+# Copy full source (restore cache already warm) and built SPA assets
 COPY src/ src/
+COPY --from=frontend /client/dist src/Plantry.Web/wwwroot/app
 
 RUN dotnet publish src/Plantry.Web/Plantry.Web.csproj \
     --no-restore \

@@ -51,4 +51,14 @@ var plantryWeb = builder.AddProject<Projects.Plantry_Web>("plantry-web")
     .WaitForCompletion(migrator)
     .WithSeedCommands();
 
+// ADR-025 local-dev Vite HMR server alongside Plantry.Web. Skipped in Testing (E2E) and
+// PLANTRY_VERIFY isolated runs so tests exercise the built static SPA served by Plantry.Web
+// under /app/* with zero extra Node process or port contention.
+if (builder.Environment.IsDevelopment() && !isVerifyRun)
+{
+    builder.AddViteApp("plantry-spa", "../Plantry.Web.Client")
+        .WithReference(plantryWeb)
+        .WaitFor(plantryWeb);
+}
+
 builder.Build().Run();

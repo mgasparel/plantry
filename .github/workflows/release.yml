@@ -75,6 +75,21 @@ jobs:
           restore-keys: |
             nuget-${{ runner.os }}-
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: SPA install, OpenAPI drift check, typecheck, tests & build
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix src/Plantry.Web.Client ci
+          npm --prefix src/Plantry.Web.Client run gen:api
+          git diff --exit-code src/Plantry.Web.Client/src/api/schema.d.ts
+          npm --prefix src/Plantry.Web.Client test
+          npm --prefix src/Plantry.Web.Client run build
+
       - name: Restore
         run: dotnet restore
 
@@ -134,11 +149,6 @@ jobs:
           log="$RUNNER_TEMP/Plantry.Tests.E2E.log"
           dotnet test tests/Plantry.Tests.E2E --no-build --configuration Release --logger "console;verbosity=normal" 2>&1 | tee "$log"
           grep -Eq '^[[:space:]]*Passed:[[:space:]]*[1-9][0-9]*' "$log" || { echo 'Aspire E2E suite passed zero tests or emitted no passed count.'; exit 1; }
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Island JavaScript tests
         shell: bash

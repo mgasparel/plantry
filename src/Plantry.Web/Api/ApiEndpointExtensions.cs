@@ -1,0 +1,16 @@
+namespace Plantry.Web.Api;
+
+internal static class ApiEndpointExtensions
+{
+    public static WebApplication MapPlantryApi(this WebApplication app)
+    {
+        var v1 = app.MapGroup("/api/v1")
+            .WithGroupName("v1")
+            .AddEndpointFilter<AntiforgeryApiEndpointFilter>();
+
+        v1.MapAuthEndpoints();
+        v1.MapShellEndpoints();
+
+        return app;
+    }
+}

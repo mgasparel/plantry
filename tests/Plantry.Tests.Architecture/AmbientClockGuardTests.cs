@@ -69,6 +69,7 @@ public sealed class AmbientClockGuardTests
         "Plantry.AppHost",
         "Plantry.Migrator",
         "Plantry.ServiceDefaults",
+        "Plantry.Web.Client",
     ];
 
     /// <summary>The bounded contexts that must always be in the derived scan set. Discovery

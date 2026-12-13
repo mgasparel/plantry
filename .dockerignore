@@ -52,8 +52,9 @@ tests/
 .beads/
 tools/
 
-# Node test artifacts only; the shipped app does not require Node or a bundler.
-node_modules/
+# Node dependencies & local SPA build output (Docker builds fresh in the frontend stage)
+**/node_modules/
+src/Plantry.Web/wwwroot/app/
 npm-debug.log
 
 # OS-generated files
