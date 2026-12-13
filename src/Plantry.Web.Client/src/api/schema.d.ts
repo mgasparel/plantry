@@ -1332,6 +1332,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/take-stock/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetTakeStockLocations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/locations/{locationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetTakeStockWalk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/products/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SearchTakeStockProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/locations/{locationId}/products/{productId}/lots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListTakeStockLots"];
+        put: operations["SaveTakeStockLots"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/locations/{locationId}/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SaveTakeStockCounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/locations/{locationId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CompleteTakeStockLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/locations/{locationId}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AddTakeStockItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/locations/{locationId}/conversions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AddTakeStockConversion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/take-stock/no-location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetTakeStockNoLocation"];
+        put?: never;
+        post: operations["SaveTakeStockNoLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1423,6 +1567,56 @@ export interface components {
             otherQuantity: number | string;
             /** Format: uuid */
             otherUnitId: string;
+        };
+        AddTakeStockConversionRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            fromUnitId: string;
+            /** Format: uuid */
+            toUnitId: string;
+            /** Format: double */
+            factor: number | string;
+        };
+        AddTakeStockConversionResponse: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            fromUnitId: string;
+            /** Format: uuid */
+            toUnitId: string;
+            /** Format: double */
+            factor: number | string;
+        };
+        AddTakeStockItemRequest: {
+            name: string;
+            /** Format: uuid */
+            defaultUnitId: string;
+            /** Format: double */
+            countedValue: number | string;
+            /** Format: uuid */
+            countedUnitId: null | string;
+            /** Format: uuid */
+            newGroupId: null | string;
+            newGroupName: null | string;
+            /** Format: uuid */
+            categoryId: null | string;
+            /** Format: uuid */
+            defaultLocationId: null | string;
+            /** Format: date */
+            expiryDate: null | string;
+            /** Format: double */
+            conversionFactor: null | number | string;
+        };
+        AddTakeStockItemResponse: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            unitCode: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: double */
+            countedValue: number | string;
         };
         AddVariantRequest: {
             name: string;
@@ -1607,6 +1801,9 @@ export interface components {
         ClearCheckedResponse: {
             /** Format: int32 */
             clearedCount: number | string;
+        };
+        CompleteTakeStockResponse: {
+            countedAgo: string;
         };
         ConfirmAllDealsApiRequest: {
             flyer: null | string;
@@ -2197,6 +2394,26 @@ export interface components {
             /** Format: uuid */
             subjectId: string;
         };
+        SaveTakeStockCountsRequest: {
+            items: null | components["schemas"]["TakeStockCountItemDto"][];
+        };
+        SaveTakeStockCountsResponse: {
+            results: components["schemas"]["TakeStockCountResultDto"][];
+            countedAgo: null | string;
+        };
+        SaveTakeStockLotsRequest: {
+            adjustments: null | components["schemas"]["TakeStockLotAdjustmentDto"][];
+        };
+        SaveTakeStockLotsResponse: {
+            results: components["schemas"]["TakeStockLotAdjustResultDto"][];
+            countedAgo: null | string;
+        };
+        SaveTakeStockNoLocationRequest: {
+            items: null | components["schemas"]["TakeStockNoLocationSaveItemDto"][];
+        };
+        SaveTakeStockNoLocationResponse: {
+            results: components["schemas"]["TakeStockNoLocationResultDto"][];
+        };
         SessionHouseholdDto: {
             /** Format: uuid */
             id: string;
@@ -2518,6 +2735,181 @@ export interface components {
             externalRef: string;
             name: string;
             postalCode: string;
+        };
+        TakeStockCategoryOptionDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        TakeStockCountItemDto: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            countedValue: number | string;
+            /** Format: uuid */
+            countedUnitId: null | string;
+            reason: null | string;
+            /** Format: date */
+            expiryDate: null | string;
+        };
+        TakeStockCountResultDto: {
+            /** Format: uuid */
+            productId: string;
+            isSuccess: boolean;
+            error: null | string;
+            needsConversion: boolean;
+            /** Format: uuid */
+            fromUnitId: null | string;
+            fromUnitCode: null | string;
+            /** Format: uuid */
+            toUnitId: null | string;
+            toUnitCode: null | string;
+        };
+        TakeStockGroupOptionDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        TakeStockLocationDto: {
+            /** Format: uuid */
+            locationId: string;
+            locationName: string;
+            /** Format: date-time */
+            lastCountedAt: null | string;
+            countedAgo: string;
+        };
+        TakeStockLocationOptionDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        TakeStockLocationsResponse: {
+            locations: components["schemas"]["TakeStockLocationDto"][];
+            /** Format: int32 */
+            noLocationCount: number | string;
+        };
+        TakeStockLotAdjustmentDto: {
+            /** Format: uuid */
+            entryId: null | string;
+            /** Format: double */
+            amount: number | string;
+            /** Format: uuid */
+            unitId: string;
+            reason: null | string;
+            /** Format: date */
+            expiryDate: null | string;
+            setExpiry: boolean;
+        };
+        TakeStockLotAdjustResultDto: {
+            /** Format: uuid */
+            entryId: null | string;
+            isSuccess: boolean;
+            error: null | string;
+        };
+        TakeStockLotDto: {
+            /** Format: uuid */
+            entryId: string;
+            /** Format: double */
+            quantity: number | string;
+            unitCode: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: date */
+            expiryDate: null | string;
+            isOpen: boolean;
+        };
+        TakeStockLotsResponse: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            locationId: string;
+            lots: components["schemas"]["TakeStockLotDto"][];
+        };
+        TakeStockNoLocationResponse: {
+            rows: components["schemas"]["TakeStockNoLocationRowDto"][];
+            locations: components["schemas"]["TakeStockLocationOptionDto"][];
+        };
+        TakeStockNoLocationResultDto: {
+            /** Format: uuid */
+            productId: string;
+            isSuccess: boolean;
+            error: null | string;
+        };
+        TakeStockNoLocationRowDto: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** Format: double */
+            recordedQuantity: number | string;
+            displayUnitCode: string;
+            /** Format: uuid */
+            displayUnitId: string;
+        };
+        TakeStockNoLocationSaveItemDto: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            locationId: string;
+            /** Format: double */
+            countedValue: number | string;
+            /** Format: uuid */
+            countedUnitId: string;
+        };
+        TakeStockProductSearchHitDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            defaultUnitCode: string;
+            /** Format: uuid */
+            defaultUnitId: string;
+            /** Format: uuid */
+            defaultLocationId: null | string;
+            /** Format: double */
+            score: number | string;
+            rankLabel: string;
+        };
+        TakeStockProductSearchResponse: {
+            items: components["schemas"]["TakeStockProductSearchHitDto"][];
+        };
+        TakeStockUnitMetaDto: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            dimension: string;
+        };
+        TakeStockUnitOptionDto: {
+            /** Format: uuid */
+            unitId: string;
+            code: string;
+        };
+        TakeStockWalkResponse: {
+            /** Format: uuid */
+            locationId: string;
+            locationName: string;
+            /** Format: date-time */
+            lastCountedAt: null | string;
+            countedAgo: string;
+            rows: components["schemas"]["TakeStockWalkRowDto"][];
+            units: components["schemas"]["TakeStockUnitMetaDto"][];
+            groups: components["schemas"]["TakeStockGroupOptionDto"][];
+            categories: components["schemas"]["TakeStockCategoryOptionDto"][];
+            locations: components["schemas"]["TakeStockLocationOptionDto"][];
+        };
+        TakeStockWalkRowDto: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** Format: double */
+            recorded: number | string;
+            unitCode: string;
+            /** Format: uuid */
+            unitId: string;
+            hasActiveStock: boolean;
+            supportedUnits: components["schemas"]["TakeStockUnitOptionDto"][];
+            categoryName: null | string;
+            /** Format: int32 */
+            categorySortOrder: number | string;
         };
         TidyUpFindingDto: {
             detectorId: string;
@@ -6256,6 +6648,372 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealReviewBulkMutationResponse"];
+                };
+            };
+        };
+    };
+    GetTakeStockLocations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeStockLocationsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetTakeStockWalk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeStockWalkResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SearchTakeStockProducts: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeStockProductSearchResponse"];
+                };
+            };
+        };
+    };
+    ListTakeStockLots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeStockLotsResponse"];
+                };
+            };
+        };
+    };
+    SaveTakeStockLots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTakeStockLotsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveTakeStockLotsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SaveTakeStockCounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTakeStockCountsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveTakeStockCountsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    CompleteTakeStockLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteTakeStockResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AddTakeStockItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTakeStockItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddTakeStockItemResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AddTakeStockConversion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTakeStockConversionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddTakeStockConversionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetTakeStockNoLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeStockNoLocationResponse"];
+                };
+            };
+        };
+    };
+    SaveTakeStockNoLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTakeStockNoLocationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveTakeStockNoLocationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
         };

@@ -16,6 +16,7 @@ export interface ProblemDetails {
   detail?: string;
   errorCode?: string;
   errors?: Record<string, string[]>;
+  [key: string]: unknown;
 }
 
 export class ApiError extends Error {
@@ -23,6 +24,7 @@ export class ApiError extends Error {
   readonly errorCode?: string;
   readonly detail?: string;
   readonly errors?: Record<string, string[]>;
+  readonly problem?: ProblemDetails;
 
   constructor(status: number, problem?: ProblemDetails) {
     super(problem?.detail || problem?.title || `Request failed (${status})`);
@@ -31,6 +33,7 @@ export class ApiError extends Error {
     this.errorCode = problem?.errorCode;
     this.detail = problem?.detail;
     this.errors = problem?.errors;
+    this.problem = problem;
   }
 }
 

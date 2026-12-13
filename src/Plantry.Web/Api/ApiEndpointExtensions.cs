@@ -17,6 +17,7 @@ internal static class ApiEndpointExtensions
         v1.MapPantryEndpoints();
         v1.MapShoppingEndpoints();
         v1.MapDealsEndpoints();
+        v1.MapTakeStockEndpoints();
 
         return app;
     }

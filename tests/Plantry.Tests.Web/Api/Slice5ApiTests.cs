@@ -1,0 +1,152 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Plantry.Tests.Web.TakeStock;
+using Plantry.Web.Api;
+using Xunit;
+
+namespace Plantry.Tests.Web.Api;
+
+public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
+{
+    private readonly ApiAnonymousFactory _anonFactory;
+
+    public Slice5ApiTests(ApiAnonymousFactory anonFactory) => _anonFactory = anonFactory;
+
+    [Theory]
+    [InlineData("/api/v1/take-stock/locations")]
+    [InlineData("/api/v1/take-stock/locations/00000000-0000-0000-0000-000000000001")]
+    [InlineData("/api/v1/take-stock/products/search?q=milk")]
+    [InlineData("/api/v1/take-stock/locations/00000000-0000-0000-0000-000000000001/products/00000000-0000-0000-0000-000000000002/lots")]
+    [InlineData("/api/v1/take-stock/no-location")]
+    public async Task Unauthenticated_slice5_endpoints_return_401_not_redirect(string path)
+    {
+        using var client = _anonFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+        });
+
+        var resp = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+        Assert.Null(resp.Headers.Location);
+    }
+
+    [Fact]
+    public async Task Mutating_take_stock_endpoint_without_csrf_returns_400_invalid_csrf_token()
+    {
+        await using var factory = new Slice2AuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add(Infrastructure.TestAuthHandler.HouseholdHeader, factory.HouseholdId.Value.ToString());
+
+        var resp = await client.PostAsJsonAsync(
+            $"/api/v1/take-stock/locations/{Guid.NewGuid()}/complete",
+            new { });
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        Assert.Equal("invalid_csrf_token", doc.RootElement.GetProperty("errorCode").GetString());
+    }
+
+    [Fact]
+    public async Task Get_locations_and_walk_return_freshness_and_404_for_unknown_location()
+    {
+        using var factory = new TakeStockFragmentFactory();
+        var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
+
+        var locResp = await client.GetAsync("/api/v1/take-stock/locations");
+        locResp.EnsureSuccessStatusCode();
+        var locData = await locResp.Content.ReadFromJsonAsync<TakeStockLocationsResponse>();
+        Assert.NotNull(locData);
+        Assert.Contains(locData!.Locations, l => l.LocationId == TakeStockFixture.PantryLocId && l.CountedAgo == "Never counted");
+
+        var walkResp = await client.GetAsync($"/api/v1/take-stock/locations/{TakeStockFixture.PantryLocId}");
+        walkResp.EnsureSuccessStatusCode();
+        var walkData = await walkResp.Content.ReadFromJsonAsync<TakeStockWalkResponse>();
+        Assert.NotNull(walkData);
+        Assert.Equal("Pantry", walkData!.LocationName);
+        Assert.Contains(walkData.Rows, r => r.ProductId == TakeStockFixture.FlourId);
+
+        var notFoundResp = await client.GetAsync($"/api/v1/take-stock/locations/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.NotFound, notFoundResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Put_lots_bug1_fix_marks_location_counted_and_returns_countedAgo()
+    {
+        using var factory = new TakeStockFragmentFactory();
+        var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
+        var csrf = await FetchCsrfAsync(client);
+
+        var req = new HttpRequestMessage(
+            HttpMethod.Put,
+            $"/api/v1/take-stock/locations/{TakeStockFixture.PantryLocId}/products/{TakeStockFixture.FlourId}/lots")
+        {
+            Content = JsonContent.Create(new SaveTakeStockLotsRequest(
+            [
+                new TakeStockLotAdjustmentDto(
+                    EntryId: null,
+                    Amount: 100m,
+                    UnitId: TakeStockFixture.GramUnitId,
+                    Reason: "Correction",
+                    ExpiryDate: new DateOnly(2026, 9, 1),
+                    SetExpiry: false),
+            ])),
+        };
+        req.Headers.Add("X-CSRF-TOKEN", csrf);
+
+        var resp = await client.SendAsync(req);
+        resp.EnsureSuccessStatusCode();
+        var body = await resp.Content.ReadFromJsonAsync<SaveTakeStockLotsResponse>();
+        Assert.NotNull(body);
+        Assert.Single(body!.Results);
+        Assert.True(body.Results[0].IsSuccess);
+        Assert.Equal("Counted today", body.CountedAgo);
+    }
+
+    [Fact]
+    public async Task Post_items_bug2_fix_accepts_defaultLocationId_and_creates_product()
+    {
+        using var factory = new TakeStockFragmentFactory();
+        var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
+        var csrf = await FetchCsrfAsync(client);
+
+        var req = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"/api/v1/take-stock/locations/{TakeStockFixture.PantryLocId}/items")
+        {
+            Content = JsonContent.Create(new AddTakeStockItemRequest(
+                Name: "Sesame Oil",
+                DefaultUnitId: TakeStockFixture.GramUnitId,
+                CountedValue: 250m,
+                CountedUnitId: TakeStockFixture.GramUnitId,
+                NewGroupId: null,
+                NewGroupName: null,
+                CategoryId: null,
+                DefaultLocationId: TakeStockFixture.FridgeLocId,
+                ExpiryDate: null,
+                ConversionFactor: null)),
+        };
+        req.Headers.Add("X-CSRF-TOKEN", csrf);
+
+        var resp = await client.SendAsync(req);
+        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+        var created = await resp.Content.ReadFromJsonAsync<AddTakeStockItemResponse>();
+        Assert.NotNull(created);
+        Assert.Equal("Sesame Oil", created!.ProductName);
+        Assert.Equal(TakeStockFixture.GramUnitId, created.UnitId);
+        Assert.Equal(250m, created.CountedValue);
+    }
+
+    private static async Task<string> FetchCsrfAsync(HttpClient client)
+    {
+        var pageResp = await client.GetAsync($"/pantry/take-stock/{TakeStockFixture.PantryLocId}");
+        pageResp.EnsureSuccessStatusCode();
+        var html = await pageResp.Content.ReadAsStringAsync();
+        var match = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(match.Success, "No antiforgery token found on Take Stock walk page.");
+        return match.Groups[1].Value;
+    }
+}

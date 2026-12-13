@@ -187,13 +187,13 @@ export function TodayPage() {
           subtitle="Start anywhere — Plantry connects your pantry, recipes, and weekly plan as you go."
         >
           <div className={styles.heroSteps}>
-            <a href="/pantry/take-stock" className={uiStyles.hubCard}>
+            <Link to="/pantry/take-stock" className={uiStyles.hubCard}>
               <span className={uiStyles.eyebrow}>Step 1</span>
               <span className={uiStyles.hubCardTitle}>Stock your pantry</span>
               <span className={uiStyles.hubCardDesc}>
                 Walk through your kitchen with Take Stock or add items directly in Pantry.
               </span>
-            </a>
+            </Link>
             <a href="/Recipes" className={uiStyles.hubCard}>
               <span className={uiStyles.eyebrow}>Step 2</span>
               <span className={uiStyles.hubCardTitle}>Browse recipes</span>
@@ -312,12 +312,12 @@ export function TodayPage() {
                   subtitle="Your pantry is currently empty. Do a quick walk-through to populate your shelves."
                 >
                   <div className={uiStyles.rowTrailing}>
-                    <a
-                      href="/pantry/take-stock"
+                    <Link
+                      to="/pantry/take-stock"
                       className={`${uiStyles.btn} ${uiStyles.btnPrimary} ${uiStyles.btnSm}`}
                     >
                       Take Stock
-                    </a>
+                    </Link>
                     <Link
                       to="/pantry"
                       className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
