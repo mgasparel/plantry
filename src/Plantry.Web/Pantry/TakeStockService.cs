@@ -419,6 +419,7 @@ public sealed class TakeStockService(
             return Error.Custom("TakeStock.CompleteFailed", "Failed to record walk completion.");
         }
 
+        logger.LogInformation("Completed zero-change Take Stock walk at location {LocationId}.", locationId);
         return TakeStockDisplay.CountedAgo(clock.UtcNow, clock.UtcNow);
     }
 
@@ -542,6 +543,7 @@ public sealed class TakeStockService(
         }
 
         var productId = result.Value;
+        logger.LogInformation("Added Take Stock product {ProductId} at location {LocationId}.", productId, locationId);
         var units = await unitRepository.ListAsync(ct);
         var unitCode = units.FirstOrDefault(u => u.Id.Value == countUnit)?.Code ?? "?";
 
@@ -577,12 +579,15 @@ public sealed class TakeStockService(
         }
         catch (InvalidOperationException ex)
         {
-            logger.LogWarning(
-                "AddConversion failed for product {ProductId} ({FromUnitId}→{ToUnitId}) at location {LocationId}: {Message}.",
-                productId, fromUnitId, toUnitId, locationId, ex.Message);
+            logger.LogWarning(ex,
+                "AddConversion failed for product {ProductId} ({FromUnitId}→{ToUnitId}) at location {LocationId}.",
+                productId, fromUnitId, toUnitId, locationId);
             return Error.Custom("TakeStock.ConversionFailed", ex.Message);
         }
 
+        logger.LogInformation(
+            "Added Take Stock conversion for product {ProductId} ({FromUnitId}→{ToUnitId}) at location {LocationId}.",
+            productId, fromUnitId, toUnitId, locationId);
         return Result.Success();
     }
 
@@ -657,10 +662,14 @@ public sealed class TakeStockService(
                     }
                 }
 
+                logger.LogInformation("Filed Take Stock product {ProductId} at location {LocationId}.",
+                    item.ProductId, item.LocationId);
                 results.Add(new TakeStockNoLocationResultRow(item.ProductId, true, null));
             }
             catch (InvalidOperationException ex)
             {
+                logger.LogWarning(ex, "Filing Take Stock product {ProductId} at location {LocationId} failed.",
+                    item.ProductId, item.LocationId);
                 results.Add(new TakeStockNoLocationResultRow(item.ProductId, false, ex.Message));
             }
         }
@@ -673,6 +682,7 @@ public sealed class TakeStockService(
         try
         {
             await catalogWriter.MarkLocationCountedAsync(locationId, ct);
+            logger.LogInformation("Marked location {LocationId} counted after {Context}.", locationId, context);
             return TakeStockDisplay.CountedAgo(clock.UtcNow, clock.UtcNow);
         }
         catch (OperationCanceledException) { throw; }

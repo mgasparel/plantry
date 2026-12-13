@@ -85,8 +85,7 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByRole(AriaRole.Button, new() { Name = "Maple Syrup 250 mL on record" }).ClickAsync();
         var adjuster = page.GetByRole(AriaRole.Dialog, new() { Name = "Maple Syrup" });
         await adjuster.GetByRole(AriaRole.Button, new() { Name = "Adjust individual lots & expiries" }).ClickAsync();
-        var nextMonth = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)).ToString("yyyy-MM-dd");
-        await adjuster.GetByLabel("Expiry date", new() { Exact = true }).FillAsync(nextMonth);
+        await adjuster.GetByLabel("Expiry date", new() { Exact = true }).FillAsync("2035-08-15");
         await adjuster.GetByRole(AriaRole.Button, new() { Name = "Done", Exact = true }).ClickAsync();
 
         await page.GetByText("Lot edits ready").WaitForAsync();

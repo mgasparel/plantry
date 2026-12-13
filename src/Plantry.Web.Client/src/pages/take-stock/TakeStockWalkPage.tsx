@@ -71,6 +71,7 @@ function LocationWalk({ locationId }: { locationId: string }) {
         productId: r.productId,
         productName: r.productName,
         recorded: Number(r.recorded),
+        recordedUnit: { unitId: r.unitId, code: r.unitCode },
         counted: Number(r.recorded),
         unitId: r.unitId,
         unitCode: r.unitCode,
@@ -163,6 +164,7 @@ function LocationWalk({ locationId }: { locationId: string }) {
           productId: res.productId,
           productName: res.productName,
           recorded: Number(res.countedValue),
+          recordedUnit: { unitId: res.unitId, code: res.unitCode },
           counted: Number(res.countedValue),
           unitId: res.unitId,
           unitCode: res.unitCode,
@@ -199,6 +201,7 @@ function LocationWalk({ locationId }: { locationId: string }) {
           productId: '__pending-add__',
           productName: vars.name,
           recorded: 0,
+          recordedUnit: { unitId: fromUnitId, code: fromUnitCode },
           counted: vars.countedValue,
           unitId: fromUnitId,
           unitCode: fromUnitCode,
@@ -288,6 +291,18 @@ function LocationWalk({ locationId }: { locationId: string }) {
     setLotDrafts((prev) => ({ ...prev, [productId]: next }));
   }, []);
 
+  function clearSavedLotBaselines(results: readonly { productId: string; isSuccess: boolean }[]) {
+    const saved = results.filter((result) => result.isSuccess);
+    for (const { productId } of saved) {
+      queryClient.removeQueries({ queryKey: ['take-stock', 'lots', locationId, productId] });
+    }
+    setLotDrafts((prev) => {
+      const next = { ...prev };
+      for (const { productId } of saved) delete next[productId];
+      return next;
+    });
+  }
+
   async function handleSaveAll() {
     if (saving || readyCount === 0) return;
     setSaving(true);
@@ -299,10 +314,11 @@ function LocationWalk({ locationId }: { locationId: string }) {
 
     try {
       // 1. Flush dirty lot panels FIRST (plantry-vvqt invariant)
-      for (const productId of dirtyLotProductIds) {
+      for (const { productId, unitId } of rows) {
+        if (!dirtyLotProductIds.has(productId)) continue;
         const draft = lotDrafts[productId];
         if (!draft) continue;
-        const adjustments = buildLotAdjustments(draft);
+        const adjustments = buildLotAdjustments(draft, unitId);
         if (adjustments.length === 0) continue;
 
         try {
@@ -327,7 +343,15 @@ function LocationWalk({ locationId }: { locationId: string }) {
           setRows((prev) =>
             prev.map((r) =>
               r.productId === productId
-                ? { ...r, counted: r.recorded, confirmed: !failed, failed, failMsg: failed ? error ?? 'Retry lot edits' : null }
+                ? {
+                    ...r,
+                    counted: r.recorded,
+                    unitId: failed ? r.unitId : r.recordedUnit.unitId,
+                    unitCode: failed ? r.unitCode : r.recordedUnit.code,
+                    confirmed: !failed,
+                    failed,
+                    failMsg: failed ? error ?? 'Retry lot edits' : null,
+                  }
                 : r,
             ),
           );
@@ -345,12 +369,16 @@ function LocationWalk({ locationId }: { locationId: string }) {
             if (!changedProducts.has(row.productId)) return row;
             const current = byId.get(row.productId);
             const recorded = Number(current?.recorded ?? 0);
+            const recordedUnit = current
+              ? { unitId: current.unitId, code: current.unitCode }
+              : row.recordedUnit;
             return {
               ...row,
               recorded,
+              recordedUnit,
               counted: recorded,
-              unitId: current?.unitId ?? row.unitId,
-              unitCode: current?.unitCode ?? row.unitCode,
+              unitId: row.failed ? row.unitId : recordedUnit.unitId,
+              unitCode: row.failed ? row.unitCode : recordedUnit.code,
               hasActiveStock: current?.hasActiveStock ?? false,
             };
           }));
@@ -363,6 +391,7 @@ function LocationWalk({ locationId }: { locationId: string }) {
       if (dirtyRows.length > 0) {
         const res = await takeStockApi.saveCounts(locationId, buildSaveItems(dirtyRows));
         const rec = reconcileSaveResults(dirtyRows, res.results);
+        clearSavedLotBaselines(res.results);
         const updated = new Map(rec.rows.map((row) => [row.productId, row]));
         setRows((prev) => prev.map((row) => updated.get(row.productId) ?? row));
         scalarSaved = rec.saved;
@@ -423,6 +452,7 @@ function LocationWalk({ locationId }: { locationId: string }) {
         convFactor: '',
       };
       const res = await takeStockApi.saveCounts(locationId, buildSaveItems([updatedRow]));
+      clearSavedLotBaselines(res.results);
       const rec = reconcileSaveResults(
         rows.map((r) => (r.productId === row.productId ? updatedRow : r)),
         res.results,
@@ -478,6 +508,7 @@ function LocationWalk({ locationId }: { locationId: string }) {
         productId: payload.hit.productId,
         productName: payload.hit.name,
         recorded: 0,
+        recordedUnit: { unitId: payload.unitId, code: payload.unitCode },
         counted: payload.count,
         unitId: payload.unitId,
         unitCode: payload.unitCode,
@@ -530,7 +561,7 @@ function LocationWalk({ locationId }: { locationId: string }) {
             {row.needsConversion && <Badge tone="warning">Needs a conversion</Badge>}
             {hasDirtyLot && <Badge tone="info">Lot edits ready</Badge>}
             {status === 'ok' && !hasDirtyLot && <Badge tone="success">Confirmed</Badge>}
-            {status === 'chg' && (
+            {status === 'chg' && row.unitId === row.recordedUnit.unitId && (
               <Badge tone="accent">
                 {delta > 0 ? `+${delta}` : delta} {row.unitCode}
               </Badge>
@@ -538,8 +569,8 @@ function LocationWalk({ locationId }: { locationId: string }) {
           </div>
           <div className={uiStyles.rowSecondary}>
             {status === 'chg'
-              ? `Counted ${row.counted} ${row.unitCode} (was ${row.recorded})`
-              : `${row.recorded} ${row.unitCode} on record`}
+              ? `Counted ${row.counted} ${row.unitCode} (was ${row.recorded} ${row.recordedUnit.code})`
+              : `${row.recorded} ${row.recordedUnit.code} on record`}
           </div>
           {row.failed && row.failMsg && (
             <div className={uiStyles.rowSecondary} style={{ color: 'var(--color-danger)' }}>

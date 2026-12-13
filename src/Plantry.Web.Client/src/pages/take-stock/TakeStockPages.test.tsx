@@ -87,6 +87,89 @@ describe('TakeStockWalkPage', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
+  const gramRow = {
+    ...walkFixture.rows[0]!,
+    recorded: 1,
+    unitCode: 'g',
+    supportedUnits: [{ unitId, code: 'g' }, { unitId: 'kg', code: 'kg' }],
+  };
+  const savedCount = {
+    productId: prodId, isSuccess: true, error: null, needsConversion: false,
+    fromUnitCode: null, fromUnitId: null, toUnitCode: null, toUnitId: null,
+  };
+
+  it('stages a unit-only change and retains the original quantity and unit until saved', async () => {
+    vi.spyOn(takeStockApi, 'getWalk').mockResolvedValue({ ...walkFixture, rows: [gramRow] });
+    const counts = vi.spyOn(takeStockApi, 'saveCounts').mockResolvedValue({
+      countedAgo: 'Counted today', results: [savedCount],
+    });
+    renderWalk();
+    fireEvent.click(await screen.findByText('Milk'));
+    fireEvent.change(screen.getByLabelText('Count unit'), { target: { value: 'kg' } });
+    fireEvent.click(screen.getByText('Matches record (1 g)'));
+    expect((screen.getByLabelText('Count unit') as HTMLSelectElement).value).toBe(unitId);
+    fireEvent.change(screen.getByLabelText('Count unit'), { target: { value: 'kg' } });
+    fireEvent.click(screen.getByText('Done'));
+    expect(screen.getByText('Counted 1 kg (was 1 g)')).toBeTruthy();
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('1 kg on record');
+    expect(counts).toHaveBeenCalledWith(locId, [expect.objectContaining({ countedValue: 1, countedUnitId: 'kg' })]);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('submits found stock in the displayed unit even if it changes after expanding lots', async () => {
+    vi.spyOn(takeStockApi, 'getWalk').mockResolvedValue({ ...walkFixture, rows: [gramRow] });
+    vi.spyOn(takeStockApi, 'listLots').mockResolvedValue({
+      locationId: locId, productId: prodId, lots: [],
+    });
+    const lots = vi.spyOn(takeStockApi, 'saveLots').mockResolvedValue({
+      countedAgo: 'Counted today', results: [{ entryId: null, isSuccess: true, error: null }],
+    });
+    const counts = vi.spyOn(takeStockApi, 'saveCounts');
+    renderWalk();
+    fireEvent.click(await screen.findByText('Milk'));
+    fireEvent.click(screen.getByText('Adjust individual lots & expiries'));
+    await screen.findByLabelText('Amount (g)');
+    fireEvent.change(screen.getByLabelText('Count unit'), { target: { value: 'kg' } });
+    fireEvent.change(screen.getByLabelText('Amount (kg)'), { target: { value: '1' } });
+    fireEvent.click(screen.getByText('Done'));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+    expect(lots).toHaveBeenCalledWith(locId, prodId, [expect.objectContaining({ amount: 1, unitId: 'kg' })]);
+    expect(counts).not.toHaveBeenCalled();
+  });
+
+  it('reloads lots after saving a scalar count so the next reduction uses the new quantity', async () => {
+    vi.spyOn(takeStockApi, 'getWalk').mockResolvedValue({
+      ...walkFixture, rows: [{ ...walkFixture.rows[0]!, recorded: 5 }],
+    });
+    const lot = { entryId: 'lot', quantity: 5, unitId, unitCode: 'L', expiryDate: null, isOpen: false };
+    vi.spyOn(takeStockApi, 'listLots')
+      .mockResolvedValueOnce({ locationId: locId, productId: prodId, lots: [lot] })
+      .mockResolvedValue({ locationId: locId, productId: prodId, lots: [{ ...lot, quantity: 4 }] });
+    vi.spyOn(takeStockApi, 'saveCounts').mockResolvedValue({
+      countedAgo: 'Counted today', results: [savedCount],
+    });
+    const lots = vi.spyOn(takeStockApi, 'saveLots').mockResolvedValue({
+      countedAgo: 'Counted today', results: [{ entryId: 'lot', isSuccess: true, error: null }],
+    });
+    renderWalk();
+    fireEvent.click(await screen.findByText('Milk'));
+    fireEvent.click(screen.getByText('Adjust individual lots & expiries'));
+    await screen.findByText('Lot 1 · 5 L');
+    fireEvent.click(screen.getByLabelText('Decrease counted quantity'));
+    fireEvent.click(screen.getByText('Done'));
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('4 L on record');
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Adjust individual lots & expiries'));
+    await screen.findByText('Lot 1 · 4 L');
+    fireEvent.change(screen.getByLabelText('Counted (L)'), { target: { value: '3' } });
+    fireEvent.click(screen.getByText('Done'));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(lots).toHaveBeenCalledWith(locId, prodId, [expect.objectContaining({ amount: 1 })]));
+  });
+
   it('keeps edits across refetch and reconciles lots alongside scalar counts', async () => {
     const milk = walkFixture.rows[0]!;
     const cream = { ...milk, productId: 'cream', productName: 'Cream' };

@@ -10,6 +10,7 @@ import { Badge, SegmentedControl, Sheet, uiStyles } from '../../components/ui/Pr
 import {
   isRowDirty,
   isRowDown,
+  matchRecord,
   parseClampedCount,
   type TakeStockLotPanelDraft,
   type TakeStockRowState,
@@ -68,7 +69,7 @@ export function AdjusterSheet({
   const lotsQuery = useQuery({
     queryKey: ['take-stock', 'lots', locationId, row?.productId],
     queryFn: () => takeStockApi.listLots(locationId, row!.productId),
-    enabled: Boolean(row && lotsExpanded && !lotDraft?.loaded && !row.isNewRow && row.hasActiveStock),
+    enabled: Boolean(row && lotsExpanded && !lotDraft?.loaded && row.hasActiveStock),
     gcTime: 0,
   });
 
@@ -88,7 +89,6 @@ export function AdjusterSheet({
         isOpen: l.isOpen,
       })),
       foundAmount: '',
-      foundUnitId: row.unitId,
       foundExpiry: '',
     });
   }, [lotsExpanded, lotsQuery.data, lotsQuery.isFetching, row, lotDraft?.loaded, onChangeLotDraft]);
@@ -97,6 +97,7 @@ export function AdjusterSheet({
 
   const dirty = isRowDirty(row);
   const down = isRowDown(row);
+  const differentUnit = row.unitId !== row.recordedUnit.unitId;
 
   function handleConvSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -110,7 +111,7 @@ export function AdjusterSheet({
     <Sheet open={Boolean(row)} title={row.productName} onClose={onCancel}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
         <div className={uiStyles.rowSecondary}>
-          On record: <strong>{row.recorded}</strong> {row.unitCode}
+          On record: <strong>{row.recorded}</strong> {row.recordedUnit.code}
         </div>
 
         <div className={styles.bigStepper}>
@@ -190,16 +191,16 @@ export function AdjusterSheet({
             <button
               type="button"
               className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
-              onClick={() => onChangeRow({ ...row, counted: row.recorded, failed: false, failMsg: null })}
+              onClick={() => onChangeRow(matchRecord(row))}
             >
-              Matches record ({row.recorded})
+              Matches record ({row.recorded} {row.recordedUnit.code})
             </button>
           )}
         </div>
 
-        {down && (
+        {(down || differentUnit) && (
           <div className={uiStyles.field}>
-            <span className={uiStyles.label}>Why is there less?</span>
+            <span className={uiStyles.label}>{differentUnit ? 'Reason if the count decreases' : 'Why is there less?'}</span>
             <SegmentedControl
               ariaLabel="Decrease reason"
               value={row.reason}
@@ -264,7 +265,7 @@ export function AdjusterSheet({
           </form>
         )}
 
-        {row.hasActiveStock && !row.isNewRow && (
+        {row.hasActiveStock && (
           <div className={styles.lotBox}>
             <button
               type="button"

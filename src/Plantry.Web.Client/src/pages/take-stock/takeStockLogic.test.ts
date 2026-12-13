@@ -24,6 +24,7 @@ function sampleRow(overrides: Partial<TakeStockRowState> = {}): TakeStockRowStat
     productId: 'p1',
     productName: 'Milk',
     recorded: 2,
+    recordedUnit: { unitId: 'u-l', code: 'L' },
     counted: 2,
     unitId: 'u-l',
     unitCode: 'L',
@@ -175,11 +176,10 @@ describe('takeStockLogic', () => {
         },
       ],
       foundAmount: '1',
-      foundUnitId: 'u-l',
       foundExpiry: '2026-08-01',
     };
     expect(isLotDraftDirty(draft)).toBe(true);
-    expect(buildLotAdjustments(draft)).toEqual([
+    expect(buildLotAdjustments(draft, 'u-l')).toEqual([
       { entryId: 'e1', amount: 0, unitId: 'u-l', reason: 'Correction', expiryDate: '2026-07-15', setExpiry: true },
       { entryId: 'e2', amount: 2, unitId: 'u-l', reason: 'Discarded', expiryDate: null, setExpiry: false },
       { entryId: null, amount: 1, unitId: 'u-l', reason: 'Correction', expiryDate: '2026-08-01', setExpiry: false },
@@ -189,7 +189,7 @@ describe('takeStockLogic', () => {
       { entryId: 'e2', isSuccess: true },
       { entryId: null, isSuccess: true },
     ]);
-    expect(buildLotAdjustments(retry)).toEqual([
+    expect(buildLotAdjustments(retry, 'u-l')).toEqual([
       { entryId: 'e1', amount: 0, unitId: 'u-l', reason: 'Correction', expiryDate: '2026-07-15', setExpiry: true },
     ]);
     expect(readyToSaveCount(0, new Set(['p1']))).toBe(1);

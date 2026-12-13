@@ -19,6 +19,7 @@ export interface TakeStockRowState {
   productId: string;
   productName: string;
   recorded: number;
+  recordedUnit: TakeStockUnitChoice;
   counted: number;
   unitId: string;
   unitCode: string;
@@ -68,16 +69,27 @@ export interface TakeStockLotPanelDraft {
   loaded: boolean;
   lots: TakeStockLotDraftRow[];
   foundAmount: string;
-  foundUnitId: string;
   foundExpiry: string;
 }
 
-export function isRowDirty(row: Pick<TakeStockRowState, 'counted' | 'recorded'>): boolean {
-  return row.counted !== row.recorded;
+export function isRowDirty(row: TakeStockRowState): boolean {
+  return row.counted !== row.recorded || row.unitId !== row.recordedUnit.unitId;
 }
 
-export function isRowDown(row: Pick<TakeStockRowState, 'counted' | 'recorded'>): boolean {
-  return row.counted < row.recorded;
+export function isRowDown(row: TakeStockRowState): boolean {
+  return row.unitId === row.recordedUnit.unitId && row.counted < row.recorded;
+}
+
+export function matchRecord(row: TakeStockRowState): TakeStockRowState {
+  return {
+    ...row,
+    counted: row.recorded,
+    unitId: row.recordedUnit.unitId,
+    unitCode: row.recordedUnit.code,
+    failed: false,
+    failMsg: null,
+    needsConversion: false,
+  };
 }
 
 export function parseClampedCount(raw: string | number, fallbackRecorded: number): number {
@@ -85,7 +97,7 @@ export function parseClampedCount(raw: string | number, fallbackRecorded: number
   return Number.isNaN(parsed) ? fallbackRecorded : Math.max(0, parsed);
 }
 
-export function rowStatus(row: Pick<TakeStockRowState, 'counted' | 'recorded' | 'confirmed'>): 'todo' | 'ok' | 'chg' {
+export function rowStatus(row: TakeStockRowState): 'todo' | 'ok' | 'chg' {
   if (isRowDirty(row)) return 'chg';
   if (row.confirmed) return 'ok';
   return 'todo';
@@ -94,13 +106,7 @@ export function rowStatus(row: Pick<TakeStockRowState, 'counted' | 'recorded' | 
 export function toggleRowCheck(row: TakeStockRowState): TakeStockRowState {
   const status = rowStatus(row);
   if (status === 'chg' && !row.isNewRow) {
-    return {
-      ...row,
-      counted: row.recorded,
-      failed: false,
-      failMsg: null,
-      confirmed: true,
-    };
+    return confirmRow(matchRecord(row));
   }
   return {
     ...row,
@@ -167,6 +173,8 @@ export function reconcileSaveResults(
       return {
         ...row,
         recorded: row.counted,
+        recordedUnit: { unitId: row.unitId, code: row.unitCode },
+        hasActiveStock: row.counted > 0,
         failed: false,
         failMsg: null,
         needsConversion: false,
@@ -290,7 +298,7 @@ export function removeSavedAdjustments(
   };
 }
 
-export function buildLotAdjustments(draft: TakeStockLotPanelDraft): Array<{
+export function buildLotAdjustments(draft: TakeStockLotPanelDraft, foundUnitId: string): Array<{
   entryId: string | null;
   amount: number;
   unitId: string;
@@ -323,11 +331,11 @@ export function buildLotAdjustments(draft: TakeStockLotPanelDraft): Array<{
   }
 
   const found = Number.parseFloat(draft.foundAmount);
-  if (!Number.isNaN(found) && found > 0 && draft.foundUnitId) {
+  if (!Number.isNaN(found) && found > 0 && foundUnitId) {
     items.push({
       entryId: null,
       amount: found,
-      unitId: draft.foundUnitId,
+      unitId: foundUnitId,
       reason: 'Correction',
       expiryDate: draft.foundExpiry || null,
       setExpiry: false,
