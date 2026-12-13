@@ -438,6 +438,9 @@ builder.Services.AddScoped<Plantry.Web.Pages.Deals.DealsReviewFlowSession>();
 // → handoff → step partition/resolution) lifted out of the ReviewModel page so the page stays thin handlers.
 // Web-project presentation only (composes ReviewDeals + FlyerRail + the flow session), never in Plantry.Market.
 builder.Services.AddScoped<Plantry.Web.Pages.Deals.DealReviewQueueBuilder>();
+builder.Services.AddScoped<Plantry.Web.Shopping.ShoppingService>();
+builder.Services.AddScoped<Plantry.Web.Deals.DealsBoardService>();
+builder.Services.AddScoped<Plantry.Web.Deals.DealReviewService>();
 
 // Deals — P5-10 stock-up alerts (DJ5). StockUpAlerts intersects an active-deal partition the caller supplies
 // (the Deals page's single BrowseDeals read, ADR-010) with Inventory's purchase-journal frequency (IPurchaseFrequencyReader over InventoryQueryService,

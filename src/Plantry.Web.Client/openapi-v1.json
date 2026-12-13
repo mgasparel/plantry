@@ -3792,10 +3792,899 @@
           }
         }
       }
+    },
+    "/api/v1/shopping": {
+      "get": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "GetShopping",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShoppingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopping/products/search": {
+      "get": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "SearchShoppingProducts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShoppingProductSearchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopping/items": {
+      "post": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "AddShoppingItem",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddShoppingItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShoppingItemCreatedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopping/items/{itemId}": {
+      "patch": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "UpdateShoppingItem",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateShoppingItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "DeleteShoppingItem",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopping/items/{itemId}/check": {
+      "post": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "CheckShoppingItem",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "UncheckShoppingItem",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopping/checked": {
+      "delete": {
+        "tags": [
+          "Shopping"
+        ],
+        "operationId": "ClearCheckedShoppingItems",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearCheckedResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals": {
+      "get": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "GetDealsBoard",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealsBoardResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/{dealId}/add-to-shopping": {
+      "post": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "AddDealToShopping",
+        "parameters": [
+          {
+            "name": "dealId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDealToShoppingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review": {
+      "get": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "GetDealReview",
+        "parameters": [
+          {
+            "name": "flyer",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "dealId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealReviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review/products/search": {
+      "get": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "SearchDealReviewProducts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealReviewProductSearchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review/step1-check": {
+      "put": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "SetDealReviewStep1Check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStep1CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review/{dealId}/confirm": {
+      "post": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "ConfirmDeal",
+        "parameters": [
+          {
+            "name": "dealId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DealReviewActionContextRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealReviewMutationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review/{dealId}/correct": {
+      "post": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "CorrectDeal",
+        "parameters": [
+          {
+            "name": "dealId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectDealApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealReviewMutationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review/{dealId}/reject": {
+      "post": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "RejectDeal",
+        "parameters": [
+          {
+            "name": "dealId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RejectDealApiRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealReviewMutationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review/confirm-all": {
+      "post": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "ConfirmAllDeals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmAllDealsApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealReviewBulkMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/review/dismiss-all": {
+      "post": {
+        "tags": [
+          "Deals"
+        ],
+        "operationId": "DismissAllDeals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissAllDealsApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealReviewBulkMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ActiveDealDto": {
+        "required": [
+          "dealId",
+          "storeId",
+          "storeName",
+          "productId",
+          "productName",
+          "displayName",
+          "categoryName",
+          "categoryLabel",
+          "rawName",
+          "brand",
+          "saleStory",
+          "price",
+          "formattedPrice",
+          "quantity",
+          "validFrom",
+          "validTo",
+          "autoMatched"
+        ],
+        "type": "object",
+        "properties": {
+          "dealId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeName": {
+            "type": "string"
+          },
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "categoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryLabel": {
+            "type": "string"
+          },
+          "rawName": {
+            "type": "string"
+          },
+          "brand": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saleStory": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "formattedPrice": {
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "autoMatched": {
+            "type": "boolean"
+          }
+        }
+      },
       "AddConversionRequest": {
         "required": [
           "fromUnitId",
@@ -3819,6 +4708,18 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "AddDealToShoppingRequest": {
+        "required": [
+          "productId"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -3886,6 +4787,53 @@
             "format": "uuid"
           },
           "expiryDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AddShoppingItemRequest": {
+        "required": [
+          "productId",
+          "freeText",
+          "quantity",
+          "unitId",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "freeText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "note": {
             "type": [
               "null",
               "string"
@@ -4709,6 +5657,64 @@
           }
         }
       },
+      "ClearCheckedResponse": {
+        "required": [
+          "clearedCount"
+        ],
+        "type": "object",
+        "properties": {
+          "clearedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ConfirmAllDealsApiRequest": {
+        "required": [
+          "flyer",
+          "step",
+          "dealIds",
+          "checklistCommit"
+        ],
+        "type": "object",
+        "properties": {
+          "flyer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "dealIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "checklistCommit": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
       "ConsumePantryStockRequest": {
         "required": [
           "amount",
@@ -4739,6 +5745,69 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "CorrectDealApiRequest": {
+        "required": [
+          "productId",
+          "newProductName",
+          "newProductUnitId",
+          "newProductCategoryId",
+          "newProductDefaultLocationId",
+          "flyer",
+          "step"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "newProductName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newProductUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "newProductCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "newProductDefaultLocationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "flyer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -4900,6 +5969,649 @@
           }
         }
       },
+      "DealGroupDto": {
+        "required": [
+          "label",
+          "deals"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "deals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveDealDto"
+            }
+          }
+        }
+      },
+      "DealPurchaseContextDto": {
+        "required": [
+          "averageUnitPrice",
+          "formattedAverageUnitPrice",
+          "averagePriceBasis",
+          "percentDelta",
+          "priceComparisonNote",
+          "averagePurchaseIntervalLabel",
+          "lastPurchasedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "averageUnitPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "formattedAverageUnitPrice": {
+            "type": "string"
+          },
+          "averagePriceBasis": {
+            "type": "string"
+          },
+          "percentDelta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "priceComparisonNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "averagePurchaseIntervalLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastPurchasedAt": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "DealReviewActionContextRequest": {
+        "required": [
+          "flyer",
+          "step"
+        ],
+        "type": "object",
+        "properties": {
+          "flyer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DealReviewBulkMutationResponse": {
+        "required": [
+          "queue",
+          "succeeded",
+          "failed",
+          "eligibleCount",
+          "toast"
+        ],
+        "type": "object",
+        "properties": {
+          "queue": {
+            "$ref": "#/components/schemas/DealReviewResponse"
+          },
+          "succeeded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "eligibleCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "toast": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DealReviewItemDto": {
+        "required": [
+          "dealId",
+          "storeId",
+          "storeName",
+          "rawName",
+          "displayName",
+          "brand",
+          "saleStory",
+          "price",
+          "formattedPrice",
+          "quantity",
+          "dealUnitCode",
+          "priceBasis",
+          "validFrom",
+          "validTo",
+          "confidence",
+          "reasoning",
+          "status",
+          "autoMatched",
+          "isAlreadyConfirmed",
+          "isNoise",
+          "hasSuggestion",
+          "suggestedProductId",
+          "suggestedProductName",
+          "suggestedProductIsParent",
+          "suggestedProductUnitCode",
+          "hasKnownUnitMismatch",
+          "unitMismatchHint",
+          "purchase"
+        ],
+        "type": "object",
+        "properties": {
+          "dealId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeName": {
+            "type": "string"
+          },
+          "rawName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "brand": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saleStory": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "formattedPrice": {
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "dealUnitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "priceBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "confidence": {
+            "type": "string"
+          },
+          "reasoning": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "autoMatched": {
+            "type": "boolean"
+          },
+          "isAlreadyConfirmed": {
+            "type": "boolean"
+          },
+          "isNoise": {
+            "type": "boolean"
+          },
+          "hasSuggestion": {
+            "type": "boolean"
+          },
+          "suggestedProductId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "suggestedProductName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suggestedProductIsParent": {
+            "type": "boolean"
+          },
+          "suggestedProductUnitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasKnownUnitMismatch": {
+            "type": "boolean"
+          },
+          "unitMismatchHint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purchase": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DealPurchaseContextDto"
+              }
+            ]
+          }
+        }
+      },
+      "DealReviewMutationResponse": {
+        "required": [
+          "queue",
+          "toast"
+        ],
+        "type": "object",
+        "properties": {
+          "queue": {
+            "$ref": "#/components/schemas/DealReviewResponse"
+          },
+          "toast": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DealReviewProductHitDto": {
+        "required": [
+          "productId",
+          "name",
+          "rankLabel"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rankLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DealReviewProductSearchResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealReviewProductHitDto"
+            }
+          }
+        }
+      },
+      "DealReviewResponse": {
+        "required": [
+          "displayCurrency",
+          "isSingleCorrection",
+          "singleDeal",
+          "rail",
+          "activeFlyerKey",
+          "activeFlyerStoreName",
+          "activeFlyerPendingCount",
+          "activeFlyerExpiresInDays",
+          "showHandoff",
+          "reviewedCount",
+          "totalCount",
+          "overallPercent",
+          "activeStep",
+          "step1Deals",
+          "step2Deals",
+          "step3Deals",
+          "uncheckedIds",
+          "unitOptions",
+          "categoryOptions",
+          "locationOptions"
+        ],
+        "type": "object",
+        "properties": {
+          "displayCurrency": {
+            "type": "string"
+          },
+          "isSingleCorrection": {
+            "type": "boolean"
+          },
+          "singleDeal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DealReviewItemDto"
+              }
+            ]
+          },
+          "rail": {
+            "$ref": "#/components/schemas/FlyerRailDto"
+          },
+          "activeFlyerKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "activeFlyerStoreName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "activeFlyerPendingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeFlyerExpiresInDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "showHandoff": {
+            "type": "boolean"
+          },
+          "reviewedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overallPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeStep": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "step1Deals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealReviewItemDto"
+            }
+          },
+          "step2Deals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealReviewItemDto"
+            }
+          },
+          "step3Deals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealReviewItemDto"
+            }
+          },
+          "uncheckedIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "unitOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealReviewUnitOptionDto"
+            }
+          },
+          "categoryOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealReviewSelectOptionDto"
+            }
+          },
+          "locationOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealReviewSelectOptionDto"
+            }
+          }
+        }
+      },
+      "DealReviewSelectOptionDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DealReviewUnitOptionDto": {
+        "required": [
+          "id",
+          "code",
+          "name",
+          "dimension"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "dimension": {
+            "type": "string"
+          }
+        }
+      },
+      "DealsBoardResponse": {
+        "required": [
+          "displayCurrency",
+          "isEmpty",
+          "pendingCount",
+          "alerts",
+          "activeDeals",
+          "groupedByStore",
+          "groupedByCategory"
+        ],
+        "type": "object",
+        "properties": {
+          "displayCurrency": {
+            "type": "string"
+          },
+          "isEmpty": {
+            "type": "boolean"
+          },
+          "pendingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockUpAlertDto"
+            }
+          },
+          "activeDeals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveDealDto"
+            }
+          },
+          "groupedByStore": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealGroupDto"
+            }
+          },
+          "groupedByCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DealGroupDto"
+            }
+          }
+        }
+      },
+      "DismissAllDealsApiRequest": {
+        "required": [
+          "flyer",
+          "step",
+          "dealIds"
+        ],
+        "type": "object",
+        "properties": {
+          "flyer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "dealIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "DismissedTidyUpFindingDto": {
         "required": [
           "finding",
@@ -4937,6 +6649,138 @@
           },
           "factsFingerprint": {
             "type": "string"
+          }
+        }
+      },
+      "FlyerRailChapterDto": {
+        "required": [
+          "key",
+          "storeName",
+          "validFrom",
+          "validTo",
+          "validRange",
+          "expiresInDays",
+          "pendingCount",
+          "isActive",
+          "isDone",
+          "isUrgent",
+          "pendingExpiryLabel",
+          "expiryShort",
+          "flyerUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "storeName": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "validRange": {
+            "type": "string"
+          },
+          "expiresInDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pendingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isDone": {
+            "type": "boolean"
+          },
+          "isUrgent": {
+            "type": "boolean"
+          },
+          "pendingExpiryLabel": {
+            "type": "string"
+          },
+          "expiryShort": {
+            "type": "string"
+          },
+          "flyerUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FlyerRailDto": {
+        "required": [
+          "isCompact",
+          "compactThreshold",
+          "waitingCount",
+          "waitingDeals",
+          "soonestExpiryDays",
+          "soonestExpiryLabel",
+          "chapters"
+        ],
+        "type": "object",
+        "properties": {
+          "isCompact": {
+            "type": "boolean"
+          },
+          "compactThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitingDeals": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "soonestExpiryDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "soonestExpiryLabel": {
+            "type": "string"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlyerRailChapterDto"
+            }
           }
         }
       },
@@ -6054,6 +7898,68 @@
           }
         }
       },
+      "PantrySuggestionDto": {
+        "required": [
+          "productId",
+          "name",
+          "onHand",
+          "unitCode",
+          "isLow",
+          "isOut",
+          "isFrequentStaple",
+          "stockLabel",
+          "categoryName",
+          "categoryHue"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "onHand": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "isLow": {
+            "type": "boolean"
+          },
+          "isOut": {
+            "type": "boolean"
+          },
+          "isFrequentStaple": {
+            "type": "boolean"
+          },
+          "stockLabel": {
+            "type": "string"
+          },
+          "categoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryHue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "PantryUnitOptionDto": {
         "required": [
           "id",
@@ -6213,6 +8119,37 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "RejectDealApiRequest": {
+        "required": [
+          "flyer",
+          "step",
+          "rememberNegative"
+        ],
+        "type": "object",
+        "properties": {
+          "flyer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rememberNegative": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -6441,6 +8378,22 @@
           },
           "stance": {
             "type": "string"
+          }
+        }
+      },
+      "SetStep1CheckRequest": {
+        "required": [
+          "dealId",
+          "isChecked"
+        ],
+        "type": "object",
+        "properties": {
+          "dealId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isChecked": {
+            "type": "boolean"
           }
         }
       },
@@ -6955,6 +8908,562 @@
         "type": "object",
         "properties": {
           "tidyUpCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ShoppingAttributionDto": {
+        "required": [
+          "kind",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "ShoppingCategoryGroupDto": {
+        "required": [
+          "categoryName",
+          "hue",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "categoryName": {
+            "type": "string"
+          },
+          "hue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingItemDto"
+            }
+          }
+        }
+      },
+      "ShoppingCategoryOptionDto": {
+        "required": [
+          "categoryId",
+          "name",
+          "hue"
+        ],
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ShoppingEstimateDto": {
+        "required": [
+          "hasEstimate",
+          "isRangeEstimate",
+          "estimatedLow",
+          "estimatedHigh",
+          "formattedEstimate",
+          "unpricedItemCount",
+          "activeDealItemCount"
+        ],
+        "type": "object",
+        "properties": {
+          "hasEstimate": {
+            "type": "boolean"
+          },
+          "isRangeEstimate": {
+            "type": "boolean"
+          },
+          "estimatedLow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "estimatedHigh": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "formattedEstimate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unpricedItemCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeDealItemCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ShoppingItemCreatedResponse": {
+        "required": [
+          "itemId"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ShoppingItemDto": {
+        "required": [
+          "itemId",
+          "listId",
+          "productId",
+          "productName",
+          "freeText",
+          "displayName",
+          "isFreeText",
+          "quantity",
+          "unitId",
+          "unitCode",
+          "categoryName",
+          "categoryHue",
+          "note",
+          "isChecked",
+          "checkedAt",
+          "createdAt",
+          "hasPantryStock",
+          "onHand",
+          "pantryUnitCode",
+          "isLow",
+          "attributions",
+          "hasDeal",
+          "dealId",
+          "dealStoreName"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "freeText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "isFreeText": {
+            "type": "boolean"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryHue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isChecked": {
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hasPantryStock": {
+            "type": "boolean"
+          },
+          "onHand": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "pantryUnitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isLow": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "attributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingAttributionDto"
+            }
+          },
+          "hasDeal": {
+            "type": "boolean"
+          },
+          "dealId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dealStoreName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ShoppingProductSearchHitDto": {
+        "required": [
+          "productId",
+          "name",
+          "isParent",
+          "rankLabel",
+          "hasStockRecord",
+          "onHand",
+          "unitCode",
+          "isLow"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isParent": {
+            "type": "boolean"
+          },
+          "rankLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasStockRecord": {
+            "type": "boolean"
+          },
+          "onHand": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isLow": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ShoppingProductSearchResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingProductSearchHitDto"
+            }
+          }
+        }
+      },
+      "ShoppingResponse": {
+        "required": [
+          "listId",
+          "listName",
+          "displayCurrency",
+          "totalCount",
+          "checkedCount",
+          "activeCount",
+          "estimate",
+          "groups",
+          "uncategorizedItems",
+          "checkedItems",
+          "suggestions",
+          "units",
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "listId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "listName": {
+            "type": "string"
+          },
+          "displayCurrency": {
+            "type": "string"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "checkedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/ShoppingEstimateDto"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingCategoryGroupDto"
+            }
+          },
+          "uncategorizedItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingItemDto"
+            }
+          },
+          "checkedItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingItemDto"
+            }
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantrySuggestionDto"
+            }
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingUnitOptionDto"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingCategoryOptionDto"
+            }
+          }
+        }
+      },
+      "ShoppingUnitOptionDto": {
+        "required": [
+          "unitId",
+          "code",
+          "name",
+          "dimension"
+        ],
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "dimension": {
+            "type": "string"
+          }
+        }
+      },
+      "StockUpAlertDto": {
+        "required": [
+          "productId",
+          "productName",
+          "dealId",
+          "storeId",
+          "storeName",
+          "price",
+          "formattedPrice",
+          "validFrom",
+          "validTo",
+          "purchaseCount"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "dealId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeName": {
+            "type": "string"
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "formattedPrice": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "purchaseCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -7794,6 +10303,67 @@
           }
         }
       },
+      "UpdateShoppingItemRequest": {
+        "required": [
+          "updateQuantity",
+          "quantity",
+          "unitId",
+          "updateNote",
+          "note",
+          "updateCategory",
+          "categoryId"
+        ],
+        "type": "object",
+        "properties": {
+          "updateQuantity": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "updateNote": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updateCategory": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "UpdateTagRequest": {
         "type": "object",
         "properties": {
@@ -7867,6 +10437,12 @@
     },
     {
       "name": "Pantry"
+    },
+    {
+      "name": "Shopping"
+    },
+    {
+      "name": "Deals"
     }
   ]
 }
