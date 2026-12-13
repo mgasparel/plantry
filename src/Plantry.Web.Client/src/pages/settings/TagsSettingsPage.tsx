@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { settingsApi, type UpdateTagRequest } from '../../api/slice2';
@@ -222,12 +223,12 @@ export function TagsSettingsPage() {
                     </Badge>
                   </div>
                 </div>
-                <a
-                  href={`/Recipes/${gap.recipeId}/Edit`}
+                <Link
+                  to={`/recipes/${gap.recipeId}/edit`}
                   className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
                 >
                   Edit recipe →
-                </a>
+                </Link>
               </li>
             ))}
           </ul>

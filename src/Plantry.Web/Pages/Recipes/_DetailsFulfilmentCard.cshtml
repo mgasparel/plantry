@@ -1,4 +1,5 @@
-@model Plantry.Web.Pages.Recipes.DetailsFulfilmentCardModel
+@model Plantry.Web.Recipes.DetailsFulfilmentCardModel
+@using Plantry.Web.Recipes
 @using System.Globalization
 @using Plantry.Recipes.Application
 @using Plantry.Recipes.Domain
@@ -27,12 +28,12 @@
     // the page model on every render (initial load, servings refresh, post-add swap), so there is no
     // client-side flag flip and no flash. Covered → greyed "Added"; Fresh → "Add N missing/ingredients";
     // Partial → "Add N more" (servings grew).
-    var missingBtn = vm.MissingButton ?? new Plantry.Web.Pages.Recipes.AddButtonView(false, AddButtonState.Fresh, 0);
-    var allBtn = vm.AllButton ?? new Plantry.Web.Pages.Recipes.AddButtonView(false, AddButtonState.Fresh, 0);
+    var missingBtn = vm.MissingButton ?? new Plantry.Web.Recipes.AddButtonView(false, AddButtonState.Fresh, 0);
+    var allBtn = vm.AllButton ?? new Plantry.Web.Recipes.AddButtonView(false, AddButtonState.Fresh, 0);
 
     // Label for a button: the noun ("missing to shopping list" / "ingredient…") applies only to a
     // fresh add; a top-up is always "Add N more to shopping list"; a covered button reads "Added".
-    string AddLabel(Plantry.Web.Pages.Recipes.AddButtonView b, string freshNoun) => b.State switch
+    string AddLabel(Plantry.Web.Recipes.AddButtonView b, string freshNoun) => b.State switch
     {
         AddButtonState.Covered => "Added",
         AddButtonState.Partial => $"Add {b.PendingLines} more to shopping list",

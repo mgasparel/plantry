@@ -1,9 +1,9 @@
-using Plantry.Web.Pages.Recipes;
+using Plantry.Web.Recipes;
 
 namespace Plantry.Tests.Web;
 
 /// <summary>
-/// Pins <see cref="DetailsModel.FormatBatchHint"/> after it was re-implemented on
+/// Pins <see cref="RecipeDetailService.FormatBatchHint"/> after it was re-implemented on
 /// <c>QuantityDisplay.FormatAmount</c> (plantry-vci8.3, quantity-display.md §1/§7 — "glyph logic lives
 /// once"). The acceptance criterion is that the batch-hint output for the common cases is <b>unchanged</b>:
 /// proper-fraction batches keep the singular "½ batch" suffix, one batch is "1 batch", and only mixed/whole
@@ -27,11 +27,11 @@ public sealed class FormatBatchHintTests
     // singular — pluralising off the raw ratio would give the contradictory "1 batches".
     [InlineData(126, 125, "1 batch")]
     public void FormatsBatchHint(int servings, int subDefaultServings, string expected) =>
-        Assert.Equal(expected, DetailsModel.FormatBatchHint(servings, subDefaultServings));
+        Assert.Equal(expected, RecipeDetailService.FormatBatchHint(servings, subDefaultServings));
 
     [Theory]
     [InlineData(0, 4)]   // zero servings → no hint
     [InlineData(2, 0)]   // no sub default → no hint
     public void EmptyWhenNotComputable(int servings, int subDefaultServings) =>
-        Assert.Equal("", DetailsModel.FormatBatchHint(servings, subDefaultServings));
+        Assert.Equal("", RecipeDetailService.FormatBatchHint(servings, subDefaultServings));
 }

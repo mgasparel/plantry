@@ -5,10 +5,12 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
 
+using Plantry.Web.Recipes;
+
 namespace Plantry.Web.Pages.Recipes;
 
 [Authorize]
-public sealed class IndexModel(BrowseRecipesQuery query, DisplayCurrencyAccessor displayCurrency) : PageModel
+public sealed class IndexModel(RecipeBrowseService browse, DisplayCurrencyAccessor displayCurrency) : PageModel
 {
     /// <summary>Household display currency (plantry-2x6e.2) — per-recipe cost-per-serving renders through MoneyDisplay with it.</summary>
     public string DisplayCurrency { get; private set; } = "USD";
@@ -34,9 +36,7 @@ public sealed class IndexModel(BrowseRecipesQuery query, DisplayCurrencyAccessor
     public string? Scope { get; set; }
 
     public RecipeBrowseScope BrowseScope =>
-        string.Equals(Scope, "all", StringComparison.OrdinalIgnoreCase)
-            ? RecipeBrowseScope.All
-            : RecipeBrowseScope.Plated;
+        RecipeBrowseService.ResolveScope(Scope);
 
     // ── View model ───────────────────────────────────────────────────────────
 
@@ -72,34 +72,11 @@ public sealed class IndexModel(BrowseRecipesQuery query, DisplayCurrencyAccessor
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
-        var sort = Sort?.ToLowerInvariant() switch
-        {
-            "cost"    => BrowseSort.Cost,
-            "cooktime"  => BrowseSort.CookTime,
-            "recent"  => BrowseSort.RecentlyAdded,
-            "name"    => BrowseSort.Name,
-            "rating"  => BrowseSort.Rating,
-            _         => BrowseSort.Fulfillment,
-        };
-
-        // Default: Fulfillment descending (issue spec).
-        var descending = Sort is null ? true : Desc;
-
-        var filter = new BrowseRecipesFilter(
-            NameQuery: Q,
-            TagId: TagId,
-            UseSoon: Soon,
-            Sort: sort,
-            SortDescending: descending,
-            Scope: BrowseScope);
-
-        // Signed-in member's id (plantry-zlwp.1) — powers each row's MyStars. Guid.TryParse defensively:
-        // an absent/malformed claim degrades to MyStars=null on every row rather than throwing.
         Guid? userId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedUserId)
             ? parsedUserId
             : null;
 
-        Result = await query.ExecuteAsync(filter, userId, ct);
+        Result = await browse.BrowseAsync(Q, TagId, Soon, Sort, Desc, Scope, userId, ct);
 
         // Household display currency for the per-recipe cost cells (plantry-2x6e.2); one resolve for the
         // full page and the htmx results-fragment swap below.

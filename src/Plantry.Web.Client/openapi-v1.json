@@ -5874,6 +5874,795 @@
           }
         }
       }
+    },
+    "/api/v1/recipes": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tagId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "soon",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "desc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeBrowseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRecipe"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/editor": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeEditorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/search": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "excludeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecipeChoice"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/check-conversion": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "defaultUnitId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fromUnitId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeConversionCheck"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/suggest-tags": {
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestTagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SuggestedTag"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/reconcile-pending": {
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciledCooks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "servings",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRecipe"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}/photo": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              },
+              "image/heif": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}/editor": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeEditorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}/rating": {
+      "put": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeRatingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeRatingView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeRatingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}/archive": {
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}/shop": {
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeShopRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeShopResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}/diet-nudge": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ripple",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeNudgeResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeNudgeAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{id}/cook": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "servings",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "eatingTonight",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeCookResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeCookInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5984,6 +6773,33 @@
           }
         }
       },
+      "AddButtonState": {
+        "type": "integer"
+      },
+      "AddButtonView": {
+        "required": [
+          "show",
+          "state",
+          "pendingLines"
+        ],
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AddButtonState"
+          },
+          "pendingLines": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "AddConversionRequest": {
         "required": [
           "fromUnitId",
@@ -6017,6 +6833,27 @@
         "type": "object",
         "properties": {
           "productId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AddedLineInput": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
             "type": "string",
             "format": "uuid"
           }
@@ -7360,6 +8197,296 @@
           }
         }
       },
+      "ConversionUnit": {
+        "required": [
+          "id",
+          "code",
+          "factorToBase"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "factorToBase": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "CookInclusionGroupView": {
+        "required": [
+          "pathKey",
+          "subRecipeName",
+          "effectiveServings",
+          "lines"
+        ],
+        "type": "object",
+        "properties": {
+          "pathKey": {
+            "type": "string"
+          },
+          "subRecipeName": {
+            "type": "string"
+          },
+          "effectiveServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CookLineView"
+            }
+          }
+        }
+      },
+      "CookLineView": {
+        "required": [
+          "ingredientId",
+          "lineKey",
+          "pathKey",
+          "isInclusion",
+          "productId",
+          "productName",
+          "groupHeading",
+          "scaledQuantity",
+          "unitCode",
+          "isUntracked",
+          "isParent",
+          "variantOptions",
+          "availableQuantity",
+          "isShortfall"
+        ],
+        "type": "object",
+        "properties": {
+          "ingredientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lineKey": {
+            "type": "string"
+          },
+          "pathKey": {
+            "type": "string"
+          },
+          "isInclusion": {
+            "type": "boolean"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "groupHeading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scaledQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isUntracked": {
+            "type": "boolean"
+          },
+          "isParent": {
+            "type": "boolean"
+          },
+          "variantOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariantOptionView"
+            }
+          },
+          "availableQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "isShortfall": {
+            "type": "boolean"
+          },
+          "isUnitGap": {
+            "type": "boolean",
+            "default": false
+          },
+          "stockQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "stockUnitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayUnitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "substituteOptions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SubstituteOptionView"
+            }
+          },
+          "substitutes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SubstituteOptionView"
+            }
+          },
+          "isUseUpEligible": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CookViewModel": {
+        "required": [
+          "recipeId",
+          "recipeName",
+          "desiredServings",
+          "defaultServings",
+          "scale",
+          "lines",
+          "inclusionGroups",
+          "yield"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeName": {
+            "type": "string"
+          },
+          "desiredServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "defaultServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "scale": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CookLineView"
+            }
+          },
+          "inclusionGroups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CookInclusionGroupView"
+            }
+          },
+          "yield": {
+            "$ref": "#/components/schemas/CookYieldView"
+          }
+        }
+      },
+      "CookYieldView": {
+        "required": [
+          "productName",
+          "unitCode",
+          "suggestedQuantity",
+          "hasDeclaredYield",
+          "prefillHint"
+        ],
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "suggestedQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "hasDeclaredYield": {
+            "type": "boolean"
+          },
+          "prefillHint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CorrectDealApiRequest": {
         "required": [
           "productId",
@@ -7420,6 +8547,56 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "CostCompleteness": {
+        "type": "integer"
+      },
+      "CostPerServing": {
+        "required": [
+          "amount",
+          "completeness",
+          "pricedCount",
+          "costableCount",
+          "missingPriceProductIds"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "completeness": {
+            "$ref": "#/components/schemas/CostCompleteness"
+          },
+          "pricedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "costableCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missingPriceProductIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -8189,6 +9366,87 @@
           }
         }
       },
+      "DietTagNudgeView": {
+        "required": [
+          "recipeId",
+          "ingredientName",
+          "dietTagId",
+          "dietTagName"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ingredientName": {
+            "type": "string"
+          },
+          "dietTagId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dietTagName": {
+            "type": "string"
+          }
+        }
+      },
+      "DietTagRippleNudgeView": {
+        "required": [
+          "parentRecipeId",
+          "parentName",
+          "ingredientName",
+          "dietTagId",
+          "dietTagName"
+        ],
+        "type": "object",
+        "properties": {
+          "parentRecipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentName": {
+            "type": "string"
+          },
+          "ingredientName": {
+            "type": "string"
+          },
+          "dietTagId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dietTagName": {
+            "type": "string"
+          }
+        }
+      },
+      "DirectionBlock": {
+        "required": [
+          "kind",
+          "text",
+          "stepNumber"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DirectionBlockKind"
+          },
+          "text": {
+            "type": "string"
+          },
+          "stepNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DirectionBlockKind": {
+        "type": "integer"
+      },
       "DismissAllDealsApiRequest": {
         "required": [
           "flyer",
@@ -8429,6 +9687,35 @@
           }
         }
       },
+      "FulfillmentOverall": {
+        "required": [
+          "fullyCookable",
+          "missingCount",
+          "lowCount"
+        ],
+        "type": "object",
+        "properties": {
+          "fullyCookable": {
+            "type": "boolean"
+          },
+          "missingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lowCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "HistoryBlock": {
         "required": [
           "label",
@@ -8497,6 +9784,378 @@
       "IFormFile": {
         "type": "string",
         "format": "binary"
+      },
+      "InclusionRowInput": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "subRecipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "subDefaultServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "groupHeading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "InclusionRowView": {
+        "required": [
+          "inclusionId",
+          "subRecipeId",
+          "subName",
+          "servings",
+          "subDefaultServings",
+          "worstStatus",
+          "chip",
+          "trackedInStockCount",
+          "trackedTotalCount",
+          "worstExpiresWithinDays",
+          "children"
+        ],
+        "type": "object",
+        "properties": {
+          "inclusionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subRecipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subName": {
+            "type": "string"
+          },
+          "servings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "subDefaultServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "worstStatus": {
+            "$ref": "#/components/schemas/IngredientStatus"
+          },
+          "chip": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RollupChipView"
+              }
+            ]
+          },
+          "trackedInStockCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "trackedTotalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "worstExpiresWithinDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IngredientItemView"
+            }
+          }
+        }
+      },
+      "IngredientItemView": {
+        "required": [
+          "productName",
+          "productId",
+          "quantity",
+          "unitCode",
+          "isUntracked",
+          "status",
+          "expiresWithinDays"
+        ],
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isUntracked": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IngredientStatus"
+          },
+          "expiresWithinDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unitMismatch": {
+            "type": "boolean",
+            "default": false
+          },
+          "displayQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isFractionStyle": {
+            "type": "boolean",
+            "default": false
+          },
+          "substituteNames": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "IngredientRowInput": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newStapleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newStapleDefaultUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "newIsTracked": {
+            "type": "boolean"
+          },
+          "newGroupId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newGroupName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newStapleCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "newStapleDefaultLocationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultUnitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isUntracked": {
+            "type": "boolean"
+          },
+          "groupHeading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "needsConversion": {
+            "type": "boolean"
+          },
+          "conversionFromUnitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conversionToUnitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conversionFactor": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "defaultUnitMissing": {
+            "type": "boolean"
+          },
+          "recipeUnitMissing": {
+            "type": "boolean"
+          },
+          "conversionLeftAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "conversionLeftUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "conversionRightAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "conversionRightUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "IngredientStatus": {
+        "type": "integer"
       },
       "IntakeBulkEdit": {
         "type": "object",
@@ -9597,6 +11256,22 @@
           }
         }
       },
+      "MissingPriceIngredientView": {
+        "required": [
+          "productId",
+          "productName"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          }
+        }
+      },
       "MovePantryLotRequest": {
         "required": [
           "locationId",
@@ -9615,6 +11290,23 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "NewTagInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -10739,6 +12431,19 @@
           }
         }
       },
+      "PickerSelectionInput": {
+        "type": "object",
+        "properties": {
+          "ingredientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variantId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "PrefillData": {
         "required": [
           "productId",
@@ -10935,6 +12640,715 @@
           }
         }
       },
+      "RecipeBrowseResponse": {
+        "required": [
+          "rows",
+          "tags",
+          "cookableCount",
+          "activeRecipeCount",
+          "currency"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeBrowseRow"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            }
+          },
+          "cookableCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeRecipeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
+      "RecipeBrowseRow": {
+        "required": [
+          "recipeId",
+          "name",
+          "cookTimeMinutes",
+          "defaultServings",
+          "createdAt",
+          "tagIds",
+          "fullyCookable",
+          "fulfillmentPct",
+          "inStockCount",
+          "totalIngredientCount",
+          "missingCount",
+          "hasIngredientExpiringSoon",
+          "costPerServing",
+          "costCompleteness",
+          "hasPhoto"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cookTimeMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "defaultServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tagIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "fullyCookable": {
+            "type": "boolean"
+          },
+          "fulfillmentPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inStockCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalIngredientCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasIngredientExpiringSoon": {
+            "type": "boolean"
+          },
+          "costPerServing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "costCompleteness": {
+            "$ref": "#/components/schemas/CostCompleteness"
+          },
+          "hasPhoto": {
+            "type": "boolean"
+          },
+          "myStars": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "householdAvg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "ratedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "breakdown": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecipeRatingBreakdownRow"
+            }
+          },
+          "isPlated": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "RecipeChoice": {
+        "required": [
+          "id",
+          "name",
+          "defaultServings",
+          "isPlated"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "defaultServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isPlated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecipeConversionCheck": {
+        "required": [
+          "needsConversion"
+        ],
+        "type": "object",
+        "properties": {
+          "needsConversion": {
+            "type": "boolean"
+          },
+          "defaultUnitMissing": {
+            "type": "boolean",
+            "default": false
+          },
+          "recipeUnitMissing": {
+            "type": "boolean",
+            "default": false
+          },
+          "defaultUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "defaultUnitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stockUnits": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConversionUnit"
+            }
+          },
+          "recipeUnits": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConversionUnit"
+            }
+          }
+        }
+      },
+      "RecipeCookInput": {
+        "type": "object",
+        "properties": {
+          "servings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "plannedDishId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "eatingTonight": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pickedYieldProductId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "skippedIngredientIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "pickerSelections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickerSelectionInput"
+            }
+          },
+          "quantityOverrides": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+              "type": [
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          },
+          "addedLines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddedLineInput"
+            }
+          },
+          "skippedInclusions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skippedInclusionLineKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inclusionPickerSelections": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "inclusionQuantityOverrides": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+              "type": [
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          },
+          "storeYieldQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "storeYieldExpiry": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "RecipeCookResponse": {
+        "required": [
+          "cook",
+          "units"
+        ],
+        "type": "object",
+        "properties": {
+          "cook": {
+            "$ref": "#/components/schemas/CookViewModel"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            }
+          }
+        }
+      },
+      "RecipeDetailResponse": {
+        "required": [
+          "id",
+          "name",
+          "defaultServings",
+          "cookTimeMinutes",
+          "source",
+          "hasPhoto",
+          "tags",
+          "groups",
+          "directions",
+          "overall",
+          "cost",
+          "missingPriceIngredients",
+          "currency",
+          "rating",
+          "missingButton",
+          "allButton"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "defaultServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cookTimeMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasPhoto": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagView"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeGroup"
+            }
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectionBlock"
+            }
+          },
+          "overall": {
+            "$ref": "#/components/schemas/FulfillmentOverall"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/CostPerServing"
+          },
+          "missingPriceIngredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingPriceIngredientView"
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/RecipeRatingView"
+          },
+          "missingButton": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AddButtonView"
+              }
+            ]
+          },
+          "allButton": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AddButtonView"
+              }
+            ]
+          }
+        }
+      },
+      "RecipeEditInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isPlated": {
+            "type": "boolean"
+          },
+          "cookTimeMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "directions": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "yieldEnabled": {
+            "type": "boolean"
+          },
+          "yieldQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "yieldUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "tagIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "tagNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "newTags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewTagInput"
+            }
+          },
+          "scaleMode": {
+            "$ref": "#/components/schemas/ScaleMode"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IngredientRowInput"
+            }
+          },
+          "inclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InclusionRowInput"
+            }
+          }
+        }
+      },
+      "RecipeEditorResponse": {
+        "required": [
+          "input",
+          "originalServings",
+          "hasPhoto",
+          "tagSuggestionEligible",
+          "includedByNames",
+          "servingUnitId",
+          "units",
+          "tags",
+          "locations",
+          "categories",
+          "groups"
+        ],
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/RecipeEditInput"
+          },
+          "originalServings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasPhoto": {
+            "type": "boolean"
+          },
+          "tagSuggestionEligible": {
+            "type": "boolean"
+          },
+          "includedByNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "servingUnitId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            }
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            }
+          }
+        }
+      },
+      "RecipeGroup": {
+        "required": [
+          "heading",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "heading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeRow"
+            }
+          }
+        }
+      },
       "RecipeMetadataGapDto": {
         "required": [
           "recipeId",
@@ -10955,6 +13369,295 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RecipeNudgeAction": {
+        "required": [
+          "removeTagId"
+        ],
+        "type": "object",
+        "properties": {
+          "removeTagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RecipeNudgeResponse": {
+        "required": [
+          "direct",
+          "ripple"
+        ],
+        "type": "object",
+        "properties": {
+          "direct": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DietTagNudgeView"
+              }
+            ]
+          },
+          "ripple": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DietTagRippleNudgeView"
+              }
+            ]
+          }
+        }
+      },
+      "RecipeOption": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RecipeRatingBreakdownRow": {
+        "required": [
+          "userId",
+          "displayName",
+          "initials",
+          "stars",
+          "isCurrentUser"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "initials": {
+            "type": "string"
+          },
+          "stars": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isCurrentUser": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecipeRatingRequest": {
+        "required": [
+          "stars"
+        ],
+        "type": "object",
+        "properties": {
+          "stars": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RecipeRatingView": {
+        "required": [
+          "myStars",
+          "showHouseholdLine",
+          "householdAvg",
+          "ratedCount",
+          "memberCount",
+          "includesMe",
+          "breakdown"
+        ],
+        "type": "object",
+        "properties": {
+          "myStars": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "showHouseholdLine": {
+            "type": "boolean"
+          },
+          "householdAvg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "ratedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "memberCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "includesMe": {
+            "type": "boolean"
+          },
+          "breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeRatingBreakdownRow"
+            }
+          },
+          "oob": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "RecipeRow": {
+        "required": [
+          "ingredient",
+          "inclusion"
+        ],
+        "type": "object",
+        "properties": {
+          "ingredient": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IngredientItemView"
+              }
+            ]
+          },
+          "inclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InclusionRowView"
+              }
+            ]
+          }
+        }
+      },
+      "RecipeSaveRequest": {
+        "required": [
+          "input"
+        ],
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/RecipeEditInput"
+          },
+          "photo": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "byte"
+          }
+        }
+      },
+      "RecipeShopRequest": {
+        "required": [
+          "mode",
+          "servings"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "servings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RecipeShopResponse": {
+        "required": [
+          "missingButton",
+          "allButton",
+          "summary"
+        ],
+        "type": "object",
+        "properties": {
+          "missingButton": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AddButtonView"
+              }
+            ]
+          },
+          "allButton": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AddButtonView"
+              }
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ShoppingSyncOutcome"
+          }
+        }
+      },
+      "ReconciledCooks": {
+        "required": [
+          "reconciledLineCount"
+        ],
+        "type": "object",
+        "properties": {
+          "reconciledLineCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -11137,6 +13840,21 @@
           }
         }
       },
+      "RollupChipView": {
+        "required": [
+          "label",
+          "tone"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/IngredientStatus"
+          }
+        }
+      },
       "SavedIntakeHeader": {
         "required": [
           "merchantText",
@@ -11279,6 +13997,30 @@
           }
         }
       },
+      "SavedRecipe": {
+        "required": [
+          "id",
+          "dietNudgeEligible",
+          "rippleParentIds"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dietNudgeEligible": {
+            "type": "boolean"
+          },
+          "rippleParentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "SaveTakeStockCountsRequest": {
         "required": [
           "items"
@@ -11385,6 +14127,9 @@
             }
           }
         }
+      },
+      "ScaleMode": {
+        "type": "integer"
       },
       "SessionHouseholdDto": {
         "required": [
@@ -12661,6 +15406,43 @@
           }
         }
       },
+      "ShoppingSyncOutcome": {
+        "required": [
+          "added",
+          "alreadyPresent",
+          "checkedOff"
+        ],
+        "type": "object",
+        "properties": {
+          "added": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "alreadyPresent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "checkedOff": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isEmpty": {
+            "type": "boolean"
+          }
+        }
+      },
       "ShoppingUnitOptionDto": {
         "required": [
           "unitId",
@@ -12897,6 +15679,118 @@
           },
           "postalCode": {
             "type": "string"
+          }
+        }
+      },
+      "SubstituteOptionView": {
+        "required": [
+          "productId",
+          "productName",
+          "availableQuantity",
+          "deductQuantity",
+          "unitCode"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "availableQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deductQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SuggestedTag": {
+        "required": [
+          "name",
+          "category",
+          "existingTagId",
+          "isNew"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "existingTagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "isNew": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SuggestTagsRequest": {
+        "required": [
+          "productIds",
+          "appliedTagNames"
+        ],
+        "type": "object",
+        "properties": {
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "appliedTagNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TagView": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14442,6 +17336,46 @@
             ]
           }
         }
+      },
+      "VariantOptionView": {
+        "required": [
+          "variantId",
+          "variantName",
+          "availableQuantity",
+          "unitCode",
+          "isCompatible",
+          "isAutoSelected"
+        ],
+        "type": "object",
+        "properties": {
+          "variantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variantName": {
+            "type": "string"
+          },
+          "availableQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isCompatible": {
+            "type": "boolean"
+          },
+          "isAutoSelected": {
+            "type": "boolean"
+          }
+        }
       }
     }
   },
@@ -14478,6 +17412,9 @@
     },
     {
       "name": "Intake"
+    },
+    {
+      "name": "Recipes"
     }
   ]
 }

@@ -1,4 +1,4 @@
-@model Plantry.Web.Pages.Recipes.InclusionRowView
+@model Plantry.Web.Recipes.InclusionRowView
 @using System.Globalization
 @using Microsoft.AspNetCore.Mvc.ViewFeatures
 @using Plantry.Recipes.Domain
@@ -43,9 +43,9 @@
     // Q4 contract _IngredientRow's amount cell follows. The batch ratio is itself linear in servings, so
     // scaling the RATIO by `scale` (via the shared fmt() helper) reproduces
     // "(Servings × scale) / SubDefaultServings" without a bespoke formula duplicated client-side.
-    var servingsText = Plantry.Web.Pages.Recipes.DetailsModel.FormatServings(row.Servings);
+    var servingsText = Plantry.Web.Recipes.RecipeDetailService.FormatServings(row.Servings);
     var servingsLiteral = row.Servings.ToString(CultureInfo.InvariantCulture);
-    var batchHintText = Plantry.Web.Pages.Recipes.DetailsModel.FormatBatchHint(row.Servings, row.SubDefaultServings);
+    var batchHintText = Plantry.Web.Recipes.RecipeDetailService.FormatBatchHint(row.Servings, row.SubDefaultServings);
     var batchRatio = row.SubDefaultServings > 0 ? row.Servings / row.SubDefaultServings : 0m;
     var batchRatioLiteral = batchRatio.ToString(CultureInfo.InvariantCulture);
 }

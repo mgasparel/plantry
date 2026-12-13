@@ -1,11 +1,11 @@
 using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
-using Plantry.Web.Pages.Recipes;
+using Plantry.Web.Recipes;
 
 namespace Plantry.Tests.Web;
 
 /// <summary>
-/// Pins <see cref="DetailsModel.ComputeInclusionRollup"/> (plantry-j4cx, plantry-4037) — the pure,
+/// Pins <see cref="RecipeDetailService.ComputeInclusionRollup"/> (plantry-j4cx, plantry-4037) — the pure,
 /// synchronous worst-of-children roll-up math extracted from <c>BuildInclusionRow</c>: worst-of status
 /// ladder, distinct (ProductId, UnitId) dedup, chip selection, and the soonest expiry across ALL children.
 /// A pure static method — L1, no host needed. Rendered behavior stays pinned by the existing L4
@@ -59,7 +59,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock),
             Child(ProductB, IngredientStatus.Missing));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(IngredientStatus.Missing, result.WorstStatus);
     }
@@ -71,7 +71,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock),
             Child(ProductB, IngredientStatus.Low));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(IngredientStatus.Low, result.WorstStatus);
     }
@@ -83,7 +83,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock),
             Child(ProductB, IngredientStatus.InStock));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(IngredientStatus.InStock, result.WorstStatus);
     }
@@ -97,7 +97,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStockViaSubstitute),
             Child(ProductB, IngredientStatus.InStock));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         // No shopping action needed for either child — both count as satisfied.
         Assert.Equal(2, result.InStockCount);
@@ -111,7 +111,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock),
             Child(ProductB, IngredientStatus.InStockViaSubstitute));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(IngredientStatus.InStockViaSubstitute, result.WorstStatus);
     }
@@ -123,7 +123,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStockViaSubstitute),
             Child(ProductB, IngredientStatus.Missing));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(IngredientStatus.Missing, result.WorstStatus);
         Assert.Equal("1 to buy", result.Chip?.Label); // no chip noise for the satisfied-via-substitute child
@@ -136,7 +136,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStockViaSubstitute),
             Child(ProductB, IngredientStatus.InStock));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Null(result.Chip);
     }
@@ -150,7 +150,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.Untracked, isUntracked: true),
             Child(ProductB, IngredientStatus.Untracked, isUntracked: true));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(IngredientStatus.Untracked, result.WorstStatus);
         Assert.Equal(0, result.TrackedTotal);
@@ -169,7 +169,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.Missing),
             Child(ProductA, IngredientStatus.Missing));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(1, result.TrackedTotal);
         Assert.Equal(IngredientStatus.Missing, result.WorstStatus);
@@ -183,7 +183,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock, unitId: UnitGram),
             Child(ProductA, IngredientStatus.InStock, unitId: UnitEach));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(2, result.TrackedTotal);
         Assert.Equal(2, result.InStockCount);
@@ -198,7 +198,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock),
             Child(ProductB, IngredientStatus.Untracked, isUntracked: true));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(1, result.TrackedTotal);
         Assert.Equal(1, result.InStockCount);
@@ -214,7 +214,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.Missing),
             Child(ProductB, IngredientStatus.Low));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal("1 to buy", result.Chip?.Label);
         Assert.Equal(IngredientStatus.Missing, result.Chip?.Tone);
@@ -229,7 +229,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductB, IngredientStatus.Low),
             Child(productC, IngredientStatus.Low));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal("2 low", result.Chip?.Label);
         Assert.Equal(IngredientStatus.Low, result.Chip?.Tone);
@@ -242,7 +242,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock),
             Child(ProductB, IngredientStatus.InStock));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Null(result.Chip);
     }
@@ -258,7 +258,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock, expiresWithinDays: 5),
             Child(ProductA, IngredientStatus.InStock, expiresWithinDays: 2));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(2, result.WorstExpiresWithinDays);
     }
@@ -270,7 +270,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock),
             Child(ProductB, IngredientStatus.Low));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Null(result.WorstExpiresWithinDays);
     }
@@ -285,7 +285,7 @@ public sealed class ComputeInclusionRollupTests
             Child(ProductA, IngredientStatus.InStock, expiresWithinDays: 10),
             Child(ProductB, IngredientStatus.Untracked, isUntracked: true, expiresWithinDays: 3));
 
-        var result = DetailsModel.ComputeInclusionRollup(items, lines);
+        var result = RecipeDetailService.ComputeInclusionRollup(items, lines);
 
         Assert.Equal(3, result.WorstExpiresWithinDays);
     }

@@ -1,4 +1,4 @@
-@model System.Collections.Generic.IReadOnlyList<Plantry.Web.Pages.Recipes.IngredientGroupView>
+@model System.Collections.Generic.IReadOnlyList<Plantry.Web.Recipes.IngredientGroupView>
 @* Shared partial: renders the #rd-ing-rows content — group headings, per-ingredient rows, and
    collapsible inclusion roll-up rows (plantry-4037). Consumed by both Details.cshtml (initial
    full-page render) and _DetailsFulfilmentCard.cshtml (OOB swap on servings-stepper change). Single
@@ -17,11 +17,11 @@
     }
     @foreach (var row in group.Items)
     {
-        @if (row is Plantry.Web.Pages.Recipes.IngredientRowView ingRow)
+        @if (row is Plantry.Web.Recipes.IngredientRowView ingRow)
         {
             <partial name="_IngredientRow" model="ingRow.Item" />
         }
-        else if (row is Plantry.Web.Pages.Recipes.InclusionRowView inclRow)
+        else if (row is Plantry.Web.Recipes.InclusionRowView inclRow)
         {
             <partial name="_InclusionFoldRow" model="inclRow" />
         }

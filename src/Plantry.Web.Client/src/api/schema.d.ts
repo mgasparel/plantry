@@ -2352,6 +2352,751 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    tagId?: string;
+                    soon?: boolean;
+                    scope?: string;
+                    sort?: string;
+                    desc?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeBrowseResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecipeSaveRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SavedRecipe"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeEditorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    excludeId?: string;
+                    q?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeChoice"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/check-conversion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    productId?: string;
+                    defaultUnitId?: string;
+                    fromUnitId: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeConversionCheck"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/suggest-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SuggestTagsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SuggestedTag"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/reconcile-pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReconciledCooks"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    servings?: number | string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeDetailResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecipeSaveRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SavedRecipe"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                        "image/png": string;
+                        "image/webp": string;
+                        "image/heif": string;
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}/editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeEditorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecipeRatingRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeRatingView"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeRatingView"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}/shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecipeShopRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeShopResponse"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}/diet-nudge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    ripple?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeNudgeResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecipeNudgeAction"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recipes/{id}/cook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    servings?: number | string;
+                    eatingTonight?: number | string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecipeCookResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecipeCookInput"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2382,6 +3127,13 @@ export interface components {
             validTo: string;
             autoMatched: boolean;
         };
+        AddButtonState: number;
+        AddButtonView: {
+            show: boolean;
+            state: components["schemas"]["AddButtonState"];
+            /** Format: int32 */
+            pendingLines: number | string;
+        };
         AddConversionRequest: {
             /** Format: uuid */
             fromUnitId: string;
@@ -2393,6 +3145,14 @@ export interface components {
         AddDealToShoppingRequest: {
             /** Format: uuid */
             productId: string;
+        };
+        AddedLineInput: {
+            /** Format: uuid */
+            productId?: string;
+            /** Format: double */
+            quantity?: number | string;
+            /** Format: uuid */
+            unitId?: string;
         };
         AddPantryStockRequest: {
             /** Format: uuid */
@@ -2725,6 +3485,72 @@ export interface components {
             /** Format: uuid */
             targetEntryId: null | string;
         };
+        ConversionUnit: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            /** Format: double */
+            factorToBase: number | string;
+        };
+        CookInclusionGroupView: {
+            pathKey: string;
+            subRecipeName: string;
+            /** Format: double */
+            effectiveServings: number | string;
+            lines: components["schemas"]["CookLineView"][];
+        };
+        CookLineView: {
+            /** Format: uuid */
+            ingredientId: string;
+            lineKey: string;
+            pathKey: string;
+            isInclusion: boolean;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            groupHeading: null | string;
+            /** Format: double */
+            scaledQuantity: null | number | string;
+            unitCode: null | string;
+            isUntracked: boolean;
+            isParent: boolean;
+            variantOptions: components["schemas"]["VariantOptionView"][];
+            /** Format: double */
+            availableQuantity: null | number | string;
+            isShortfall: boolean;
+            /** @default false */
+            isUnitGap: boolean;
+            /** Format: double */
+            stockQuantity?: null | number | string;
+            stockUnitCode?: null | string;
+            displayQuantity?: null | string;
+            displayUnitCode?: null | string;
+            substituteOptions?: null | components["schemas"]["SubstituteOptionView"][];
+            substitutes?: null | components["schemas"]["SubstituteOptionView"][];
+            isUseUpEligible?: boolean;
+        };
+        CookViewModel: {
+            /** Format: uuid */
+            recipeId: string;
+            recipeName: string;
+            /** Format: int32 */
+            desiredServings: number | string;
+            /** Format: int32 */
+            defaultServings: number | string;
+            /** Format: double */
+            scale: number | string;
+            lines: components["schemas"]["CookLineView"][];
+            inclusionGroups: components["schemas"]["CookInclusionGroupView"][];
+            yield: components["schemas"]["CookYieldView"];
+        };
+        CookYieldView: {
+            productName: string;
+            unitCode: string;
+            /** Format: double */
+            suggestedQuantity: number | string;
+            hasDeclaredYield: boolean;
+            prefillHint: null | string;
+        };
         CorrectDealApiRequest: {
             /** Format: uuid */
             productId: null | string;
@@ -2738,6 +3564,17 @@ export interface components {
             flyer: null | string;
             /** Format: int32 */
             step: null | number | string;
+        };
+        CostCompleteness: number;
+        CostPerServing: {
+            /** Format: double */
+            amount: null | number | string;
+            completeness: components["schemas"]["CostCompleteness"];
+            /** Format: int32 */
+            pricedCount: number | string;
+            /** Format: int32 */
+            costableCount: number | string;
+            missingPriceProductIds: string[];
         };
         CreateCategoryRequest: {
             name: string;
@@ -2910,6 +3747,30 @@ export interface components {
             groupedByStore: components["schemas"]["DealGroupDto"][];
             groupedByCategory: components["schemas"]["DealGroupDto"][];
         };
+        DietTagNudgeView: {
+            /** Format: uuid */
+            recipeId: string;
+            ingredientName: string;
+            /** Format: uuid */
+            dietTagId: string;
+            dietTagName: string;
+        };
+        DietTagRippleNudgeView: {
+            /** Format: uuid */
+            parentRecipeId: string;
+            parentName: string;
+            ingredientName: string;
+            /** Format: uuid */
+            dietTagId: string;
+            dietTagName: string;
+        };
+        DirectionBlock: {
+            kind: components["schemas"]["DirectionBlockKind"];
+            text: string;
+            /** Format: int32 */
+            stepNumber: number | string;
+        };
+        DirectionBlockKind: number;
         DismissAllDealsApiRequest: {
             flyer: null | string;
             /** Format: int32 */
@@ -2968,6 +3829,13 @@ export interface components {
             soonestExpiryLabel: string;
             chapters: components["schemas"]["FlyerRailChapterDto"][];
         };
+        FulfillmentOverall: {
+            fullyCookable: boolean;
+            /** Format: int32 */
+            missingCount: number | string;
+            /** Format: int32 */
+            lowCount: number | string;
+        };
         HistoryBlock: {
             label: string;
             rows: components["schemas"]["IntakeHistoryItem"][];
@@ -2985,6 +3853,100 @@ export interface components {
         };
         /** Format: binary */
         IFormFile: string;
+        InclusionRowInput: {
+            /** Format: int32 */
+            ordinal?: number | string;
+            /** Format: uuid */
+            subRecipeId?: string;
+            subName?: null | string;
+            /** Format: double */
+            servings?: number | string;
+            /** Format: int32 */
+            subDefaultServings?: number | string;
+            groupHeading?: null | string;
+        };
+        InclusionRowView: {
+            /** Format: uuid */
+            inclusionId: string;
+            /** Format: uuid */
+            subRecipeId: string;
+            subName: string;
+            /** Format: double */
+            servings: number | string;
+            /** Format: int32 */
+            subDefaultServings: number | string;
+            worstStatus: components["schemas"]["IngredientStatus"];
+            chip: null | components["schemas"]["RollupChipView"];
+            /** Format: int32 */
+            trackedInStockCount: number | string;
+            /** Format: int32 */
+            trackedTotalCount: number | string;
+            /** Format: int32 */
+            worstExpiresWithinDays: null | number | string;
+            children: components["schemas"]["IngredientItemView"][];
+        };
+        IngredientItemView: {
+            productName: string;
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            quantity: null | number | string;
+            unitCode: null | string;
+            isUntracked: boolean;
+            status: components["schemas"]["IngredientStatus"];
+            /** Format: int32 */
+            expiresWithinDays: null | number | string;
+            /** @default false */
+            unitMismatch: boolean;
+            displayQuantity?: null | string;
+            /** @default false */
+            isFractionStyle: boolean;
+            substituteNames?: null | string[];
+        };
+        IngredientRowInput: {
+            /** Format: int32 */
+            ordinal?: number | string;
+            /** Format: uuid */
+            productId?: null | string;
+            productName?: null | string;
+            newStapleName?: null | string;
+            /** Format: uuid */
+            newStapleDefaultUnitId?: null | string;
+            newIsTracked?: boolean;
+            newGroupId?: null | string;
+            newGroupName?: null | string;
+            /** Format: uuid */
+            newStapleCategoryId?: null | string;
+            /** Format: uuid */
+            newStapleDefaultLocationId?: null | string;
+            /** Format: double */
+            quantity?: null | number | string;
+            /** Format: uuid */
+            unitId?: null | string;
+            unitCode?: null | string;
+            /** Format: uuid */
+            defaultUnitId?: string;
+            isUntracked?: boolean;
+            groupHeading?: null | string;
+            needsConversion?: boolean;
+            /** Format: uuid */
+            conversionFromUnitId?: string;
+            /** Format: uuid */
+            conversionToUnitId?: string;
+            /** Format: double */
+            conversionFactor?: null | number | string;
+            defaultUnitMissing?: boolean;
+            recipeUnitMissing?: boolean;
+            /** Format: double */
+            conversionLeftAmount?: null | number | string;
+            /** Format: uuid */
+            conversionLeftUnitId?: null | string;
+            /** Format: double */
+            conversionRightAmount?: null | number | string;
+            /** Format: uuid */
+            conversionRightUnitId?: null | string;
+        };
+        IngredientStatus: number;
         IntakeBulkEdit: {
             lineIds?: string[];
         };
@@ -3234,11 +4196,20 @@ export interface components {
             purchaseDate: string;
             lines: null | components["schemas"]["ManualIntakeLine"][];
         };
+        MissingPriceIngredientView: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+        };
         MovePantryLotRequest: {
             /** Format: uuid */
             locationId: string;
             /** Format: double */
             quantity: number | string;
+        };
+        NewTagInput: {
+            name?: null | string;
+            category?: null | string;
         };
         PantryAddStockOptionsResponse: {
             products: components["schemas"]["PantryStockableProductDto"][];
@@ -3501,6 +4472,12 @@ export interface components {
         PatchStoreSubscriptionRequest: {
             action: string;
         };
+        PickerSelectionInput: {
+            /** Format: uuid */
+            ingredientId?: string;
+            /** Format: uuid */
+            variantId?: string;
+        };
         PrefillData: {
             productId: null | string;
             productName: null | string;
@@ -3542,11 +4519,235 @@ export interface components {
             /** Format: double */
             amount: null | number | string;
         };
+        RecipeBrowseResponse: {
+            rows: components["schemas"]["RecipeBrowseRow"][];
+            tags: components["schemas"]["RecipeOption"][];
+            /** Format: int32 */
+            cookableCount: number | string;
+            /** Format: int32 */
+            activeRecipeCount: number | string;
+            currency: string;
+        };
+        RecipeBrowseRow: {
+            /** Format: uuid */
+            recipeId: string;
+            name: string;
+            /** Format: int32 */
+            cookTimeMinutes: null | number | string;
+            /** Format: int32 */
+            defaultServings: number | string;
+            /** Format: date-time */
+            createdAt: string;
+            tagIds: string[];
+            fullyCookable: boolean;
+            /** Format: int32 */
+            fulfillmentPct: number | string;
+            /** Format: int32 */
+            inStockCount: number | string;
+            /** Format: int32 */
+            totalIngredientCount: number | string;
+            /** Format: int32 */
+            missingCount: number | string;
+            hasIngredientExpiringSoon: boolean;
+            /** Format: double */
+            costPerServing: null | number | string;
+            costCompleteness: components["schemas"]["CostCompleteness"];
+            hasPhoto: boolean;
+            /** Format: int32 */
+            myStars?: null | number | string;
+            /** Format: double */
+            householdAvg?: null | number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            ratedCount: number | string;
+            breakdown?: null | components["schemas"]["RecipeRatingBreakdownRow"][];
+            /** @default true */
+            isPlated: boolean;
+        };
+        RecipeChoice: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            defaultServings: number | string;
+            isPlated: boolean;
+        };
+        RecipeConversionCheck: {
+            needsConversion: boolean;
+            /** @default false */
+            defaultUnitMissing: boolean;
+            /** @default false */
+            recipeUnitMissing: boolean;
+            /** Format: uuid */
+            defaultUnitId?: null | string;
+            defaultUnitCode?: null | string;
+            stockUnits?: null | components["schemas"]["ConversionUnit"][];
+            recipeUnits?: null | components["schemas"]["ConversionUnit"][];
+        };
+        RecipeCookInput: {
+            /** Format: int32 */
+            servings?: null | number | string;
+            /** Format: uuid */
+            plannedDishId?: null | string;
+            /** Format: int32 */
+            eatingTonight?: null | number | string;
+            /** Format: uuid */
+            pickedYieldProductId?: null | string;
+            skippedIngredientIds?: string[];
+            pickerSelections?: components["schemas"]["PickerSelectionInput"][];
+            quantityOverrides?: {
+                [key: string]: number | string;
+            };
+            addedLines?: components["schemas"]["AddedLineInput"][];
+            skippedInclusions?: string[];
+            skippedInclusionLineKeys?: string[];
+            inclusionPickerSelections?: {
+                [key: string]: string;
+            };
+            inclusionQuantityOverrides?: {
+                [key: string]: number | string;
+            };
+            /** Format: double */
+            storeYieldQuantity?: number | string;
+            /** Format: date */
+            storeYieldExpiry?: null | string;
+        };
+        RecipeCookResponse: {
+            cook: components["schemas"]["CookViewModel"];
+            units: components["schemas"]["RecipeOption"][];
+        };
+        RecipeDetailResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            defaultServings: number | string;
+            /** Format: int32 */
+            cookTimeMinutes: null | number | string;
+            source: null | string;
+            hasPhoto: boolean;
+            tags: components["schemas"]["TagView"][];
+            groups: components["schemas"]["RecipeGroup"][];
+            directions: components["schemas"]["DirectionBlock"][];
+            overall: components["schemas"]["FulfillmentOverall"];
+            cost: components["schemas"]["CostPerServing"];
+            missingPriceIngredients: components["schemas"]["MissingPriceIngredientView"][];
+            currency: string;
+            rating: components["schemas"]["RecipeRatingView"];
+            missingButton: null | components["schemas"]["AddButtonView"];
+            allButton: null | components["schemas"]["AddButtonView"];
+        };
+        RecipeEditInput: {
+            name?: null | string;
+            /** Format: int32 */
+            defaultServings?: number | string;
+            isPlated?: boolean;
+            /** Format: int32 */
+            cookTimeMinutes?: null | number | string;
+            source?: null | string;
+            directions?: null | string;
+            yieldEnabled?: boolean;
+            /** Format: double */
+            yieldQuantity?: null | number | string;
+            /** Format: uuid */
+            yieldUnitId?: null | string;
+            tagIds?: string[];
+            tagNames?: string[];
+            newTags?: components["schemas"]["NewTagInput"][];
+            scaleMode?: components["schemas"]["ScaleMode"];
+            lines?: components["schemas"]["IngredientRowInput"][];
+            inclusions?: components["schemas"]["InclusionRowInput"][];
+        };
+        RecipeEditorResponse: {
+            input: components["schemas"]["RecipeEditInput"];
+            /** Format: int32 */
+            originalServings: number | string;
+            hasPhoto: boolean;
+            tagSuggestionEligible: boolean;
+            includedByNames: string[];
+            /** Format: uuid */
+            servingUnitId: null | string;
+            units: components["schemas"]["RecipeOption"][];
+            tags: components["schemas"]["RecipeOption"][];
+            locations: components["schemas"]["RecipeOption"][];
+            categories: components["schemas"]["RecipeOption"][];
+            groups: components["schemas"]["RecipeOption"][];
+        };
+        RecipeGroup: {
+            heading: null | string;
+            items: components["schemas"]["RecipeRow"][];
+        };
         RecipeMetadataGapDto: {
             /** Format: uuid */
             recipeId: string;
             name: string;
             missingCategories: string[];
+        };
+        RecipeNudgeAction: {
+            /** Format: uuid */
+            removeTagId: null | string;
+        };
+        RecipeNudgeResponse: {
+            direct: null | components["schemas"]["DietTagNudgeView"];
+            ripple: null | components["schemas"]["DietTagRippleNudgeView"];
+        };
+        RecipeOption: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        RecipeRatingBreakdownRow: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            initials: string;
+            /** Format: int32 */
+            stars: null | number | string;
+            isCurrentUser: boolean;
+        };
+        RecipeRatingRequest: {
+            /** Format: int32 */
+            stars: number | string;
+        };
+        RecipeRatingView: {
+            /** Format: int32 */
+            myStars: number | string;
+            showHouseholdLine: boolean;
+            /** Format: double */
+            householdAvg: null | number | string;
+            /** Format: int32 */
+            ratedCount: number | string;
+            /** Format: int32 */
+            memberCount: number | string;
+            includesMe: boolean;
+            breakdown: components["schemas"]["RecipeRatingBreakdownRow"][];
+            /** @default false */
+            oob: boolean;
+        };
+        RecipeRow: {
+            ingredient: null | components["schemas"]["IngredientItemView"];
+            inclusion: null | components["schemas"]["InclusionRowView"];
+        };
+        RecipeSaveRequest: {
+            input: components["schemas"]["RecipeEditInput"];
+            /** Format: byte */
+            photo?: null | string;
+        };
+        RecipeShopRequest: {
+            mode: string;
+            /** Format: int32 */
+            servings: number | string;
+        };
+        RecipeShopResponse: {
+            missingButton: null | components["schemas"]["AddButtonView"];
+            allButton: null | components["schemas"]["AddButtonView"];
+            summary: components["schemas"]["ShoppingSyncOutcome"];
+        };
+        ReconciledCooks: {
+            /** Format: int32 */
+            reconciledLineCount: number | string;
         };
         RegisterRequest: {
             householdName: string;
@@ -3593,6 +4794,10 @@ export interface components {
             /** Format: uuid */
             defaultLocationId?: null | string;
         };
+        RollupChipView: {
+            label: string;
+            tone: components["schemas"]["IngredientStatus"];
+        };
         SavedIntakeHeader: {
             merchantText: null | string;
             /** Format: uuid */
@@ -3621,6 +4826,12 @@ export interface components {
             priceDeltaPercent: null | number | string;
             dealHit: boolean;
         };
+        SavedRecipe: {
+            /** Format: uuid */
+            id: string;
+            dietNudgeEligible: boolean;
+            rippleParentIds: string[];
+        };
         SaveTakeStockCountsRequest: {
             items: null | components["schemas"]["TakeStockCountItemDto"][];
         };
@@ -3641,6 +4852,7 @@ export interface components {
         SaveTakeStockNoLocationResponse: {
             results: components["schemas"]["TakeStockNoLocationResultDto"][];
         };
+        ScaleMode: number;
         SessionHouseholdDto: {
             /** Format: uuid */
             id: string;
@@ -3938,6 +5150,15 @@ export interface components {
             units: components["schemas"]["ShoppingUnitOptionDto"][];
             categories: components["schemas"]["ShoppingCategoryOptionDto"][];
         };
+        ShoppingSyncOutcome: {
+            /** Format: int32 */
+            added: number | string;
+            /** Format: int32 */
+            alreadyPresent: number | string;
+            /** Format: int32 */
+            checkedOff: number | string;
+            isEmpty?: boolean;
+        };
         ShoppingUnitOptionDto: {
             /** Format: uuid */
             unitId: string;
@@ -4002,6 +5223,32 @@ export interface components {
             externalRef: string;
             name: string;
             postalCode: string;
+        };
+        SubstituteOptionView: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** Format: double */
+            availableQuantity: number | string;
+            /** Format: double */
+            deductQuantity: number | string;
+            unitCode: null | string;
+        };
+        SuggestedTag: {
+            name: string;
+            category: null | string;
+            /** Format: uuid */
+            existingTagId: null | string;
+            isNew: boolean;
+        };
+        SuggestTagsRequest: {
+            productIds: string[];
+            appliedTagNames: string[];
+        };
+        TagView: {
+            /** Format: uuid */
+            id: string;
+            name: null | string;
         };
         TakeStockCategoryOptionDto: {
             /** Format: uuid */
@@ -4376,6 +5623,16 @@ export interface components {
         UpdateUnitRequest: {
             displayStyle: null | string;
             unitSystem: null | string;
+        };
+        VariantOptionView: {
+            /** Format: uuid */
+            variantId: string;
+            variantName: string;
+            /** Format: double */
+            availableQuantity: number | string;
+            unitCode: null | string;
+            isCompatible: boolean;
+            isAutoSelected: boolean;
         };
     };
     responses: never;

@@ -1,3 +1,6 @@
+import { RecipesPage, RecipeDetailPage } from './pages/recipes/RecipePages';
+import { RecipeEditorPage } from './pages/recipes/RecipeEditorPage';
+import { RecipeCookPage } from './pages/recipes/RecipeCookPage';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { IntakeUploadPage } from './pages/intake/IntakeUploadPage';
 import { IntakeManualPage } from './pages/intake/IntakeManualPage';
@@ -83,10 +86,11 @@ export function AppRoutes() {
         <Route path="/" element={<Navigate to="/today" replace />} />
         {/* Slice 3: Today */}
         <Route path="/today" element={<TodayPage />} />
-        <Route
-          path="/recipes/*"
-          element={<MigratingPlaceholderPage title="Recipes" sliceLabel="Slice 7" legacyHref="/Recipes" />}
-        />
+        <Route path="/recipes" element={<RecipesPage />} />
+        <Route path="/recipes/new" element={<RecipeEditorPage />} />
+        <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+        <Route path="/recipes/:id/edit" element={<RecipeEditorPage />} />
+        <Route path="/recipes/:id/cook" element={<RecipeCookPage />} />
         <Route
           path="/meal-plan/*"
           element={<MigratingPlaceholderPage title="Meal Plan" sliceLabel="Slice 8" legacyHref="/MealPlan" />}

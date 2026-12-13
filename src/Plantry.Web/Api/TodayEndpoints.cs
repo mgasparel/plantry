@@ -63,7 +63,7 @@ internal static class TodayEndpoints
                     slot.RecipeId,
                     slot.RecipeName,
                     slot.HasPhoto,
-                    slot.HasPhoto && slot.RecipeId is { } rid ? $"/Recipes/Details/{rid}?handler=Photo" : null,
+                    slot.HasPhoto && slot.RecipeId is { } rid ? $"/api/v1/recipes/{rid}/photo" : null,
                     dishes,
                     slot.Note,
                     slot.CookTimeMinutes,
