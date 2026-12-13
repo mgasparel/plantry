@@ -2359,7 +2359,7 @@ public static class TakeStockFixture
         new(FlourId, "Flour", "g", 500m, HasActiveStock: true, DisplayUnitId: GramUnitId);
 
     public static TakeStockNoLocationRow OrphanRow =>
-        new(FlourId, "Orphan Product", "g", 0m);
+        new(FlourId, "Orphan Product", "g", 0m, GramUnitId);
 }
 
 // ── In-memory fake reader ─────────────────────────────────────────────────────

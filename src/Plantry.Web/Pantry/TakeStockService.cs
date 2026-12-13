@@ -435,6 +435,9 @@ public sealed class TakeStockService(
         if (string.IsNullOrWhiteSpace(input.Name))
             return new TakeStockAddItemOutcome(false, "TakeStock.MissingName", "Name is required.");
 
+        if (input.CountedValue < 0m)
+            return new TakeStockAddItemOutcome(false, "TakeStock.NegativeCount", "Opening count cannot be negative.");
+
         var name = input.Name.Trim();
         var unitId = input.DefaultUnitId;
         var countUnit = input.CountedUnitId is { } cid && cid != Guid.Empty ? cid : unitId;
@@ -607,28 +610,37 @@ public sealed class TakeStockService(
             return Error.Unauthorized;
 
         var results = new List<TakeStockNoLocationResultRow>(items.Count);
+        var queue = await GetNoLocationAsync(ct);
+        var unitsByProduct = queue.Rows.ToDictionary(row => row.ProductId, row => row.DisplayUnitId);
+        var locations = queue.Locations.Select(location => location.LocationId).ToHashSet();
 
         foreach (var item in items)
         {
-            if (item.LocationId == Guid.Empty)
+            // Setting a default removes the product from this queue. Reject invalid and
+            // stale rows before that write, including counts in a non-default unit.
+            var validationError = item switch
             {
-                results.Add(new TakeStockNoLocationResultRow(item.ProductId, false, "A location is required."));
+                _ when !locations.Contains(item.LocationId) => "Choose an available location.",
+                { CountedValue: < 0m } => "Opening count cannot be negative.",
+                { CountedValue: > 0m } when item.CountedUnitId == Guid.Empty => "A unit is required to record a count.",
+                _ when !unitsByProduct.ContainsKey(item.ProductId) => "This product is no longer waiting to be filed.",
+                { CountedValue: > 0m } when item.CountedUnitId != unitsByProduct[item.ProductId] =>
+                    "Use the product's default unit to record its opening count.",
+                _ => null,
+            };
+            if (validationError is not null)
+            {
+                results.Add(new TakeStockNoLocationResultRow(item.ProductId, false, validationError));
                 continue;
             }
 
             try
             {
                 await catalogWriter.SetDefaultLocationAsync(item.ProductId, item.LocationId, ct);
+                unitsByProduct.Remove(item.ProductId);
 
                 if (item.CountedValue > 0m)
                 {
-                    if (item.CountedUnitId == Guid.Empty)
-                    {
-                        results.Add(new TakeStockNoLocationResultRow(
-                            item.ProductId, false, "A unit is required to record a count."));
-                        continue;
-                    }
-
                     var cmd = new RecordCountCommand(
                         item.ProductId,
                         item.LocationId,

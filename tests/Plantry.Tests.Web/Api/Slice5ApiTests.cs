@@ -168,6 +168,70 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
         Assert.Equal(0, factory.CatalogWriter.CreateCalls);
     }
 
+    [Fact]
+    public async Task Post_no_location_rejects_invalid_rows_before_writing_and_files_zero_count()
+    {
+        using var factory = new TakeStockNoLocationZeroCountFactory();
+        using var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await FetchCsrfAsync(client));
+        var product = TakeStockFixture.FlourId;
+        var pantry = TakeStockFixture.PantryLocId;
+        var fridge = TakeStockFixture.FridgeLocId;
+
+        var response = await client.PostAsJsonAsync("/api/v1/take-stock/no-location",
+            new SaveTakeStockNoLocationRequest([
+                new(product, pantry, 1m, Guid.Empty),
+                new(product, pantry, -1m, TakeStockFixture.GramUnitId),
+                new(product, pantry, 1m, TakeStockFixture.KgUnitId),
+                new(product, Guid.Empty, 1m, TakeStockFixture.GramUnitId),
+                new(Guid.NewGuid(), pantry, 0m, Guid.Empty),
+                new(product, fridge, 0m, Guid.Empty),
+            ]));
+
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<SaveTakeStockNoLocationResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(6, body.Results.Count);
+        Assert.All(body.Results.Take(5), result =>
+        {
+            Assert.False(result.IsSuccess);
+            Assert.False(string.IsNullOrWhiteSpace(result.Error));
+        });
+        Assert.True(body.Results[^1].IsSuccess);
+        Assert.Equal(1, factory.CatalogWriter.SetLocationCalls);
+        Assert.Equal(product, factory.CatalogWriter.LastSetProductId);
+        Assert.Equal(fridge, factory.CatalogWriter.LastSetLocationId);
+        Assert.Empty(factory.StockRepository.Items);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("9e50165c-0436-45d2-9b32-c15849e7e965", null)]
+    [InlineData(null, "Oils")]
+    public async Task Post_items_rejects_negative_opening_count_before_creating_product(string? groupId, string? groupName)
+    {
+        using var factory = new TakeStockFragmentFactory();
+        using var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await FetchCsrfAsync(client));
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/take-stock/locations/{TakeStockFixture.PantryLocId}/items",
+            new
+            {
+                name = "Sesame Oil",
+                defaultUnitId = TakeStockFixture.GramUnitId,
+                countedValue = -1m,
+                newGroupId = groupId,
+                newGroupName = groupName,
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("validation_failed", problem.GetProperty("errorCode").GetString());
+        Assert.True(problem.GetProperty("errors").TryGetProperty("countedValue", out _));
+        Assert.Equal(0, factory.CatalogWriter.CreateCalls);
+    }
+
     private static async Task<string> FetchCsrfAsync(HttpClient client)
     {
         var pageResp = await client.GetAsync($"/pantry/take-stock/{TakeStockFixture.PantryLocId}");

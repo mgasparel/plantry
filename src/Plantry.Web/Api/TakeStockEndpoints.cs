@@ -361,6 +361,9 @@ internal static class TakeStockEndpoints
         if (outcome.ErrorCode == Error.Unauthorized.Code)
             return ApiProblem.Create(StatusCodes.Status403Forbidden, "Forbidden", outcome.Error ?? "Forbidden", "forbidden");
 
+        if (outcome.ErrorCode == "TakeStock.NegativeCount")
+            return ApiProblem.Validation(new Dictionary<string, string[]> { ["countedValue"] = [outcome.Error!] });
+
         if (outcome.ErrorCode is "TakeStock.MissingName" or "TakeStock.MissingUnit" or "TakeStock.UnknownUnit")
         {
             return ApiProblem.Validation(new Dictionary<string, string[]>
