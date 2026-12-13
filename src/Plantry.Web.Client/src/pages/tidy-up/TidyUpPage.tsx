@@ -13,6 +13,13 @@ function resolveFixLink(fixUrl: string): { isSpa: boolean; to: string } {
       to: `/catalog/products/${catalogMatch[1]}${catalogMatch[2] ?? ''}`,
     };
   }
+  const pantryMatch = /^\/Pantry\/Products\/Detail\/([^#?]+)(#.*)?$/i.exec(fixUrl);
+  if (pantryMatch) {
+    return {
+      isSpa: true,
+      to: `/pantry/products/${pantryMatch[1]}${pantryMatch[2] ?? ''}`,
+    };
+  }
   return { isSpa: false, to: fixUrl };
 }
 

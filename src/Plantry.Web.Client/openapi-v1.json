@@ -2854,6 +2854,944 @@
           }
         }
       }
+    },
+    "/api/v1/today": {
+      "get": {
+        "tags": [
+          "Today"
+        ],
+        "operationId": "GetToday",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodayResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products": {
+      "get": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "GetPantryProducts",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expiry",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hideVariants",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "produced",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "desc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/add-stock-options": {
+      "get": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "GetPantryAddStockOptions",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryAddStockOptionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/stock": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryStock",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPantryStockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryStockAddedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}": {
+      "get": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "GetPantryProductDetail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryProductDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/stock": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryProductStock",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddProductStockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryProductDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/consume": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryProductConsume",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumePantryStockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryConsumeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/lots/{entryId}/discard": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryLotDiscard",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryConsumeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/lots/{entryId}/open": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryLotOpen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryLotActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "DeletePantryLotOpen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryLotActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/lots/{entryId}/move-preview": {
+      "get": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "GetPantryLotMovePreview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryMovePreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/lots/{entryId}/move": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryLotMove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovePantryLotRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryProductDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/threshold": {
+      "put": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PutPantryProductThreshold",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPantryThresholdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryProductDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/price": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryProductPrice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPantryPriceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryProductDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/lots/{entryId}/amend-preview": {
+      "get": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "GetPantryLotAmendPreview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryAmendPreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pantry/products/{id}/lots/{entryId}/amend": {
+      "post": {
+        "tags": [
+          "Pantry"
+        ],
+        "operationId": "PostPantryLotAmend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendPantryPurchaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PantryLotActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2881,6 +3819,77 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "AddPantryStockRequest": {
+        "required": [
+          "productId",
+          "quantity",
+          "unitId",
+          "locationId",
+          "expiryDate"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiryDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AddProductStockRequest": {
+        "required": [
+          "quantity",
+          "unitId",
+          "locationId",
+          "expiryDate"
+        ],
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiryDate": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2989,6 +3998,22 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "AmendPantryPurchaseRequest": {
+        "required": [
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -3684,6 +4709,39 @@
           }
         }
       },
+      "ConsumePantryStockRequest": {
+        "required": [
+          "amount",
+          "unitId",
+          "reason",
+          "targetEntryId"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "targetEntryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "CreateCategoryRequest": {
         "required": [
           "name",
@@ -3994,6 +5052,1075 @@
           }
         }
       },
+      "MovePantryLotRequest": {
+        "required": [
+          "locationId",
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "locationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "PantryAddStockOptionsResponse": {
+        "required": [
+          "products",
+          "units",
+          "locations"
+        ],
+        "type": "object",
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryStockableProductDto"
+            }
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryUnitOptionDto"
+            }
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryLocationOptionDto"
+            }
+          }
+        }
+      },
+      "PantryAmendPreviewResponse": {
+        "required": [
+          "entryId",
+          "blocked",
+          "blockedMessage",
+          "merchantText",
+          "receiptDateDisplay",
+          "receiptLineText",
+          "price",
+          "enteredQuantity",
+          "previouslyFixedQuantity",
+          "consumedTotal",
+          "unitCode",
+          "currencySymbol"
+        ],
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "blockedMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "merchantText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptDateDisplay": {
+            "type": "string"
+          },
+          "receiptLineText": {
+            "type": "string"
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "enteredQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "previouslyFixedQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "consumedTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "currencySymbol": {
+            "type": "string"
+          }
+        }
+      },
+      "PantryConsumeResponse": {
+        "required": [
+          "detail",
+          "notice",
+          "shortfallAmount"
+        ],
+        "type": "object",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PantryProductDetailResponse"
+          },
+          "notice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shortfallAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "PantryHistoryRowDto": {
+        "required": [
+          "journalId",
+          "stockEntryId",
+          "delta",
+          "unitCode",
+          "reason",
+          "sourceType",
+          "occurredAt",
+          "whenLocal",
+          "provenance",
+          "canAmend",
+          "amendImportLineId"
+        ],
+        "type": "object",
+        "properties": {
+          "journalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stockEntryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "delta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sourceType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "whenLocal": {
+            "type": "string"
+          },
+          "provenance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PantryProvenanceChipDto"
+              }
+            ]
+          },
+          "canAmend": {
+            "type": "boolean"
+          },
+          "amendImportLineId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PantryListItemDto": {
+        "required": [
+          "productId",
+          "name",
+          "categoryName",
+          "locationDisplay",
+          "isVariant",
+          "isParent",
+          "isArchived",
+          "isProduced",
+          "isStocked",
+          "totalQuantity",
+          "displayUnitCode",
+          "lotCount",
+          "soonestExpiry",
+          "expiryTone",
+          "expiryLabel",
+          "expiryTier"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "categoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isVariant": {
+            "type": "boolean"
+          },
+          "isParent": {
+            "type": "boolean"
+          },
+          "isArchived": {
+            "type": "boolean"
+          },
+          "isProduced": {
+            "type": "boolean"
+          },
+          "isStocked": {
+            "type": "boolean"
+          },
+          "totalQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "displayUnitCode": {
+            "type": "string"
+          },
+          "lotCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "soonestExpiry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiryTone": {
+            "type": "string"
+          },
+          "expiryLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiryTier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PantryListResponse": {
+        "required": [
+          "scope",
+          "today",
+          "items",
+          "categories",
+          "locations"
+        ],
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "today": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryListItemDto"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PantryLocationOptionDto": {
+        "required": [
+          "id",
+          "name",
+          "isFrozen"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isFrozen": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PantryLotActionResponse": {
+        "required": [
+          "detail",
+          "toast"
+        ],
+        "type": "object",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PantryProductDetailResponse"
+          },
+          "toast": {
+            "type": "string"
+          }
+        }
+      },
+      "PantryMoveDestinationDto": {
+        "required": [
+          "id",
+          "name",
+          "isFrozen",
+          "isCurrent"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isFrozen": {
+            "type": "boolean"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PantryMoveExpiryPreviewDto": {
+        "required": [
+          "kind",
+          "candidateDisplay",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "candidateDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "PantryMovePreviewResponse": {
+        "required": [
+          "entryId",
+          "productName",
+          "lotQuantity",
+          "unitCode",
+          "sourceLocationName",
+          "sourceIsFrozen",
+          "existingExpiryDisplay",
+          "transitionFactDisplay",
+          "thawedAtDisplay",
+          "freezePreview",
+          "thawPreview",
+          "destinations",
+          "defaultDestinationId"
+        ],
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "lotQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "sourceLocationName": {
+            "type": "string"
+          },
+          "sourceIsFrozen": {
+            "type": "boolean"
+          },
+          "existingExpiryDisplay": {
+            "type": "string"
+          },
+          "transitionFactDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "thawedAtDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "freezePreview": {
+            "$ref": "#/components/schemas/PantryMoveExpiryPreviewDto"
+          },
+          "thawPreview": {
+            "$ref": "#/components/schemas/PantryMoveExpiryPreviewDto"
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryMoveDestinationDto"
+            }
+          },
+          "defaultDestinationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PantryNextExpiryDto": {
+        "required": [
+          "expiryDate",
+          "shortDate",
+          "locationName",
+          "tone",
+          "label",
+          "tier"
+        ],
+        "type": "object",
+        "properties": {
+          "expiryDate": {
+            "type": "string"
+          },
+          "shortDate": {
+            "type": "string"
+          },
+          "locationName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tone": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PantryPriceDisplayDto": {
+        "required": [
+          "hasPrice",
+          "displayText",
+          "canEdit",
+          "disabledReason"
+        ],
+        "type": "object",
+        "properties": {
+          "hasPrice": {
+            "type": "boolean"
+          },
+          "displayText": {
+            "type": "string"
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "disabledReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PantryPricePointDto": {
+        "required": [
+          "observedOn",
+          "unitPrice"
+        ],
+        "type": "object",
+        "properties": {
+          "observedOn": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "PantryProductDetailResponse": {
+        "required": [
+          "productId",
+          "name",
+          "categoryName",
+          "displayUnitCode",
+          "defaultUnitId",
+          "isParentProduct",
+          "totalQuantity",
+          "lowStockThreshold",
+          "isRunningLow",
+          "today",
+          "expiringSoonDays",
+          "nextExpiry",
+          "price",
+          "stats",
+          "lots",
+          "variants",
+          "unconvertedVariantIds",
+          "history",
+          "recipes"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "categoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayUnitCode": {
+            "type": "string"
+          },
+          "defaultUnitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isParentProduct": {
+            "type": "boolean"
+          },
+          "totalQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lowStockThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "isRunningLow": {
+            "type": "boolean"
+          },
+          "today": {
+            "type": "string"
+          },
+          "expiringSoonDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nextExpiry": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PantryNextExpiryDto"
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/PantryPriceDisplayDto"
+          },
+          "stats": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PantryStatsDto"
+              }
+            ]
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryStockLotDto"
+            }
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryVariantStockDto"
+            }
+          },
+          "unconvertedVariantIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryHistoryRowDto"
+            }
+          },
+          "recipes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryRecipeUsageDto"
+            }
+          }
+        }
+      },
+      "PantryProvenanceChipDto": {
+        "required": [
+          "kind",
+          "label",
+          "targetId",
+          "lineAnchorId"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lineAnchorId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PantryRecipeUsageDto": {
+        "required": [
+          "recipeId",
+          "name",
+          "isConsumer",
+          "isProducer"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isConsumer": {
+            "type": "boolean"
+          },
+          "isProducer": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PantryStatsDto": {
+        "required": [
+          "priceHistory",
+          "sparklinePoints",
+          "medianUnitPrice",
+          "medianUnitCode",
+          "currency",
+          "medianFormatted",
+          "daysOfSupply",
+          "wasteRate"
+        ],
+        "type": "object",
+        "properties": {
+          "priceHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PantryPricePointDto"
+            }
+          },
+          "sparklinePoints": {
+            "type": "string"
+          },
+          "medianUnitPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "medianUnitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "medianFormatted": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "daysOfSupply": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "wasteRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "PantryStockableProductDto": {
+        "required": [
+          "id",
+          "name",
+          "defaultUnitId",
+          "defaultLocationId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "defaultUnitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "defaultLocationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PantryStockAddedResponse": {
+        "required": [
+          "entryId"
+        ],
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PantryStockLotDto": {
+        "required": [
+          "entryId",
+          "quantity",
+          "unitId",
+          "unitCode",
+          "expiryDate",
+          "shortExpiryDate",
+          "expiryTone",
+          "expiryLabel",
+          "expiryTier",
+          "locationId",
+          "locationName",
+          "purchasedShortDate",
+          "isOpen",
+          "frozenAt",
+          "thawedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "expiryDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shortExpiryDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiryTone": {
+            "type": "string"
+          },
+          "expiryLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiryTier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locationName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purchasedShortDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "frozenAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "thawedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PantryUnitOptionDto": {
+        "required": [
+          "id",
+          "code",
+          "name",
+          "dimension"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "dimension": {
+            "type": "string"
+          }
+        }
+      },
+      "PantryVariantStockDto": {
+        "required": [
+          "variantId",
+          "name",
+          "onHand",
+          "unitCode",
+          "convertedOnHand",
+          "isLow"
+        ],
+        "type": "object",
+        "properties": {
+          "variantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "onHand": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "convertedOnHand": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "isLow": {
+            "type": "boolean"
+          }
+        }
+      },
       "PatchStoreSubscriptionRequest": {
         "required": [
           "action"
@@ -4251,6 +6378,53 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          }
+        }
+      },
+      "SetPantryPriceRequest": {
+        "required": [
+          "price",
+          "quantity",
+          "unitId"
+        ],
+        "type": "object",
+        "properties": {
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SetPantryThresholdRequest": {
+        "required": [
+          "threshold"
+        ],
+        "type": "object",
+        "properties": {
+          "threshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -4988,6 +7162,387 @@
           }
         }
       },
+      "TodayAttendeeDto": {
+        "required": [
+          "userId",
+          "displayName",
+          "initials",
+          "colorIndex"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "initials": {
+            "type": "string"
+          },
+          "colorIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "TodayExpiringItemDto": {
+        "required": [
+          "productId",
+          "name",
+          "totalQuantity",
+          "displayUnitCode",
+          "locationDisplay",
+          "soonestExpiry",
+          "daysLeft",
+          "isExpired",
+          "expiryLabel",
+          "expiryTier"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "totalQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "displayUnitCode": {
+            "type": "string"
+          },
+          "locationDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "soonestExpiry": {
+            "type": "string"
+          },
+          "daysLeft": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isExpired": {
+            "type": "boolean"
+          },
+          "expiryLabel": {
+            "type": "string"
+          },
+          "expiryTier": {
+            "type": "string"
+          }
+        }
+      },
+      "TodayMealSlotDto": {
+        "required": [
+          "slotId",
+          "slotLabel",
+          "isPlanned",
+          "mealId",
+          "recipeId",
+          "recipeName",
+          "hasPhoto",
+          "photoUrl",
+          "dishes",
+          "note",
+          "cookTimeMinutes",
+          "effectiveAttendees",
+          "isFullyCookable",
+          "hasExpiringIngredients",
+          "isCooked"
+        ],
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slotLabel": {
+            "type": "string"
+          },
+          "isPlanned": {
+            "type": "boolean"
+          },
+          "mealId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recipeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recipeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasPhoto": {
+            "type": "boolean"
+          },
+          "photoUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dishes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayPlannedDishDto"
+            }
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cookTimeMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "effectiveAttendees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayAttendeeDto"
+            }
+          },
+          "isFullyCookable": {
+            "type": "boolean"
+          },
+          "hasExpiringIngredients": {
+            "type": "boolean"
+          },
+          "isCooked": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TodayPlannedDishDto": {
+        "required": [
+          "name",
+          "kind",
+          "servings",
+          "quantity",
+          "unitCode",
+          "formattedQuantity"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "servings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formattedQuantity": {
+            "type": "string"
+          }
+        }
+      },
+      "TodayResponse": {
+        "required": [
+          "greeting",
+          "householdName",
+          "dateDisplay",
+          "today",
+          "expiringSoonDays",
+          "isColdStart",
+          "showTakeStockCta",
+          "pendingReviewBanners",
+          "plannedMealsToday",
+          "allMealsPlanned",
+          "expiringSoon",
+          "expiringUrgent",
+          "stats"
+        ],
+        "type": "object",
+        "properties": {
+          "greeting": {
+            "type": "string"
+          },
+          "householdName": {
+            "type": "string"
+          },
+          "dateDisplay": {
+            "type": "string"
+          },
+          "today": {
+            "type": "string"
+          },
+          "expiringSoonDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isColdStart": {
+            "type": "boolean"
+          },
+          "showTakeStockCta": {
+            "type": "boolean"
+          },
+          "pendingReviewBanners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayReviewBannerDto"
+            }
+          },
+          "plannedMealsToday": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayMealSlotDto"
+            }
+          },
+          "allMealsPlanned": {
+            "type": "boolean"
+          },
+          "expiringSoon": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayExpiringItemDto"
+            }
+          },
+          "expiringUrgent": {
+            "type": "boolean"
+          },
+          "stats": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TodayStatsDto"
+              }
+            ]
+          }
+        }
+      },
+      "TodayReviewBannerDto": {
+        "required": [
+          "kind",
+          "sessionId",
+          "title",
+          "sub",
+          "actionUrl",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "sub": {
+            "type": "string"
+          },
+          "actionUrl": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TodayStatsDto": {
+        "required": [
+          "rotatingFactText",
+          "streakChips"
+        ],
+        "type": "object",
+        "properties": {
+          "rotatingFactText": {
+            "type": "string"
+          },
+          "streakChips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayStreakChipDto"
+            }
+          }
+        }
+      },
+      "TodayStreakChipDto": {
+        "required": [
+          "icon",
+          "value",
+          "label"
+        ],
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
       "UpdateAiSettingsRequest": {
         "required": [
           "enabled"
@@ -5306,6 +7861,12 @@
     },
     {
       "name": "Settings"
+    },
+    {
+      "name": "Today"
+    },
+    {
+      "name": "Pantry"
     }
   ]
 }

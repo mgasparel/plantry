@@ -10,6 +10,9 @@ import { MigratingPlaceholderPage } from './pages/MigratingPlaceholderPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { TidyUpPage } from './pages/tidy-up/TidyUpPage';
+import { TodayPage } from './pages/today/TodayPage';
+import { PantryPage } from './pages/pantry/PantryPage';
+import { PantryProductDetailPage } from './pages/pantry/PantryProductDetailPage';
 import { CatalogHubPage } from './pages/catalog/CatalogHubPage';
 import { UnitsPage } from './pages/catalog/UnitsPage';
 import { CategoriesPage } from './pages/catalog/CategoriesPage';
@@ -68,10 +71,8 @@ export function AppRoutes() {
         }
       >
         <Route path="/" element={<Navigate to="/today" replace />} />
-        <Route
-          path="/today"
-          element={<MigratingPlaceholderPage title="Today" sliceLabel="Slice 3" legacyHref="/Today" />}
-        />
+        {/* Slice 3: Today */}
+        <Route path="/today" element={<TodayPage />} />
         <Route
           path="/recipes/*"
           element={<MigratingPlaceholderPage title="Recipes" sliceLabel="Slice 7" legacyHref="/Recipes" />}
@@ -112,10 +113,10 @@ export function AppRoutes() {
             />
           }
         />
-        <Route
-          path="/pantry/*"
-          element={<MigratingPlaceholderPage title="Pantry" sliceLabel="Slice 3" legacyHref="/Pantry" />}
-        />
+        {/* Slice 3: Pantry */}
+        <Route path="/pantry" element={<PantryPage />} />
+        <Route path="/pantry/products/detail/:id" element={<PantryProductDetailPage />} />
+        <Route path="/pantry/products/:id" element={<PantryProductDetailPage />} />
 
         {/* Slice 2: Tidy Up */}
         <Route path="/tidy-up" element={<TidyUpPage />} />

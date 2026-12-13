@@ -12,6 +12,7 @@ using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Web.Pages.Shared;
+using Plantry.Web.Pantry;
 using Plantry.Web.TagHelpers;
 
 namespace Plantry.Web.Pages.Pantry;
@@ -155,38 +156,8 @@ public sealed class IndexModel(
     /// identically to a typed <c>OrderBy</c> (nulls first, same comparer). "qty" is handled separately
     /// in <see cref="ApplyPantrySort"/> — unstocked rows need to trail regardless of direction, which a
     /// single boxed comparable can't express.</summary>
-    private static readonly Dictionary<string, Func<PantryListItem, IComparable?>> PantrySortKeys = new()
-    {
-        ["name"]     = i => i.Name,
-        ["category"] = i => i.CategoryName,
-        ["location"] = i => i.LocationDisplay,
-        ["kind"]     = i => i.IsVariant,
-        ["expiry"]   = i => i.SoonestExpiry,
-    };
-
-    /// <summary>Applies the requested column sort; unknown or absent keys leave order untouched.
-    /// <c>internal</c> so it can be unit-tested directly (no page-handler test harness exists).</summary>
-    internal static IEnumerable<PantryListItem> ApplyPantrySort(IEnumerable<PantryListItem> rows, GridSort? sort)
-    {
-        if (sort is not { } s) return rows;
-
-        if (s.Key == "qty")
-        {
-            // Unstocked rows (Everything scope, plantry-sjfn) carry no real quantity and always trail
-            // the stocked rows regardless of direction — a plain OrderBy/OrderByDescending would
-            // otherwise surface them first on an ascending sort, since 0 sorts lowest.
-            var stocked = rows.Where(i => i.IsStocked);
-            var sortedStocked = s.Descending
-                ? stocked.OrderByDescending(i => i.TotalQuantity)
-                : stocked.OrderBy(i => i.TotalQuantity);
-            var unstocked = rows.Where(i => !i.IsStocked).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase);
-            return sortedStocked.Concat(unstocked);
-        }
-
-        return PantrySortKeys.TryGetValue(s.Key, out var key)
-            ? (s.Descending ? rows.OrderByDescending(key) : rows.OrderBy(key))
-            : rows;
-    }
+    internal static IEnumerable<PantryListItem> ApplyPantrySort(IEnumerable<PantryListItem> rows, GridSort? sort) =>
+        sort is { } s ? PantryListQuery.ApplySort(rows, s.Key, s.Descending) : rows;
 
     /// <summary>The Kind badge (plantry-sjfn): a synthesized "Everything" scope row for a catalog
     /// parent renders "Parent" (mirroring the retired Catalog Products grid), a variant renders
@@ -294,29 +265,8 @@ public sealed class IndexModel(
     /// harness exists for this page, mirroring <see cref="ApplyPantrySort"/>).
     /// </summary>
     internal static IReadOnlyList<PantryListItem> MergeEverythingScope(
-        IReadOnlyList<PantryListItem> inStock, IReadOnlyList<ProductListItem> everythingCatalog)
-    {
-        var stockedIds = inStock.Select(i => i.ProductId).ToHashSet();
-        var unstocked = everythingCatalog
-            .Where(p => !stockedIds.Contains(p.Id.Value))
-            .Select(p => new PantryListItem(
-                ProductId: p.Id.Value,
-                Name: p.Name,
-                CategoryName: p.CategoryName,
-                LocationDisplay: null,
-                IsVariant: p.IsVariant,
-                TotalQuantity: 0m,
-                DisplayUnitCode: p.DefaultUnitCode,
-                LotCount: 0,
-                SoonestExpiry: null,
-                ExpiryTone: ExpiryTone.None,
-                IsStocked: false,
-                IsParent: p.IsParent,
-                IsArchived: p.IsArchived,
-                IsProduced: p.IsProduced));
-
-        return [.. inStock, .. unstocked];
-    }
+        IReadOnlyList<PantryListItem> inStock, IReadOnlyList<ProductListItem> everythingCatalog) =>
+        PantryListQuery.MergeEverythingScope(inStock, everythingCatalog);
 
     private async Task<IActionResult> ReloadSheetAsync()
     {
@@ -349,27 +299,8 @@ public sealed class IndexModel(
 
     private static IReadOnlyList<PantryListItem> Filter(
         IReadOnlyList<PantryListItem> items, string? q, string? expiry,
-        string? category, string? location, bool hideVariants, bool produced)
-    {
-        IEnumerable<PantryListItem> rows = items;
-        if (produced)
-            rows = rows.Where(i => i.IsProduced);
-        if (!string.IsNullOrWhiteSpace(q))
-            rows = rows.Where(i => i.Name.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase));
-        rows = expiry switch
-        {
-            "soon"    => rows.Where(i => i.ExpiryTone is ExpiryTone.Soon),
-            "expired" => rows.Where(i => i.ExpiryTone is ExpiryTone.Expired),
-            _         => rows,
-        };
-        if (!string.IsNullOrWhiteSpace(category))
-            rows = rows.Where(i => i.CategoryName == category);
-        if (!string.IsNullOrWhiteSpace(location))
-            rows = rows.Where(i => i.LocationDisplay == location);
-        if (hideVariants)
-            rows = rows.Where(i => !i.IsVariant);
-        return rows.ToList();
-    }
+        string? category, string? location, bool hideVariants, bool produced) =>
+        PantryListQuery.Filter(items, q, expiry, category, location, hideVariants, produced);
 
     private DateOnly Today() => DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
 
