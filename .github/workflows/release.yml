@@ -44,8 +44,9 @@ jobs:
     timeout-minutes: 60
     env:
       # Prevent 1,500+ WebApplicationFactory hosts in Plantry.Tests.Web from exhausting
-      # ubuntu-latest's fs.inotify.max_user_instances=128 via appsettings.json file watchers.
+      # ubuntu-latest's fs.inotify.max_user_instances=128 via PhysicalFileProvider watchers.
       DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE: "false"
+      DOTNET_USE_POLLING_FILE_WATCHER: "true"
 
     steps:
       - uses: actions/checkout@v4
