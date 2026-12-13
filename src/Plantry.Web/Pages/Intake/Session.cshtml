@@ -72,7 +72,7 @@
                             {
                                 @line.ProductLabel
                             }
-                            else if (line.ProductHref is { } href)
+                            else if (Model.ProductHref(line) is { } href)
                             {
                                 <a class="data-grid__link" href="@href">@line.ProductLabel</a>
                             }
@@ -89,7 +89,16 @@
                                 <span class="badge badge--info" title="Created during this intake">New product</span>
                             }
                         </td>
-                        <td class="data-grid__cell data-grid__cell--end">@line.QuantityDisplay</td>
+                        <td class="data-grid__cell data-grid__cell--end">
+                            @if (line.AmendedQuantityDisplay is { } amended)
+                            {
+                                <del>@line.QuantityDisplay</del> @amended <small>Amended</small>
+                            }
+                            else
+                            {
+                                @line.QuantityDisplay
+                            }
+                        </td>
                         <td class="data-grid__cell data-grid__cell--end mono">@line.PriceDisplay</td>
                     </tr>
                 }

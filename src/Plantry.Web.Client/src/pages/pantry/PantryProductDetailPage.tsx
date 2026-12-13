@@ -457,21 +457,14 @@ export function PantryProductDetailPage() {
                           </td>
                           <td>{row.reason}</td>
                           <td>
-                            {row.provenance ? (
-                              <a
-                                href={
-                                  row.provenance.kind === 'Intake'
-                                    ? `/Intake/Session/${row.provenance.targetId}${
-                                        row.provenance.lineAnchorId
-                                          ? `#line-${row.provenance.lineAnchorId}`
-                                          : ''
-                                      }`
-                                    : `/Recipes/Details/${row.provenance.targetId}`
-                                }
-                              >
-                                {row.provenance.kind === 'Cook' ? '🍲 ' : '🧾 '}
-                                {row.provenance.label}
-                              </a>
+                            {row.provenance?.kind === 'Intake' ? (
+                              <Link to={`/intake/session/${row.provenance.targetId}${
+                                row.provenance.lineAnchorId ? `#line-${row.provenance.lineAnchorId}` : ''
+                              }`}>
+                                🧾 {row.provenance.label}
+                              </Link>
+                            ) : row.provenance ? (
+                              <a href={`/Recipes/Details/${row.provenance.targetId}`}>🍲 {row.provenance.label}</a>
                             ) : (
                               <span className={uiStyles.hint}>{row.sourceType ?? '—'}</span>
                             )}
@@ -585,6 +578,7 @@ export function PantryProductDetailPage() {
         entryId={amendEntryId}
         onClose={() => setAmendEntryId(null)}
         onSuccess={(updated, toast) => {
+          void queryClient.invalidateQueries({ queryKey: ['intake', 'session'] });
           applyDetail(updated);
           showToast(toast);
         }}

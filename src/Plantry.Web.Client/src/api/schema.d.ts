@@ -1476,6 +1476,882 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/intake/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeOverviewResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": components["schemas"]["IFormFile"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeUploadResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/receipts/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeUploadResult"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/manual/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualIntakeOptions"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManualIntakeRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LoggedPurchase"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    before?: number | string;
+                    take?: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeHistoryResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeSessionView"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeSummary"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeReviewResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/header": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["IntakeHeaderEdit"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SavedIntakeHeader"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/lines/{lineId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lineId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["IntakeLineEdit"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SavedIntakeLine"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/lines/confirm-bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["IntakeBulkEdit"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BulkConfirmation"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/lines/{lineId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lineId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeLineStatus"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/lines/{lineId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lineId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeLineStatus"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/lines/{lineId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lineId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeLineStatus"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntakeSummary"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1627,9 +2503,20 @@ export interface components {
             /** Format: uuid */
             defaultLocationId: null | string;
         };
+        AlternativeHydration: {
+            productId: string;
+            productName: string;
+            /** Format: double */
+            confidence: number | string;
+        };
         AmendPantryPurchaseRequest: {
             /** Format: double */
             quantity: number | string;
+        };
+        BulkConfirmation: {
+            confirmedLineIds: string[];
+            lines: components["schemas"]["ReviewPriceStat"][];
+            status: string;
         };
         CatalogCategoriesResponse: {
             categories: components["schemas"]["CatalogCategoryDto"][];
@@ -1798,9 +2685,26 @@ export interface components {
         CatalogUnitsResponse: {
             units: components["schemas"]["CatalogUnitDto"][];
         };
+        CategoryHydration: {
+            id: string;
+            name: string;
+            /** Format: int32 */
+            hue: null | number | string;
+        };
         ClearCheckedResponse: {
             /** Format: int32 */
             clearedCount: number | string;
+        };
+        CommittedSessionSummary: {
+            /** Format: int32 */
+            itemsAdded: number | string;
+            /** Format: double */
+            stockedValue: number | string;
+            /** Format: int32 */
+            categoryCount: number | string;
+            /** Format: date */
+            soonestExpiry: null | string;
+            merchantText: null | string;
         };
         CompleteTakeStockResponse: {
             countedAgo: string;
@@ -2024,6 +2928,14 @@ export interface components {
             subjectId: string;
             factsFingerprint: string;
         };
+        EstimateHydration: {
+            /** Format: double */
+            eachCount: number | string;
+            /** Format: double */
+            weight: number | string;
+            weightUnit: string;
+            confidence: string;
+        };
         FlyerRailChapterDto: {
             key: string;
             storeName: string;
@@ -2056,6 +2968,10 @@ export interface components {
             soonestExpiryLabel: string;
             chapters: components["schemas"]["FlyerRailChapterDto"][];
         };
+        HistoryBlock: {
+            label: string;
+            rows: components["schemas"]["IntakeHistoryItem"][];
+        };
         HttpValidationProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -2067,6 +2983,163 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        /** Format: binary */
+        IFormFile: string;
+        IntakeBulkEdit: {
+            lineIds?: string[];
+        };
+        IntakeHeaderEdit: {
+            merchantText?: null | string;
+            /** Format: uuid */
+            selectedStoreId?: null | string;
+            purchaseDate?: null | string;
+            purchaseTime?: null | string;
+        };
+        IntakeHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            store: null | string;
+            /** Format: date */
+            date: string;
+            status: string;
+            sourceType: string;
+            /** Format: int32 */
+            itemCount: null | number | string;
+            /** Format: double */
+            total: null | number | string;
+        };
+        IntakeHistoryResponse: {
+            currencySymbol: string;
+            /** Format: int64 */
+            nextCursor: null | number | string;
+            blocks: components["schemas"]["HistoryBlock"][];
+        };
+        IntakeLineEdit: {
+            /** Format: uuid */
+            lineId?: string;
+            createNew?: boolean;
+            /** Format: uuid */
+            productId?: null | string;
+            /** Format: uuid */
+            skuId?: null | string;
+            newProductName?: null | string;
+            /** Format: uuid */
+            newProductCategoryId?: null | string;
+            /** Format: uuid */
+            newProductDefaultUnitId?: null | string;
+            /** Format: uuid */
+            newProductDefaultLocationId?: null | string;
+            /** Format: uuid */
+            stagedProductId?: null | string;
+            /** Format: double */
+            quantity?: null | number | string;
+            /** Format: uuid */
+            unitId?: null | string;
+            /** Format: uuid */
+            locationId?: null | string;
+            /** Format: date */
+            expiryDate?: null | string;
+            /** Format: double */
+            price?: null | number | string;
+        };
+        IntakeLineStatus: {
+            /** Format: uuid */
+            lineId: string;
+            status: string;
+        };
+        IntakeOptions: {
+            products: components["schemas"]["ProductHydration"][];
+            units: components["schemas"]["UnitHydration"][];
+            locations: components["schemas"]["LocationHydration"][];
+            categories: components["schemas"]["CategoryHydration"][];
+            stores: components["schemas"]["StoreHydration"][];
+        };
+        IntakeOverviewResponse: {
+            aiAvailable: boolean;
+            currencySymbol: string;
+            recentIntakes: components["schemas"]["RecentIntake"][];
+            /** Format: double */
+            groceriesTotal: number | string;
+            /** Format: int32 */
+            receiptsScanned: number | string;
+            /** Format: int32 */
+            itemsInPantry: number | string;
+            /** Format: int32 */
+            expiringSoonCount: number | string;
+            averageReviewTimeDisplay: string;
+        };
+        IntakeReviewResponse: {
+            /** Format: uuid */
+            sessionId: string;
+            merchantText: string;
+            sessionDate: string;
+            today: string;
+            products: components["schemas"]["ProductHydration"][];
+            units: components["schemas"]["UnitHydration"][];
+            locations: components["schemas"]["LocationHydration"][];
+            categories: components["schemas"]["CategoryHydration"][];
+            stores: components["schemas"]["StoreHydration"][];
+            lines: components["schemas"]["LineHydration"][];
+            scanVia: string;
+            scannedLabel: string;
+            storeBranch: null | string;
+            purchaseDate: null | string;
+            purchaseTime: null | string;
+            merchantTextRaw: null | string;
+            selectedStoreId: null | string;
+            purchaseDateRaw: null | string;
+            purchaseTimeRaw: null | string;
+            /** Format: double */
+            subtotal: null | number | string;
+            /** Format: double */
+            tax: null | number | string;
+            /** Format: double */
+            total: null | number | string;
+            /** Format: double */
+            trailingAverageBasket: null | number | string;
+            payment: null | string;
+            receiptNo: null | string;
+            currencySymbol: string;
+            stagedProducts: null | components["schemas"]["StagedProductHydration"][];
+        };
+        IntakeSessionView: {
+            /** Format: uuid */
+            id: string;
+            sourceType: string;
+            merchantText: null | string;
+            /** Format: date */
+            resolvedPurchaseDate: string;
+            /** Format: date-time */
+            scannedAtLocal: string;
+            commitRecencyText: string;
+            scannedByName: string;
+            displayCurrency: string;
+            currencySymbol: string;
+            /** Format: int32 */
+            itemsAdded: number | string;
+            /** Format: double */
+            stockedValue: number | string;
+            /** Format: double */
+            subtotal: null | number | string;
+            /** Format: double */
+            tax: null | number | string;
+            /** Format: double */
+            total: null | number | string;
+            receiptNumber: null | string;
+            paymentDescriptor: null | string;
+            lines: components["schemas"]["SessionLineView"][];
+        };
+        IntakeSummary: {
+            summary: components["schemas"]["CommittedSessionSummary"];
+            displayCurrency: string;
+            currencySymbol?: null | string;
+        };
+        IntakeUploadResult: {
+            /** Format: uuid */
+            sessionId: string;
+            status: string;
+            parseError: null | string;
+        };
         InviteValidationResponse: {
             email: string;
         };
@@ -2075,6 +3148,46 @@ export interface components {
             email: string;
             displayName: string;
             password: string;
+        };
+        LineHydration: {
+            line: components["schemas"]["LineSeed"];
+            prefill: components["schemas"]["PrefillData"];
+            alternatives: null | components["schemas"]["AlternativeHydration"][];
+            estimate?: null | components["schemas"]["EstimateHydration"];
+        };
+        LineSeed: {
+            lineId: string;
+            receiptText: string;
+            confidence: string;
+            status: string;
+            productId: null | string;
+            skuId: null | string;
+            /** Format: double */
+            quantity: null | number | string;
+            unitId: null | string;
+            locationId: null | string;
+            expiryDate: null | string;
+            /** Format: double */
+            price: null | number | string;
+            isNewProduct: boolean;
+            newProductName: null | string;
+            newProductCategoryId: null | string;
+            /** Format: double */
+            suggestedPrice: null | number | string;
+            /** Format: double */
+            priceDeltaPercent: null | number | string;
+            dealHit: boolean;
+            stagedProductId?: null | string;
+            newProductDefaultUnitId?: null | string;
+            newProductDefaultLocationId?: null | string;
+        };
+        LocationHydration: {
+            id: string;
+            name: string;
+        };
+        LoggedPurchase: {
+            /** Format: uuid */
+            sessionId: string;
         };
         LoginRequest: {
             email: string;
@@ -2085,6 +3198,41 @@ export interface components {
         MakeVariantRequest: {
             /** Format: uuid */
             parentProductId: string;
+        };
+        ManualIntakeLine: {
+            /** Format: uuid */
+            productId: null | string;
+            newProductName: null | string;
+            /** Format: uuid */
+            newProductCategoryId: null | string;
+            /** Format: uuid */
+            newProductDefaultUnitId: null | string;
+            /** Format: uuid */
+            newProductDefaultLocationId: null | string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            locationId: string;
+            /** Format: double */
+            price: null | number | string;
+            /** Format: date */
+            expiryDate: null | string;
+        };
+        ManualIntakeOptions: {
+            /** Format: date */
+            today: string;
+            currencySymbol: string;
+            reference: components["schemas"]["IntakeOptions"];
+        };
+        ManualIntakeRequest: {
+            merchantText: null | string;
+            /** Format: uuid */
+            selectedStoreId: null | string;
+            /** Format: date */
+            purchaseDate: string;
+            lines: null | components["schemas"]["ManualIntakeLine"][];
         };
         MovePantryLotRequest: {
             /** Format: uuid */
@@ -2353,6 +3501,18 @@ export interface components {
         PatchStoreSubscriptionRequest: {
             action: string;
         };
+        PrefillData: {
+            productId: null | string;
+            productName: null | string;
+            /** Format: double */
+            quantity: null | number | string;
+            unitId: null | string;
+            locationId: null | string;
+            /** Format: double */
+            price: null | number | string;
+            expiry: null | string;
+            skuId: null | string;
+        };
         ProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -2360,6 +3520,27 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+        };
+        ProductDefaults: {
+            unitId: string;
+            locationId: null | string;
+            expiry: null | string;
+        };
+        ProductHydration: {
+            id: string;
+            name: string;
+            skus: components["schemas"]["SkuOption"][];
+            defaults: components["schemas"]["ProductDefaults"];
+        };
+        RecentIntake: {
+            /** Format: uuid */
+            id: string;
+            store: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            status: string;
+            /** Format: double */
+            amount: null | number | string;
         };
         RecipeMetadataGapDto: {
             /** Format: uuid */
@@ -2394,6 +3575,52 @@ export interface components {
             /** Format: uuid */
             subjectId: string;
         };
+        ReviewPriceStat: {
+            /** Format: uuid */
+            lineId: string;
+            /** Format: double */
+            priceDeltaPercent: null | number | string;
+            dealHit: boolean;
+        };
+        ReviewStagedProductView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            categoryId: null | string;
+            /** Format: uuid */
+            defaultUnitId: string;
+            /** Format: uuid */
+            defaultLocationId?: null | string;
+        };
+        SavedIntakeHeader: {
+            merchantText: null | string;
+            /** Format: uuid */
+            selectedStoreId: null | string;
+            purchaseDate: null | string;
+            purchaseTime: null | string;
+            purchaseDateRaw: null | string;
+            purchaseTimeRaw: null | string;
+            lines: components["schemas"]["ReviewPriceStat"][];
+        };
+        SavedIntakeLine: {
+            /** Format: uuid */
+            lineId: string;
+            status: string;
+            isNewProduct: boolean;
+            newProductName: null | string;
+            /** Format: uuid */
+            productId: null | string;
+            productName: null | string;
+            /** Format: uuid */
+            stagedProductId: null | string;
+            stagedProduct: null | components["schemas"]["ReviewStagedProductView"];
+            /** Format: double */
+            price: null | number | string;
+            /** Format: double */
+            priceDeltaPercent: null | number | string;
+            dealHit: boolean;
+        };
         SaveTakeStockCountsRequest: {
             items: null | components["schemas"]["TakeStockCountItemDto"][];
         };
@@ -2418,6 +3645,31 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        SessionLineView: {
+            /** Format: uuid */
+            importLineId: string;
+            /** Format: int32 */
+            lineNo: number | string;
+            receiptText: string;
+            productLabel: string;
+            /** Format: uuid */
+            productId: null | string;
+            productLinkKind: null | string;
+            isNewProduct: boolean;
+            hasEachEstimate: boolean;
+            quantityDisplay: string;
+            priceDisplay: string;
+            isDismissed: boolean;
+            /** Format: double */
+            quantity?: null | number | string;
+            /** Format: double */
+            amendedQuantity?: null | number | string;
+            amendedQuantityDisplay?: null | string;
+            /** Format: date-time */
+            amendedAt?: null | string;
+            /** Format: double */
+            price?: null | number | string;
         };
         SessionResponse: {
             authenticated: boolean;
@@ -2693,6 +3945,17 @@ export interface components {
             name: string;
             dimension: string;
         };
+        SkuOption: {
+            id: string;
+            label: string;
+        };
+        StagedProductHydration: {
+            id: string;
+            name: string;
+            categoryId: null | string;
+            defaultUnitId: string;
+            defaultLocationId: null | string;
+        };
         StockUpAlertDto: {
             /** Format: uuid */
             productId: string;
@@ -2717,6 +3980,10 @@ export interface components {
             name: string;
             postalCode: string;
             isSubscribed: boolean;
+        };
+        StoreHydration: {
+            id: string;
+            name: string;
         };
         StoreSubscriptionDto: {
             /** Format: uuid */
@@ -3024,6 +4291,11 @@ export interface components {
             icon: string;
             value: string;
             label: string;
+        };
+        UnitHydration: {
+            id: string;
+            code: string;
+            name: string;
         };
         UpdateAiSettingsRequest: {
             enabled: boolean;

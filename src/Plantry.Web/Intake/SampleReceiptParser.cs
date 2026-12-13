@@ -4,16 +4,12 @@ using Plantry.Intake.Domain;
 namespace Plantry.Web.Intake;
 
 /// <summary>
-/// Deterministic, no-network <see cref="IReceiptParser"/> for <b>local UI iteration</b> — it lets the
-/// upload → review → commit journey run against a realistic, multi-line receipt without spending AI
-/// credits. Registered <em>solely</em> when <c>AI:UseSampleParser=true</c> (Development only); the
-/// production default is always the real <see cref="Plantry.Intake.Infrastructure.GeminiReceiptParser"/>.
+/// No-network fixture for the explicit sample action. It can also handle arbitrary uploads
+/// when <c>AI:UseSampleParser=true</c> in Development.
 ///
 /// <para>The fixture below was captured verbatim from a real scanned session
 /// (<c>REAL CANADIAN SUPERSTORE</c>, 9 lines, 3 high-confidence matches) so the review form renders the
-/// same shape of data the live AI produces. Unlike the E2E <see cref="FakeReceiptParser"/> — which is
-/// pinned by <c>ReceiptIntakeJourneyTests</c> and must not change — this parser exists purely as a dev
-/// affordance and is free to evolve.</para>
+/// same shape of data the live AI produces. The E2E harness has its own fixed <see cref="FakeReceiptParser"/> fixture.</para>
 ///
 /// <para>Matched lines carry a product <em>name</em>, not an id: the seeded catalog uses UUIDv7 keys that
 /// change on every re-seed, so the id is resolved by name from the household's <see cref="ProductHint"/>s

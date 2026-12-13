@@ -68,28 +68,7 @@ public sealed class IntakeReviewHydrationBuilder
 
         var reference = session.ReferenceData;
 
-        // Products — include defaults so the island can fill empty unit/location/expiry
-        // on product re-selection (Boundary judgment call 2: form-filling from held data = UI, allowed).
-        var products = reference.Products.Select(p => new ProductHydration(
-            Id: p.Id.ToString(),
-            Name: p.Name,
-            Skus: p.Skus.Select(s => new SkuOption(s.Id.ToString(), s.Label)).ToList(),
-            Defaults: new ProductDefaults(
-                UnitId: p.DefaultUnitId.ToString(),
-                LocationId: p.DefaultLocationId?.ToString(),
-                Expiry: p.DefaultDueDays is { } n ? today.AddDays(n).ToString("yyyy-MM-dd") : null))).ToList();
-
-        var units = reference.Units
-            .Select(u => new UnitHydration(u.Id.ToString(), u.Code, u.Name)).ToList();
-
-        var locations = reference.Locations
-            .Select(l => new LocationHydration(l.Id.ToString(), l.Name)).ToList();
-
-        var categories = reference.Categories
-            .Select(c => new CategoryHydration(c.Id.ToString(), c.Name, c.Hue)).ToList();
-
-        var stores = reference.Stores
-            .Select(s => new StoreHydration(s.Id.ToString(), s.Name)).ToList();
+        var options = BuildOptions(reference, today);
 
         var stagedProducts = session.StagedProducts?
             .Select(p => new StagedProductHydration(
@@ -176,11 +155,11 @@ public sealed class IntakeReviewHydrationBuilder
             ReopenLineUrl: urls.Reopen,
             ConfirmLinesUrl: urls.ConfirmLines,
             CorrectHeaderUrl: urls.CorrectHeader,
-            Products: products,
-            Units: units,
-            Locations: locations,
-            Categories: categories,
-            Stores: stores,
+            Products: options.Products,
+            Units: options.Units,
+            Locations: options.Locations,
+            Categories: options.Categories,
+            Stores: options.Stores,
             Lines: lines,
             // Receipt-panel metadata — via tag reflects the source; the rest is present-only display data.
             ScanVia: session.SourceType switch
@@ -212,6 +191,34 @@ public sealed class IntakeReviewHydrationBuilder
             StagedProducts: stagedProducts is { Count: > 0 } ? stagedProducts : null);
     }
 
+    public static IntakeOptions BuildOptions(ReviewReferenceData reference, DateOnly today)
+    {
+        // Products — include defaults so the island can fill empty unit/location/expiry
+        // on product re-selection (Boundary judgment call 2: form-filling from held data = UI, allowed).
+        var products = reference.Products.Select(p => new ProductHydration(
+            Id: p.Id.ToString(),
+            Name: p.Name,
+            Skus: p.Skus.Select(s => new SkuOption(s.Id.ToString(), s.Label)).ToList(),
+            Defaults: new ProductDefaults(
+                UnitId: p.DefaultUnitId.ToString(),
+                LocationId: p.DefaultLocationId?.ToString(),
+                Expiry: p.DefaultDueDays is { } n ? today.AddDays(n).ToString("yyyy-MM-dd") : null))).ToList();
+
+        var units = reference.Units
+            .Select(u => new UnitHydration(u.Id.ToString(), u.Code, u.Name)).ToList();
+
+        var locations = reference.Locations
+            .Select(l => new LocationHydration(l.Id.ToString(), l.Name)).ToList();
+
+        var categories = reference.Categories
+            .Select(c => new CategoryHydration(c.Id.ToString(), c.Name, c.Hue)).ToList();
+
+        var stores = reference.Stores
+            .Select(s => new StoreHydration(s.Id.ToString(), s.Name)).ToList();
+
+        return new IntakeOptions(products, units, locations, categories, stores);
+    }
+
     private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
 
     /// <summary>Humanises how long ago the receipt was scanned, for the receipt panel's meta line
@@ -235,3 +242,10 @@ public sealed class IntakeReviewHydrationBuilder
         return "scanned on " + TimeZoneInfo.ConvertTime(scannedAt, zone).ToString("MMM d, yyyy", CultureInfo.CurrentCulture);
     }
 }
+
+public sealed record IntakeOptions(
+    IReadOnlyList<ProductHydration> Products,
+    IReadOnlyList<UnitHydration> Units,
+    IReadOnlyList<LocationHydration> Locations,
+    IReadOnlyList<CategoryHydration> Categories,
+    IReadOnlyList<StoreHydration> Stores);

@@ -85,7 +85,15 @@ export function AppShell() {
   }
 
   const pageLabel =
-    [...COOK_PLAN_LINKS, ...SHOP_LINKS, ...MANAGE_LINKS, { to: '/settings', label: 'Settings' }].find(
+    [
+      ...COOK_PLAN_LINKS, ...SHOP_LINKS, ...MANAGE_LINKS,
+      { to: '/settings', label: 'Settings' },
+      { to: '/intake/manual', label: 'Enter a purchase' },
+      { to: '/intake/history', label: 'Intake history' },
+      { to: '/intake/review', label: 'Review receipt' },
+      { to: '/intake/session', label: 'Intake session' },
+      { to: '/intake/done', label: 'Receipt added' },
+    ].find(
       (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
     )?.label ?? 'Plantry';
 

@@ -442,6 +442,11 @@ builder.Services.AddScoped<Plantry.Web.Shopping.ShoppingService>();
 builder.Services.AddScoped<Plantry.Web.Deals.DealsBoardService>();
 builder.Services.AddScoped<Plantry.Web.Deals.DealReviewService>();
 builder.Services.AddScoped<Plantry.Web.Pantry.TakeStockService>();
+builder.Services.AddScoped<IntakeUploadService>();
+builder.Services.AddScoped<IntakeManualService>();
+builder.Services.AddScoped<IntakeReviewService>();
+builder.Services.AddScoped<IntakeHistoryService>();
+builder.Services.AddScoped<IntakeSessionService>();
 
 // Deals — P5-10 stock-up alerts (DJ5). StockUpAlerts intersects an active-deal partition the caller supplies
 // (the Deals page's single BrowseDeals read, ADR-010) with Inventory's purchase-journal frequency (IPurchaseFrequencyReader over InventoryQueryService,

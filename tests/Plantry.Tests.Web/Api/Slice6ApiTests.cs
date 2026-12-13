@@ -1,0 +1,140 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Plantry.Intake.Application;
+using Plantry.Intake.Domain;
+using Plantry.Tests.Web.Infrastructure;
+using Plantry.Web.Intake;
+
+namespace Plantry.Tests.Web.Api;
+
+public sealed class Slice6ApiTests
+{
+    private const string Root = "/api/v1/intake";
+
+    [Fact]
+    public async Task Review_is_authenticated_tenant_scoped_and_csrf_protected()
+    {
+        using var factory = new ReviewFragmentFactory();
+        var url = $"{Root}/sessions/{factory.SessionAId}";
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(url + "/review")).StatusCode);
+        Authenticate(client, ReviewSessionFixture.HouseholdBId);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(url + "/review")).StatusCode);
+        using var owner = factory.CreateClient();
+        Authenticate(owner, ReviewSessionFixture.HouseholdAId);
+        await AssertProblem(await owner.PostAsync(url + "/discard", null), HttpStatusCode.BadRequest, "invalid_csrf_token");
+        Assert.Equal(ImportStatus.Ready, factory.SessionA.Status);
+    }
+
+    [Fact]
+    public async Task Pending_commit_and_bad_header_return_problem_details_then_line_edits_refresh_review()
+    {
+        using var factory = new ReviewFragmentFactory();
+        using var client = factory.CreateClient();
+        Authenticate(client, ReviewSessionFixture.HouseholdAId);
+        await AddToken(client, $"/Intake/Review/{factory.SessionAId}");
+        var url = $"{Root}/sessions/{factory.SessionAId}";
+
+        await AssertProblem(await client.PostAsync(url + "/commit", null),
+            HttpStatusCode.UnprocessableEntity, "unresolved_line");
+        await AssertProblem(await client.PatchAsJsonAsync(url + "/header", new { purchaseDate = "not a date" }),
+            HttpStatusCode.BadRequest, "invalid_purchase_date");
+
+        var first = factory.SessionA.Lines.Single(l => l.LineNo == 1);
+        var second = factory.SessionA.Lines.Single(l => l.LineNo == 2);
+        await AssertProblem(await client.PostAsJsonAsync(url + "/lines/confirm-bulk",
+            new { lineIds = new[] { first.Id.Value, second.Id.Value } }),
+            HttpStatusCode.UnprocessableEntity, "line_not_confirmable");
+        Assert.Equal(LineStatus.Pending, first.Status);
+
+        var confirmed = await client.PostAsJsonAsync(url + "/lines/confirm-bulk", new { lineIds = new[] { first.Id.Value } });
+        confirmed.EnsureSuccessStatusCode();
+        Assert.Equal(LineStatus.Confirmed, first.Status);
+        var item = $"{url}/lines/{second.Id.Value}";
+        var edit = new
+        {
+            productId = ReviewSessionFixture.EggsProductId,
+            unitId = ReviewSessionFixture.EachUnitId,
+            locationId = ReviewSessionFixture.FridgeLocationId,
+            quantity = 3,
+            price = 4.75m,
+        };
+        (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
+        Assert.Equal(LineStatus.Confirmed, second.Status);
+        Assert.Equal(3m, second.Quantity);
+        (await client.PostAsync(item + "/reopen", null)).EnsureSuccessStatusCode();
+        Assert.Equal(LineStatus.Pending, second.Status);
+        (await client.PostAsync(item + "/dismiss", null)).EnsureSuccessStatusCode();
+        Assert.Equal(LineStatus.Dismissed, second.Status);
+        (await client.PostAsync(item + "/restore", null)).EnsureSuccessStatusCode();
+        Assert.Equal(LineStatus.Pending, second.Status);
+        var review = await client.GetFromJsonAsync<JsonElement>(url + "/review");
+        Assert.False(review.TryGetProperty("commitUrl", out _));
+        Assert.Equal("Confirmed", review.GetProperty("lines")[0].GetProperty("line").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Amended_purchase_shows_original_and_corrected_quantity_only_to_its_household()
+    {
+        using var factory = new IntakeHistorySessionFragmentFactory();
+        var line = Assert.Single(factory.CommittedManual.Lines);
+        Assert.True(line.MarkAmended(3m, DateTimeOffset.UnixEpoch).IsSuccess);
+        using var client = factory.CreateClient();
+        Authenticate(client, IntakeHistoryFixture.HouseholdAId);
+        var url = $"{Root}/sessions/{factory.CommittedManual.Id.Value}";
+        var detail = await client.GetFromJsonAsync<JsonElement>(url);
+        var row = detail.GetProperty("lines")[0];
+        Assert.Equal(line.Quantity, row.GetProperty("quantity").GetDecimal());
+        Assert.Equal(3m, row.GetProperty("amendedQuantity").GetDecimal());
+        Assert.Equal("3 g", row.GetProperty("amendedQuantityDisplay").GetString());
+        var html = await client.GetStringAsync($"/Intake/Session/{factory.CommittedManual.Id.Value}");
+        Assert.Contains("Amended", html);
+        using var other = factory.CreateClient();
+        Authenticate(other, IntakeHistoryFixture.HouseholdBId);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Forged_image_is_rejected_and_second_request_gets_retry_after()
+    {
+        using var factory = UploadFragmentFactory.WithBurstLimit(1);
+        using var configured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped<IReceiptParser, FakeReceiptParser>()));
+        using var client = configured.CreateClient();
+        Authenticate(client, ReviewSessionFixture.HouseholdAId);
+        await AddToken(client, "/Intake/Upload");
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent("invalid"u8.ToArray());
+        file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        content.Add(file, "receipt", "test.png");
+        await AssertProblem(await client.PostAsync(Root + "/receipts", content),
+            HttpStatusCode.BadRequest, "invalid_image_signature");
+        var limited = await client.PostAsync(Root + "/receipts", content);
+        await AssertProblem(limited, HttpStatusCode.TooManyRequests, "rate_limited");
+        Assert.NotNull(limited.Headers.RetryAfter);
+    }
+
+    private static void Authenticate(HttpClient client, Guid householdId) =>
+        client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, householdId.ToString());
+
+    private static async Task AddToken(HttpClient client, string url)
+    {
+        var html = await client.GetStringAsync(url);
+        var token = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(token.Success);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", token.Groups[1].Value);
+    }
+
+    private static async Task AssertProblem(HttpResponseMessage response, HttpStatusCode status, string errorCode)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(errorCode, problem.GetProperty("errorCode").GetString());
+    }
+}
