@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 using Plantry.Tests.E2E.Infrastructure;
 using Xunit;
@@ -34,11 +35,6 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
     [Fact(DisplayName = "SPA Slice 5: Take Stock index -> No-location filing -> Walk inline create with defaultLocationId -> Lot-only save freshness")]
     public async Task Spa_TakeStock_EndToEnd()
     {
-        var suffix = Guid.NewGuid().ToString("N")[..8];
-        var householdName = $"Slice5 House {suffix}";
-        var email = $"slice5-{suffix}@test.local";
-        const string password = "testpass1";
-
         await using var ctx = await _browser.NewContextAsync(new BrowserNewContextOptions
         {
             IgnoreHTTPSErrors = true,
@@ -51,13 +47,7 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         page.PageError += (_, msg) => pageErrors.Add(msg);
 
         // 1. Register -> lands on /app/today
-        await page.GotoAsync($"{BaseUrl}/app/register");
-        await page.GetByLabel("Household name").FillAsync(householdName);
-        await page.GetByLabel("Your name").FillAsync("Jordan");
-        await page.GetByLabel("Email").FillAsync(email);
-        await page.GetByLabel("Password (at least 8 characters)").FillAsync(password);
-        await page.GetByRole(AriaRole.Button, new() { Name = "Create household" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await RegisterHouseholdAsync(page);
 
         // 2. Create an unfiled tracked product ("Maple Syrup") without default location
         await page.GotoAsync($"{BaseUrl}/app/catalog/products/create");
@@ -113,9 +103,35 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         Assert.False(string.IsNullOrWhiteSpace(pantryVal));
         await defaultLocPicker.SelectOptionAsync(pantryVal!);
         await addDialog.GetByLabel("Opening count").FillAsync("1");
-        await addDialog.GetByRole(AriaRole.Button, new() { Name = "Create & add" }).ClickAsync();
+        var created = await page.RunAndWaitForResponseAsync(
+            () => addDialog.GetByRole(AriaRole.Button, new() { Name = "Create & add" }).ClickAsync(),
+            response => response.Url.EndsWith($"/take-stock/locations/{fridgeVal}/items", StringComparison.OrdinalIgnoreCase));
         await page.GetByText("Soy Sauce").WaitForAsync();
 
+        using var item = JsonDocument.Parse(await created.TextAsync());
+        var id = item.RootElement.GetProperty("productId").GetGuid();
+        var product = await page.APIRequest.GetAsync($"{BaseUrl}/api/v1/catalog/products/{id}");
+        Assert.True(product.Ok);
+        using var detail = JsonDocument.Parse(await product.TextAsync());
+        Assert.Equal(Guid.Parse(pantryVal!), detail.RootElement.GetProperty("defaultLocationId").GetGuid());
+
+        await using var other = await _browser.NewContextAsync(new() { IgnoreHTTPSErrors = true });
+        var otherPage = await other.NewPageAsync();
+        await RegisterHouseholdAsync(otherPage);
+        var foreignWalk = await otherPage.APIRequest.GetAsync($"{BaseUrl}/api/v1/take-stock/locations/{fridgeVal}");
+        Assert.Equal(404, foreignWalk.Status);
         Assert.Empty(pageErrors);
+    }
+
+    private async Task RegisterHouseholdAsync(IPage page)
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        await page.GotoAsync($"{BaseUrl}/app/register");
+        await page.GetByLabel("Household name").FillAsync($"Slice5 House {suffix}");
+        await page.GetByLabel("Your name").FillAsync("Jordan");
+        await page.GetByLabel("Email").FillAsync($"slice5-{suffix}@test.local");
+        await page.GetByLabel("Password (at least 8 characters)").FillAsync("testpass1");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Create household" }).ClickAsync();
+        await page.WaitForURLAsync("**/app/today");
     }
 }

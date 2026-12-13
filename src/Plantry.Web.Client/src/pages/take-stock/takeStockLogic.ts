@@ -271,6 +271,25 @@ export function isLotDraftDirty(draft: TakeStockLotPanelDraft | undefined): bool
   return draft.lots.some((l) => l.amount !== l.originalQuantity || l.expiryDate !== l.originalExpiry);
 }
 
+// The server commits each accepted adjustment, even when a sibling fails.
+// A reduction is a delta and found stock is an addition, so neither is safe to replay.
+export function removeSavedAdjustments(
+  draft: TakeStockLotPanelDraft,
+  results: readonly { entryId: string | null; isSuccess: boolean }[],
+): TakeStockLotPanelDraft {
+  const saved = new Set(results.filter((r) => r.isSuccess).map((r) => r.entryId));
+  return {
+    ...draft,
+    lots: draft.lots.flatMap((lot) => {
+      if (!saved.has(lot.entryId)) return [lot];
+      if (lot.amount === 0) return [];
+      return [{ ...lot, originalQuantity: lot.amount, originalExpiry: lot.expiryDate }];
+    }),
+    foundAmount: saved.has(null) ? '' : draft.foundAmount,
+    foundExpiry: saved.has(null) ? '' : draft.foundExpiry,
+  };
+}
+
 export function buildLotAdjustments(draft: TakeStockLotPanelDraft): Array<{
   entryId: string | null;
   amount: number;

@@ -16,6 +16,7 @@ import {
   mergeSheetUnitIntoRow,
   readyToSaveCount,
   reconcileSaveResults,
+  removeSavedAdjustments,
   resolveConversionUnitRestore,
   rowStatus,
   saveStatusMessage,
@@ -30,6 +31,10 @@ import styles from './TakeStockPage.module.css';
 
 export function TakeStockWalkPage() {
   const { locationId = '' } = useParams<{ locationId: string }>();
+  return <LocationWalk key={locationId} locationId={locationId} />;
+}
+
+function LocationWalk({ locationId }: { locationId: string }) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
@@ -47,15 +52,19 @@ export function TakeStockWalkPage() {
   const [addError, setAddError] = useState<string | null>(null);
   const [conversionError, setConversionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const initialized = useRef(false);
 
   const walkQuery = useQuery({
     queryKey: ['take-stock', 'walk', locationId],
     queryFn: () => takeStockApi.getWalk(locationId),
     enabled: Boolean(locationId),
+    gcTime: 0,
   });
 
   useEffect(() => {
-    if (!walkQuery.data) return;
+    // A background query refresh must not replace counts or lot edits in progress.
+    if (!walkQuery.data || initialized.current) return;
+    initialized.current = true;
     setCountedAgo(walkQuery.data.countedAgo);
     setRows(
       walkQuery.data.rows.map((r) => ({
@@ -87,7 +96,6 @@ export function TakeStockWalkPage() {
     setMarkedThisSession(false);
   }, [walkQuery.data]);
 
-  const dirtyRows = useMemo(() => rows.filter(isRowDirty), [rows]);
   const dirtyLotProductIds = useMemo(() => {
     const set = new Set<string>();
     for (const [pid, draft] of Object.entries(lotDrafts)) {
@@ -96,6 +104,8 @@ export function TakeStockWalkPage() {
     return set;
   }, [lotDrafts]);
 
+  // A per-lot draft takes precedence over the scalar count for that product, including on retry.
+  const dirtyRows = rows.filter((row) => isRowDirty(row) && !dirtyLotProductIds.has(row.productId));
   const readyCount = readyToSaveCount(dirtyRows.length, dirtyLotProductIds);
   const checkedCount = useMemo(
     () => rows.filter((r) => rowStatus(r) !== 'todo' || dirtyLotProductIds.has(r.productId)).length,
@@ -152,11 +162,11 @@ export function TakeStockWalkPage() {
         {
           productId: res.productId,
           productName: res.productName,
-          recorded: 0,
+          recorded: Number(res.countedValue),
           counted: Number(res.countedValue),
           unitId: res.unitId,
           unitCode: res.unitCode,
-          hasActiveStock: false,
+          hasActiveStock: Number(res.countedValue) > 0,
           supportedUnits: [{ unitId: res.unitId, code: res.unitCode }],
           categoryName: null,
           categorySortOrder: Number.MAX_SAFE_INTEGER,
@@ -175,7 +185,7 @@ export function TakeStockWalkPage() {
         },
       ]);
       await invalidateAfterMutation();
-      showToast('Added — tap Save to record.');
+      showToast('Product and opening count saved.');
     },
     onError: (err, vars) => {
       if (err instanceof ApiError && err.errorCode === 'needs_conversion' && err.problem) {
@@ -283,8 +293,9 @@ export function TakeStockWalkPage() {
     setSaving(true);
     let lotSaved = 0;
     let lotFailed = 0;
+    let scalarSaved = 0;
     let latestCountedAgo: string | null = null;
-    const lotFlushedProductIds = new Set<string>();
+    const changedProducts = new Set<string>();
 
     try {
       // 1. Flush dirty lot panels FIRST (plantry-vvqt invariant)
@@ -296,55 +307,68 @@ export function TakeStockWalkPage() {
 
         try {
           const res = await takeStockApi.saveLots(locationId, productId, adjustments);
-          const allOk = res.results.length > 0 && res.results.every((r) => r.isSuccess);
+          const remaining = removeSavedAdjustments(draft, res.results);
+          const failed = isLotDraftDirty(remaining);
           if (res.countedAgo) latestCountedAgo = res.countedAgo;
 
-          if (allOk) {
-            lotSaved++;
-            lotFlushedProductIds.add(productId);
+          if (res.results.some((result) => result.isSuccess)) {
+            changedProducts.add(productId);
+            queryClient.removeQueries({ queryKey: ['take-stock', 'lots', locationId, productId] });
             setLotDrafts((prev) => {
               const copy = { ...prev };
-              delete copy[productId];
+              if (failed) copy[productId] = remaining;
+              else delete copy[productId];
               return copy;
             });
-            setRows((prev) =>
-              prev.map((r) =>
-                r.productId === productId
-                  ? { ...r, counted: r.recorded, confirmed: true, failed: false, failMsg: null }
-                  : r,
-              ),
-            );
-          } else {
-            lotFailed++;
           }
+          if (failed) lotFailed++;
+          else lotSaved++;
+          const error = res.results.find((result) => !result.isSuccess)?.error;
+          setRows((prev) =>
+            prev.map((r) =>
+              r.productId === productId
+                ? { ...r, counted: r.recorded, confirmed: !failed, failed, failMsg: failed ? error ?? 'Retry lot edits' : null }
+                : r,
+            ),
+          );
         } catch {
           lotFailed++;
         }
       }
 
-      // 2. Snapshot remaining scalar-dirty rows (excluding rows just flushed via lots)
-      const remainingDirty = rows.filter((r) => isRowDirty(r) && !lotFlushedProductIds.has(r.productId));
-      let scalarSaved = 0;
+      // Read back authoritative totals because lots can use different units.
+      if (changedProducts.size > 0) {
+        const refreshed = await walkQuery.refetch();
+        if (refreshed.isSuccess) {
+          const byId = new Map(refreshed.data.rows.map((row) => [row.productId, row]));
+          setRows((prev) => prev.map((row) => {
+            if (!changedProducts.has(row.productId)) return row;
+            const current = byId.get(row.productId);
+            const recorded = Number(current?.recorded ?? 0);
+            return {
+              ...row,
+              recorded,
+              counted: recorded,
+              unitId: current?.unitId ?? row.unitId,
+              unitCode: current?.unitCode ?? row.unitCode,
+              hasActiveStock: current?.hasActiveStock ?? false,
+            };
+          }));
+        }
+      }
+
       let scalarFailed = 0;
       let scalarNeedsConversion = 0;
 
-      if (remainingDirty.length > 0) {
-        const res = await takeStockApi.saveCounts(locationId, buildSaveItems(remainingDirty));
-        const rec = reconcileSaveResults(rows, res.results);
-        setRows(rec.rows);
+      if (dirtyRows.length > 0) {
+        const res = await takeStockApi.saveCounts(locationId, buildSaveItems(dirtyRows));
+        const rec = reconcileSaveResults(dirtyRows, res.results);
+        const updated = new Map(rec.rows.map((row) => [row.productId, row]));
+        setRows((prev) => prev.map((row) => updated.get(row.productId) ?? row));
         scalarSaved = rec.saved;
         scalarFailed = rec.failed;
         scalarNeedsConversion = rec.needsConversion;
         if (res.countedAgo) latestCountedAgo = res.countedAgo;
-      }
-
-      if (latestCountedAgo) {
-        setCountedAgo(latestCountedAgo);
-        setMarkedThisSession(true);
-      }
-
-      if (lotSaved > 0 || scalarSaved > 0) {
-        await invalidateAfterMutation();
       }
 
       const totalSaved = lotSaved + scalarSaved;
@@ -362,6 +386,11 @@ export function TakeStockWalkPage() {
       const status = err instanceof ApiError ? err.status : 0;
       showToast(saveStatusMessage({ ok: false, status }));
     } finally {
+      if (latestCountedAgo) {
+        setCountedAgo(latestCountedAgo);
+        setMarkedThisSession(true);
+      }
+      if (changedProducts.size > 0 || scalarSaved > 0) await invalidateAfterMutation();
       setSaving(false);
     }
   }
@@ -377,6 +406,7 @@ export function TakeStockWalkPage() {
       return;
     }
 
+    setSaving(true);
     try {
       await addConversionMutation.mutateAsync({
         productId: row.productId,
@@ -392,8 +422,6 @@ export function TakeStockWalkPage() {
         needsConversion: false,
         convFactor: '',
       };
-      setRows((prev) => prev.map((r) => (r.productId === row.productId ? updatedRow : r)));
-
       const res = await takeStockApi.saveCounts(locationId, buildSaveItems([updatedRow]));
       const rec = reconcileSaveResults(
         rows.map((r) => (r.productId === row.productId ? updatedRow : r)),
@@ -406,9 +434,13 @@ export function TakeStockWalkPage() {
       }
       await invalidateAfterMutation();
       setOpenRowId(null);
-      showToast('Conversion saved & count recorded');
+      if (rec.saved === 1) showToast('Conversion saved & count recorded');
+      else if (rec.needsConversion) showToast('Another conversion is needed to record this count.');
+      else showToast('Conversion saved. Count failed — retry the highlighted row.');
     } catch (err) {
       setConversionError(err instanceof ApiError ? err.detail ?? err.message : 'Could not save conversion.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -486,12 +518,13 @@ export function TakeStockWalkPage() {
             status === 'ok' ? styles.checkCircleOk : status === 'chg' || hasDirtyLot ? styles.checkCircleChg : ''
           }`}
           aria-label={`Confirm ${row.productName}`}
+          disabled={saving}
           onClick={() => setRows((prev) => prev.map((r) => (r.productId === row.productId ? toggleRowCheck(r) : r)))}
         >
           {status === 'ok' ? '✓' : status === 'chg' || hasDirtyLot ? '•' : ''}
         </button>
 
-        <button type="button" className={styles.walkRowBody} onClick={() => openAdjuster(row)}>
+        <button type="button" className={styles.walkRowBody} disabled={saving} onClick={() => openAdjuster(row)}>
           <div className={uiStyles.rowPrimary}>
             <span>{row.productName}</span>
             {row.needsConversion && <Badge tone="warning">Needs a conversion</Badge>}
@@ -545,6 +578,7 @@ export function TakeStockWalkPage() {
               <button
                 type="button"
                 className={`${uiStyles.btn} ${uiStyles.btnPrimary} ${uiStyles.btnSm}`}
+                disabled={saving}
                 onClick={() => {
                   setAddError(null);
                   setAddSheetOpen(true);
@@ -626,7 +660,7 @@ export function TakeStockWalkPage() {
         locationId={locationId}
         row={activeSheetRow}
         lotDraft={activeSheetRow ? lotDrafts[activeSheetRow.productId] : undefined}
-        savingConversion={addConversionMutation.isPending || addItemMutation.isPending}
+        savingConversion={saving || addItemMutation.isPending}
         conversionError={conversionError}
         onChangeRow={(next) => {
           if (pendingAddRow) setPendingAddRow(next);

@@ -9,6 +9,7 @@ import {
   parseClampedCount,
   readyToSaveCount,
   reconcileSaveResults,
+  removeSavedAdjustments,
   resolveConversionUnitRestore,
   rowStatus,
   saveStatusMessage,
@@ -182,6 +183,14 @@ describe('takeStockLogic', () => {
       { entryId: 'e1', amount: 0, unitId: 'u-l', reason: 'Correction', expiryDate: '2026-07-15', setExpiry: true },
       { entryId: 'e2', amount: 2, unitId: 'u-l', reason: 'Discarded', expiryDate: null, setExpiry: false },
       { entryId: null, amount: 1, unitId: 'u-l', reason: 'Correction', expiryDate: '2026-08-01', setExpiry: false },
+    ]);
+    const retry = removeSavedAdjustments(draft, [
+      { entryId: 'e1', isSuccess: false },
+      { entryId: 'e2', isSuccess: true },
+      { entryId: null, isSuccess: true },
+    ]);
+    expect(buildLotAdjustments(retry)).toEqual([
+      { entryId: 'e1', amount: 0, unitId: 'u-l', reason: 'Correction', expiryDate: '2026-07-15', setExpiry: true },
     ]);
     expect(readyToSaveCount(0, new Set(['p1']))).toBe(1);
     expect(shouldShowMarkCounted(0, 2, false)).toBe(true);

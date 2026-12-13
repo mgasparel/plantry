@@ -74,9 +74,9 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
     }
 
     [Fact]
-    public async Task Put_lots_bug1_fix_marks_location_counted_and_returns_countedAgo()
+    public async Task Put_lots_attempts_deferred_gap_void_and_marks_counted_even_if_void_fails()
     {
-        using var factory = new TakeStockFragmentFactory();
+        using var factory = new TakeStockVoidFailureFactory(TakeStockFixture.FlourId);
         var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
         var csrf = await FetchCsrfAsync(client);
 
@@ -103,11 +103,12 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
         Assert.NotNull(body);
         Assert.Single(body!.Results);
         Assert.True(body.Results[0].IsSuccess);
+        Assert.Equal(TakeStockFixture.FlourId, Assert.Single(factory.PoisonRepo.AttemptedProductIds));
         Assert.Equal("Counted today", body.CountedAgo);
     }
 
     [Fact]
-    public async Task Post_items_bug2_fix_accepts_defaultLocationId_and_creates_product()
+    public async Task Post_items_forwards_catalog_default_location_distinct_from_walk_location()
     {
         using var factory = new TakeStockFragmentFactory();
         var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
@@ -138,6 +139,33 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
         Assert.Equal("Sesame Oil", created!.ProductName);
         Assert.Equal(TakeStockFixture.GramUnitId, created.UnitId);
         Assert.Equal(250m, created.CountedValue);
+        Assert.Equal(TakeStockFixture.FridgeLocId, factory.CatalogWriter.LastLocationId);
+    }
+
+    [Fact]
+    public async Task Post_items_returns_conversion_problem_without_creating_an_orphan_product()
+    {
+        using var factory = new TakeStockConversionFactory();
+        using var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await FetchCsrfAsync(client));
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/take-stock/locations/{TakeStockFixture.PantryLocId}/items",
+            new
+            {
+                name = "Rice",
+                defaultUnitId = TakeStockFixture.GramUnitId,
+                countedUnitId = factory.CupUnitId,
+                countedValue = 2m,
+            });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("needs_conversion", problem.GetProperty("errorCode").GetString());
+        Assert.Equal(factory.CupUnitId, problem.GetProperty("fromUnitId").GetGuid());
+        Assert.Equal(TakeStockFixture.GramUnitId, problem.GetProperty("toUnitId").GetGuid());
+        Assert.Equal(0, factory.CatalogWriter.CreateCalls);
     }
 
     private static async Task<string> FetchCsrfAsync(HttpClient client)

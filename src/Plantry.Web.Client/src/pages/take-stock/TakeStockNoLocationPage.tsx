@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { takeStockApi } from '../../api/slice5';
 import { Card, PageHeader, uiStyles } from '../../components/ui/Primitives';
@@ -22,14 +22,17 @@ export function TakeStockNoLocationPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [rows, setRows] = useState<NoLocRowState[]>([]);
+  const initialized = useRef(false);
 
   const query = useQuery({
     queryKey: ['take-stock', 'no-location'],
     queryFn: () => takeStockApi.getNoLocation(),
+    gcTime: 0,
   });
 
   useEffect(() => {
-    if (!query.data) return;
+    if (!query.data || initialized.current) return;
+    initialized.current = true;
     setRows(
       query.data.rows.map((r) => ({
         productId: r.productId,
@@ -59,22 +62,14 @@ export function TakeStockNoLocationPage() {
       ),
     onSuccess: async (res) => {
       const byId = new Map(res.results.map((r) => [r.productId, r]));
-      let saved = 0;
-      let failed = 0;
+      const saved = res.results.filter((result) => result.isSuccess).length;
+      const failed = res.results.length - saved;
       setRows((prev) =>
         prev
-          .filter((r) => {
-            const hit = byId.get(r.productId);
-            if (hit?.isSuccess) {
-              saved++;
-              return false;
-            }
-            return true;
-          })
+          .filter((r) => !byId.get(r.productId)?.isSuccess)
           .map((r) => {
             const hit = byId.get(r.productId);
             if (hit && !hit.isSuccess) {
-              failed++;
               return { ...r, failed: true, failMsg: hit.error ?? 'Failed to file item.' };
             }
             return r;
@@ -82,7 +77,7 @@ export function TakeStockNoLocationPage() {
       );
 
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['take-stock'] }),
+        queryClient.invalidateQueries({ queryKey: ['take-stock', 'locations'] }),
         queryClient.invalidateQueries({ queryKey: ['pantry'] }),
         queryClient.invalidateQueries({ queryKey: ['today'] }),
       ]);
@@ -95,6 +90,7 @@ export function TakeStockNoLocationPage() {
         showToast(`${saved} filed, ${failed} failed — retry the highlighted rows`);
       }
     },
+    onError: () => showToast('Could not file selected items. Please try again.'),
   });
 
   useEffect(() => {
@@ -168,6 +164,7 @@ export function TakeStockNoLocationPage() {
                   <select
                     className={uiStyles.select}
                     aria-label={`Location for ${row.productName}`}
+                    disabled={saveMutation.isPending}
                     value={row.locationId}
                     onChange={(e) =>
                       updateRow(row.productId, (r) => ({
@@ -191,6 +188,7 @@ export function TakeStockNoLocationPage() {
                       type="button"
                       className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
                       aria-label={`Decrease count for ${row.productName}`}
+                      disabled={saveMutation.isPending}
                       onClick={() =>
                         updateRow(row.productId, (r) => ({
                           ...r,
@@ -207,6 +205,7 @@ export function TakeStockNoLocationPage() {
                       className={uiStyles.input}
                       style={{ width: 72, textAlign: 'center' }}
                       aria-label={`Count for ${row.productName}`}
+                      disabled={saveMutation.isPending}
                       value={row.counted}
                       onChange={(e) =>
                         updateRow(row.productId, (r) => ({
@@ -219,6 +218,7 @@ export function TakeStockNoLocationPage() {
                       type="button"
                       className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
                       aria-label={`Increase count for ${row.productName}`}
+                      disabled={saveMutation.isPending}
                       onClick={() =>
                         updateRow(row.productId, (r) => ({
                           ...r,

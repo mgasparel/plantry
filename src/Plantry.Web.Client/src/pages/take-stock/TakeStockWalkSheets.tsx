@@ -69,10 +69,11 @@ export function AdjusterSheet({
     queryKey: ['take-stock', 'lots', locationId, row?.productId],
     queryFn: () => takeStockApi.listLots(locationId, row!.productId),
     enabled: Boolean(row && lotsExpanded && !lotDraft?.loaded && !row.isNewRow && row.hasActiveStock),
+    gcTime: 0,
   });
 
   useEffect(() => {
-    if (!row || !lotsQuery.data || lotDraft?.loaded) return;
+    if (!row || !lotsExpanded || !lotsQuery.data || lotsQuery.isFetching || lotDraft?.loaded) return;
     onChangeLotDraft(row.productId, {
       loaded: true,
       lots: lotsQuery.data.lots.map((l) => ({
@@ -90,7 +91,7 @@ export function AdjusterSheet({
       foundUnitId: row.unitId,
       foundExpiry: '',
     });
-  }, [lotsQuery.data, row, lotDraft?.loaded, onChangeLotDraft]);
+  }, [lotsExpanded, lotsQuery.data, lotsQuery.isFetching, row, lotDraft?.loaded, onChangeLotDraft]);
 
   if (!row) return null;
 
