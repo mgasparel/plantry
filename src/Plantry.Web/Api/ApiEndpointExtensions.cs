@@ -10,6 +10,9 @@ internal static class ApiEndpointExtensions
 
         v1.MapAuthEndpoints();
         v1.MapShellEndpoints();
+        v1.MapTidyUpEndpoints();
+        v1.MapCatalogEndpoints();
+        v1.MapSettingsEndpoints();
 
         return app;
     }
