@@ -40,7 +40,7 @@ jobs:
   # Docker is pre-installed on ubuntu-latest. Integration and Aspire E2E own
   # Docker-backed infrastructure and run serially.
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       # Prevent 1,500+ WebApplicationFactory hosts in Plantry.Tests.Web from exhausting

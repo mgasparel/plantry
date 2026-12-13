@@ -12,7 +12,7 @@ on:
 jobs:
   # Keep the `fast` job name stable for existing branch-protection rules.
   fast:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       # Prevent 1,500+ WebApplicationFactory hosts in Plantry.Tests.Web from exhausting
