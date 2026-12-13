@@ -226,12 +226,21 @@ export function TodayPage() {
                     <span className={uiStyles.rowSecondary}>{banner.sub}</span>
                   </div>
                   <div className={uiStyles.rowTrailing}>
-                    <a
-                      href={banner.actionUrl}
-                      className={`${uiStyles.btn} ${uiStyles.btnPrimary} ${uiStyles.btnSm}`}
-                    >
-                      Review
-                    </a>
+                    {banner.kind === 'deal' ? (
+                      <Link
+                        to="/deals/review"
+                        className={`${uiStyles.btn} ${uiStyles.btnPrimary} ${uiStyles.btnSm}`}
+                      >
+                        Review
+                      </Link>
+                    ) : (
+                      <a
+                        href={banner.actionUrl}
+                        className={`${uiStyles.btn} ${uiStyles.btnPrimary} ${uiStyles.btnSm}`}
+                      >
+                        Review
+                      </a>
+                    )}
                     <button
                       type="button"
                       className={`${uiStyles.btn} ${uiStyles.btnGhost} ${uiStyles.btnSm}`}

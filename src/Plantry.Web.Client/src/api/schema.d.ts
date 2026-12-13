@@ -1076,10 +1076,292 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shopping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetShopping"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shopping/products/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SearchShoppingProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shopping/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AddShoppingItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shopping/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteShoppingItem"];
+        options?: never;
+        head?: never;
+        patch: operations["UpdateShoppingItem"];
+        trace?: never;
+    };
+    "/api/v1/shopping/items/{itemId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CheckShoppingItem"];
+        delete: operations["UncheckShoppingItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shopping/checked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ClearCheckedShoppingItems"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetDealsBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/add-to-shopping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AddDealToShopping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetDealReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review/products/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SearchDealReviewProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review/step1-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SetDealReviewStep1Check"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review/{dealId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConfirmDeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review/{dealId}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CorrectDeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review/{dealId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RejectDeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review/confirm-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConfirmAllDeals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/review/dismiss-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DismissAllDeals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActiveDealDto: {
+            /** Format: uuid */
+            dealId: string;
+            /** Format: uuid */
+            storeId: string;
+            storeName: string;
+            /** Format: uuid */
+            productId: null | string;
+            productName: null | string;
+            displayName: string;
+            categoryName: null | string;
+            categoryLabel: string;
+            rawName: string;
+            brand: null | string;
+            saleStory: null | string;
+            /** Format: double */
+            price: number | string;
+            formattedPrice: string;
+            /** Format: double */
+            quantity: null | number | string;
+            /** Format: date */
+            validFrom: string;
+            /** Format: date */
+            validTo: string;
+            autoMatched: boolean;
+        };
         AddConversionRequest: {
             /** Format: uuid */
             fromUnitId: string;
@@ -1087,6 +1369,10 @@ export interface components {
             toUnitId: string;
             /** Format: double */
             factor: number | string;
+        };
+        AddDealToShoppingRequest: {
+            /** Format: uuid */
+            productId: string;
         };
         AddPantryStockRequest: {
             /** Format: uuid */
@@ -1107,6 +1393,16 @@ export interface components {
             /** Format: uuid */
             locationId: string;
             expiryDate: null | string;
+        };
+        AddShoppingItemRequest: {
+            /** Format: uuid */
+            productId: null | string;
+            freeText: null | string;
+            /** Format: double */
+            quantity: null | number | string;
+            /** Format: uuid */
+            unitId: null | string;
+            note: null | string;
         };
         AddSkuRequest: {
             label: string;
@@ -1308,6 +1604,17 @@ export interface components {
         CatalogUnitsResponse: {
             units: components["schemas"]["CatalogUnitDto"][];
         };
+        ClearCheckedResponse: {
+            /** Format: int32 */
+            clearedCount: number | string;
+        };
+        ConfirmAllDealsApiRequest: {
+            flyer: null | string;
+            /** Format: int32 */
+            step: null | number | string;
+            dealIds: null | string[];
+            checklistCommit: null | boolean;
+        };
         ConsumePantryStockRequest: {
             /** Format: double */
             amount: number | string;
@@ -1316,6 +1623,20 @@ export interface components {
             reason: string;
             /** Format: uuid */
             targetEntryId: null | string;
+        };
+        CorrectDealApiRequest: {
+            /** Format: uuid */
+            productId: null | string;
+            newProductName: null | string;
+            /** Format: uuid */
+            newProductUnitId: null | string;
+            /** Format: uuid */
+            newProductCategoryId: null | string;
+            /** Format: uuid */
+            newProductDefaultLocationId: null | string;
+            flyer: null | string;
+            /** Format: int32 */
+            step: null | number | string;
         };
         CreateCategoryRequest: {
             name: string;
@@ -1357,6 +1678,143 @@ export interface components {
             code: string;
             label: string;
         };
+        DealGroupDto: {
+            label: string;
+            deals: components["schemas"]["ActiveDealDto"][];
+        };
+        DealPurchaseContextDto: {
+            /** Format: double */
+            averageUnitPrice: number | string;
+            formattedAverageUnitPrice: string;
+            averagePriceBasis: string;
+            /** Format: double */
+            percentDelta: null | number | string;
+            priceComparisonNote: null | string;
+            averagePurchaseIntervalLabel: null | string;
+            /** Format: date */
+            lastPurchasedAt: string;
+        };
+        DealReviewActionContextRequest: {
+            flyer: null | string;
+            /** Format: int32 */
+            step: null | number | string;
+        };
+        DealReviewBulkMutationResponse: {
+            queue: components["schemas"]["DealReviewResponse"];
+            /** Format: int32 */
+            succeeded: number | string;
+            /** Format: int32 */
+            failed: number | string;
+            /** Format: int32 */
+            eligibleCount: number | string;
+            toast: null | string;
+        };
+        DealReviewItemDto: {
+            /** Format: uuid */
+            dealId: string;
+            /** Format: uuid */
+            storeId: string;
+            storeName: string;
+            rawName: string;
+            displayName: string;
+            brand: null | string;
+            saleStory: null | string;
+            /** Format: double */
+            price: number | string;
+            formattedPrice: string;
+            /** Format: double */
+            quantity: null | number | string;
+            dealUnitCode: null | string;
+            priceBasis: null | string;
+            /** Format: date */
+            validFrom: string;
+            /** Format: date */
+            validTo: string;
+            confidence: string;
+            reasoning: null | string;
+            status: string;
+            autoMatched: boolean;
+            isAlreadyConfirmed: boolean;
+            isNoise: boolean;
+            hasSuggestion: boolean;
+            /** Format: uuid */
+            suggestedProductId: null | string;
+            suggestedProductName: null | string;
+            suggestedProductIsParent: boolean;
+            suggestedProductUnitCode: null | string;
+            hasKnownUnitMismatch: boolean;
+            unitMismatchHint: null | string;
+            purchase: null | components["schemas"]["DealPurchaseContextDto"];
+        };
+        DealReviewMutationResponse: {
+            queue: components["schemas"]["DealReviewResponse"];
+            toast: null | string;
+        };
+        DealReviewProductHitDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            rankLabel: null | string;
+        };
+        DealReviewProductSearchResponse: {
+            items: components["schemas"]["DealReviewProductHitDto"][];
+        };
+        DealReviewResponse: {
+            displayCurrency: string;
+            isSingleCorrection: boolean;
+            singleDeal: null | components["schemas"]["DealReviewItemDto"];
+            rail: components["schemas"]["FlyerRailDto"];
+            activeFlyerKey: null | string;
+            activeFlyerStoreName: null | string;
+            /** Format: int32 */
+            activeFlyerPendingCount: number | string;
+            /** Format: int32 */
+            activeFlyerExpiresInDays: number | string;
+            showHandoff: boolean;
+            /** Format: int32 */
+            reviewedCount: number | string;
+            /** Format: int32 */
+            totalCount: number | string;
+            /** Format: int32 */
+            overallPercent: number | string;
+            /** Format: int32 */
+            activeStep: number | string;
+            step1Deals: components["schemas"]["DealReviewItemDto"][];
+            step2Deals: components["schemas"]["DealReviewItemDto"][];
+            step3Deals: components["schemas"]["DealReviewItemDto"][];
+            uncheckedIds: string[];
+            unitOptions: components["schemas"]["DealReviewUnitOptionDto"][];
+            categoryOptions: components["schemas"]["DealReviewSelectOptionDto"][];
+            locationOptions: components["schemas"]["DealReviewSelectOptionDto"][];
+        };
+        DealReviewSelectOptionDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        DealReviewUnitOptionDto: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            dimension: string;
+        };
+        DealsBoardResponse: {
+            displayCurrency: string;
+            isEmpty: boolean;
+            /** Format: int32 */
+            pendingCount: number | string;
+            alerts: components["schemas"]["StockUpAlertDto"][];
+            activeDeals: components["schemas"]["ActiveDealDto"][];
+            groupedByStore: components["schemas"]["DealGroupDto"][];
+            groupedByCategory: components["schemas"]["DealGroupDto"][];
+        };
+        DismissAllDealsApiRequest: {
+            flyer: null | string;
+            /** Format: int32 */
+            step: null | number | string;
+            dealIds: null | string[];
+        };
         DismissedTidyUpFindingDto: {
             finding: components["schemas"]["TidyUpFindingDto"];
             /** Format: date-time */
@@ -1368,6 +1826,38 @@ export interface components {
             /** Format: uuid */
             subjectId: string;
             factsFingerprint: string;
+        };
+        FlyerRailChapterDto: {
+            key: string;
+            storeName: string;
+            /** Format: date */
+            validFrom: string;
+            /** Format: date */
+            validTo: string;
+            validRange: string;
+            /** Format: int32 */
+            expiresInDays: number | string;
+            /** Format: int32 */
+            pendingCount: number | string;
+            isActive: boolean;
+            isDone: boolean;
+            isUrgent: boolean;
+            pendingExpiryLabel: string;
+            expiryShort: string;
+            flyerUrl: null | string;
+        };
+        FlyerRailDto: {
+            isCompact: boolean;
+            /** Format: int32 */
+            compactThreshold: number | string;
+            /** Format: int32 */
+            waitingCount: number | string;
+            /** Format: int32 */
+            waitingDeals: number | string;
+            /** Format: int32 */
+            soonestExpiryDays: number | string;
+            soonestExpiryLabel: string;
+            chapters: components["schemas"]["FlyerRailChapterDto"][];
         };
         HttpValidationProblemDetails: {
             type?: null | string;
@@ -1630,6 +2120,21 @@ export interface components {
             /** Format: date-time */
             thawedAt: null | string;
         };
+        PantrySuggestionDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            /** Format: double */
+            onHand: number | string;
+            unitCode: string;
+            isLow: boolean;
+            isOut: boolean;
+            isFrequentStaple: boolean;
+            stockLabel: string;
+            categoryName: null | string;
+            /** Format: int32 */
+            categoryHue: null | number | string;
+        };
         PantryUnitOptionDto: {
             /** Format: uuid */
             id: string;
@@ -1670,6 +2175,12 @@ export interface components {
             email: string;
             displayName: string;
             password: string;
+        };
+        RejectDealApiRequest: {
+            flyer: null | string;
+            /** Format: int32 */
+            step: null | number | string;
+            rememberNegative: null | boolean;
         };
         RenameMealSlotRequest: {
             label: string;
@@ -1725,6 +2236,11 @@ export interface components {
             /** Format: uuid */
             tagId: string;
             stance: string;
+        };
+        SetStep1CheckRequest: {
+            /** Format: uuid */
+            dealId: string;
+            isChecked: boolean;
         };
         SettingsAiResponse: {
             enabled: boolean;
@@ -1848,6 +2364,136 @@ export interface components {
         ShellNavStatusResponse: {
             /** Format: int32 */
             tidyUpCount: number | string;
+        };
+        ShoppingAttributionDto: {
+            kind: string;
+            text: string;
+        };
+        ShoppingCategoryGroupDto: {
+            categoryName: string;
+            /** Format: int32 */
+            hue: null | number | string;
+            items: components["schemas"]["ShoppingItemDto"][];
+        };
+        ShoppingCategoryOptionDto: {
+            /** Format: uuid */
+            categoryId: string;
+            name: string;
+            /** Format: int32 */
+            hue: null | number | string;
+        };
+        ShoppingEstimateDto: {
+            hasEstimate: boolean;
+            isRangeEstimate: boolean;
+            /** Format: double */
+            estimatedLow: null | number | string;
+            /** Format: double */
+            estimatedHigh: null | number | string;
+            formattedEstimate: null | string;
+            /** Format: int32 */
+            unpricedItemCount: number | string;
+            /** Format: int32 */
+            activeDealItemCount: number | string;
+        };
+        ShoppingItemCreatedResponse: {
+            /** Format: uuid */
+            itemId: string;
+        };
+        ShoppingItemDto: {
+            /** Format: uuid */
+            itemId: string;
+            /** Format: uuid */
+            listId: string;
+            /** Format: uuid */
+            productId: null | string;
+            productName: null | string;
+            freeText: null | string;
+            displayName: string;
+            isFreeText: boolean;
+            /** Format: double */
+            quantity: null | number | string;
+            /** Format: uuid */
+            unitId: null | string;
+            unitCode: null | string;
+            categoryName: null | string;
+            /** Format: int32 */
+            categoryHue: null | number | string;
+            note: null | string;
+            isChecked: boolean;
+            /** Format: date-time */
+            checkedAt: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            hasPantryStock: boolean;
+            /** Format: double */
+            onHand: null | number | string;
+            pantryUnitCode: null | string;
+            isLow: null | boolean;
+            attributions: components["schemas"]["ShoppingAttributionDto"][];
+            hasDeal: boolean;
+            /** Format: uuid */
+            dealId: null | string;
+            dealStoreName: null | string;
+        };
+        ShoppingProductSearchHitDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            isParent: boolean;
+            rankLabel: null | string;
+            hasStockRecord: boolean;
+            /** Format: double */
+            onHand: null | number | string;
+            unitCode: null | string;
+            isLow: boolean;
+        };
+        ShoppingProductSearchResponse: {
+            items: components["schemas"]["ShoppingProductSearchHitDto"][];
+        };
+        ShoppingResponse: {
+            /** Format: uuid */
+            listId: null | string;
+            listName: string;
+            displayCurrency: string;
+            /** Format: int32 */
+            totalCount: number | string;
+            /** Format: int32 */
+            checkedCount: number | string;
+            /** Format: int32 */
+            activeCount: number | string;
+            estimate: components["schemas"]["ShoppingEstimateDto"];
+            groups: components["schemas"]["ShoppingCategoryGroupDto"][];
+            uncategorizedItems: components["schemas"]["ShoppingItemDto"][];
+            checkedItems: components["schemas"]["ShoppingItemDto"][];
+            suggestions: components["schemas"]["PantrySuggestionDto"][];
+            units: components["schemas"]["ShoppingUnitOptionDto"][];
+            categories: components["schemas"]["ShoppingCategoryOptionDto"][];
+        };
+        ShoppingUnitOptionDto: {
+            /** Format: uuid */
+            unitId: string;
+            code: string;
+            name: string;
+            dimension: string;
+        };
+        StockUpAlertDto: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** Format: uuid */
+            dealId: string;
+            /** Format: uuid */
+            storeId: string;
+            storeName: string;
+            /** Format: double */
+            price: number | string;
+            formattedPrice: string;
+            /** Format: date */
+            validFrom: string;
+            /** Format: date */
+            validTo: string;
+            /** Format: int32 */
+            purchaseCount: number | string;
         };
         StoreDirectoryMerchantDto: {
             externalRef: string;
@@ -2044,6 +2690,18 @@ export interface components {
             defaultDueDaysAfterThawing: null | number | string;
             trackStock: boolean;
             isProduced: boolean;
+        };
+        UpdateShoppingItemRequest: {
+            updateQuantity: null | boolean;
+            /** Format: double */
+            quantity: null | number | string;
+            /** Format: uuid */
+            unitId: null | string;
+            updateNote: null | boolean;
+            note: null | string;
+            updateCategory: null | boolean;
+            /** Format: uuid */
+            categoryId: null | string;
         };
         UpdateTagRequest: {
             name?: null | string;
@@ -4991,6 +5649,613 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetShopping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShoppingResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SearchShoppingProducts: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShoppingProductSearchResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AddShoppingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddShoppingItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShoppingItemCreatedResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DeleteShoppingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateShoppingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShoppingItemRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CheckShoppingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UncheckShoppingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ClearCheckedShoppingItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearCheckedResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetDealsBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealsBoardResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AddDealToShopping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dealId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddDealToShoppingRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    GetDealReview: {
+        parameters: {
+            query?: {
+                flyer?: string;
+                step?: number | string;
+                dealId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealReviewResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SearchDealReviewProducts: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealReviewProductSearchResponse"];
+                };
+            };
+        };
+    };
+    SetDealReviewStep1Check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStep1CheckRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    ConfirmDeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dealId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["DealReviewActionContextRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealReviewMutationResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CorrectDeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dealId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectDealApiRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealReviewMutationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RejectDeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dealId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RejectDealApiRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealReviewMutationResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConfirmAllDeals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmAllDealsApiRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealReviewBulkMutationResponse"];
+                };
+            };
+        };
+    };
+    DismissAllDeals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissAllDealsApiRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealReviewBulkMutationResponse"];
                 };
             };
         };

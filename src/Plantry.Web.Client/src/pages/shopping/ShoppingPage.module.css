@@ -1,0 +1,369 @@
+.summaryStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.summaryStats {
+  display: inline-flex;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.summaryStat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 50px;
+}
+
+.summaryNum {
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.1;
+}
+
+.summaryNumDone {
+  color: var(--color-success);
+}
+
+.summaryLabel {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.estimateRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.estimateChip {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-full);
+  padding: 2px 10px;
+}
+
+.estimateChip strong {
+  color: var(--color-text);
+}
+
+.estimateChipGood strong {
+  color: var(--color-success);
+}
+
+/* ── Add Item Form ─────────────────────────────────────────────────────────── */
+
+.addFormGrid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(180px, 1fr) auto auto auto;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+@media (max-width: 820px) {
+  .addFormGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.searchWrap {
+  position: relative;
+}
+
+.searchPopover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  max-height: 260px;
+  overflow-y: auto;
+  list-style: none;
+  padding: var(--space-1) 0;
+}
+
+.searchOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0.45rem 0.75rem;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.searchOption:hover {
+  background: var(--color-surface-2);
+}
+
+.searchMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.rankTag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+}
+
+.stockHint {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.stockHintLow {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.stockHintOut {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.selectedPill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding: 2px 8px;
+  font-size: var(--font-size-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.stepperBtn {
+  border: none;
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  width: 30px;
+  height: 36px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stepperBtn:hover {
+  background: var(--color-border);
+}
+
+.stepperInput {
+  width: 58px;
+  border: none;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  background: transparent;
+  padding: 0 4px;
+}
+
+/* ── Pantry Suggestions Strip ──────────────────────────────────────────────── */
+
+.suggestionsStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.suggestionChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 10px 6px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: var(--font-size-xs);
+}
+
+.suggestionName {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.suggestionMeta {
+  color: var(--color-text-muted);
+}
+
+.suggestionAddBtn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.suggestionAddBtn:hover {
+  background: var(--color-accent);
+  color: #fff;
+}
+
+/* ── Category Dot & List Rows ──────────────────────────────────────────────── */
+
+.catDot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.checkBox {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--color-border);
+  background: var(--color-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: #fff;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.checkBoxChecked {
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+
+.itemRowLeft {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.itemCheckedName {
+  text-decoration: line-through;
+  color: var(--color-text-muted);
+}
+
+.subLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}
+
+.dealLinkBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-success);
+  background: var(--color-success-subtle, rgba(34, 139, 76, 0.1));
+  border-radius: var(--radius-full);
+  padding: 2px 9px;
+  text-decoration: none;
+}
+
+.dealLinkBadge:hover {
+  text-decoration: underline;
+}
+
+.qtyBtn {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  border-radius: var(--radius-full);
+  padding: 2px 10px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.qtyBtn:hover {
+  border-color: var(--color-accent);
+}
+
+.inlineEditor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.recatWrap {
+  position: relative;
+}
+
+.recatPopover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 25;
+  min-width: 190px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.recatOption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.recatOption:hover {
+  background: var(--color-surface-2);
+}

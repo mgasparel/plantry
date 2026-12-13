@@ -13,6 +13,9 @@ import { TidyUpPage } from './pages/tidy-up/TidyUpPage';
 import { TodayPage } from './pages/today/TodayPage';
 import { PantryPage } from './pages/pantry/PantryPage';
 import { PantryProductDetailPage } from './pages/pantry/PantryProductDetailPage';
+import { ShoppingPage } from './pages/shopping/ShoppingPage';
+import { DealsPage } from './pages/deals/DealsPage';
+import { DealReviewPage } from './pages/deals/DealReviewPage';
 import { CatalogHubPage } from './pages/catalog/CatalogHubPage';
 import { UnitsPage } from './pages/catalog/UnitsPage';
 import { CategoriesPage } from './pages/catalog/CategoriesPage';
@@ -81,14 +84,10 @@ export function AppRoutes() {
           path="/meal-plan/*"
           element={<MigratingPlaceholderPage title="Meal Plan" sliceLabel="Slice 8" legacyHref="/MealPlan" />}
         />
-        <Route
-          path="/shopping/*"
-          element={<MigratingPlaceholderPage title="Shopping" sliceLabel="Slice 4" legacyHref="/Shopping" />}
-        />
-        <Route
-          path="/deals/*"
-          element={<MigratingPlaceholderPage title="Deals" sliceLabel="Slice 4" legacyHref="/Deals" />}
-        />
+        {/* Slice 4: Shopping & Deals */}
+        <Route path="/shopping" element={<ShoppingPage />} />
+        <Route path="/deals" element={<DealsPage />} />
+        <Route path="/deals/review" element={<DealReviewPage />} />
         <Route
           path="/intake/manual"
           element={
