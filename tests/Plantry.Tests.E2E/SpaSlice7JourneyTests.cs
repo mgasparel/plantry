@@ -109,7 +109,7 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await Expect(table.GetByRole(AriaRole.Rowheader).First).ToContainTextAsync("Soup");
         var row = table.GetByRole(AriaRole.Row).Filter(new() { Has = Link("Tomato sauce") });
         await row.Locator("summary").ClickAsync();
-        await Expect(row.GetByText("You · 4")).ToBeVisibleAsync();
+        await Expect(row.GetByText("You Â· 4")).ToBeVisibleAsync();
         var serves = row.GetByRole(AriaRole.Cell).Last;
         await serves.ScrollIntoViewIfNeededAsync();
         var box = await serves.BoundingBoxAsync();
