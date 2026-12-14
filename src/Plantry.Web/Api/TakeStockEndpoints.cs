@@ -1,9 +1,8 @@
 using System.Security.Claims;
 using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
-using Plantry.Web.Pages.Pantry.TakeStock;
-using Plantry.Web.Pages.Shared;
 using Plantry.Web.Pantry;
+using Plantry.Web.Display;
 
 namespace Plantry.Web.Api;
 

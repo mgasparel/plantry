@@ -1,9 +1,9 @@
-using Plantry.Web.Pages.Intake;
+using Plantry.Web.Intake;
 
 namespace Plantry.Tests.Web.Intake;
 
 /// <summary>
-/// L1 tests for the pure "This month" card formatters on <see cref="UploadModel"/> (plantry-bzyr):
+/// L1 tests for the pure "This month" card formatters on <see cref="IntakeUploadService"/> (plantry-bzyr):
 /// currency rendering (always <c>$0.00</c> when empty) and the humanized average-review-time footer
 /// ("2m 40s" a minute or over, "48s" under a minute, an em-dash when null). These are the load-bearing
 /// rendering rules the acceptance criteria call out, isolated from page composition and culture.
@@ -15,7 +15,7 @@ public sealed class UploadStatsFormattingTests
     [Fact(DisplayName = "FormatMoney — zero renders $0.00 for a USD household")]
     public void FormatMoney_Zero_RendersDollarZero()
     {
-        Assert.Equal("$0.00", UploadModel.FormatMoney(0m, "USD"));
+        Assert.Equal("$0.00", Plantry.Web.MoneyDisplay.Format(0m, "USD"));
     }
 
     [Theory(DisplayName = "FormatMoney — two decimals with the household currency symbol")]
@@ -26,7 +26,7 @@ public sealed class UploadStatsFormattingTests
     [InlineData(3, "GBP", "£3.00")]
     public void FormatMoney_NonZero_TwoDecimals(decimal amount, string currency, string expected)
     {
-        Assert.Equal(expected, UploadModel.FormatMoney(amount, currency));
+        Assert.Equal(expected, Plantry.Web.MoneyDisplay.Format(amount, currency));
     }
 
     // ── FormatReviewTime ──────────────────────────────────────────────────────
@@ -34,7 +34,7 @@ public sealed class UploadStatsFormattingTests
     [Fact(DisplayName = "FormatReviewTime — null renders an em-dash")]
     public void FormatReviewTime_Null_RendersEmDash()
     {
-        Assert.Equal("—", UploadModel.FormatReviewTime(null));
+        Assert.Equal("—", IntakeUploadService.FormatReviewTime(null));
     }
 
     [Theory(DisplayName = "FormatReviewTime — under a minute renders bare seconds")]
@@ -43,7 +43,7 @@ public sealed class UploadStatsFormattingTests
     [InlineData(59, "59s")]
     public void FormatReviewTime_UnderAMinute_BareSeconds(int seconds, string expected)
     {
-        Assert.Equal(expected, UploadModel.FormatReviewTime(TimeSpan.FromSeconds(seconds)));
+        Assert.Equal(expected, IntakeUploadService.FormatReviewTime(TimeSpan.FromSeconds(seconds)));
     }
 
     [Theory(DisplayName = "FormatReviewTime — a minute or over renders 'Nm Ns'")]
@@ -52,13 +52,13 @@ public sealed class UploadStatsFormattingTests
     [InlineData(125, "2m 5s")]
     public void FormatReviewTime_AtLeastAMinute_MinutesAndSeconds(int seconds, string expected)
     {
-        Assert.Equal(expected, UploadModel.FormatReviewTime(TimeSpan.FromSeconds(seconds)));
+        Assert.Equal(expected, IntakeUploadService.FormatReviewTime(TimeSpan.FromSeconds(seconds)));
     }
 
     [Fact(DisplayName = "FormatReviewTime — rounds to whole seconds")]
     public void FormatReviewTime_RoundsToWholeSeconds()
     {
         // 159.6s rounds to 160 → 2m 40s (proves the average isn't truncated oddly).
-        Assert.Equal("2m 40s", UploadModel.FormatReviewTime(TimeSpan.FromSeconds(159.6)));
+        Assert.Equal("2m 40s", IntakeUploadService.FormatReviewTime(TimeSpan.FromSeconds(159.6)));
     }
 }

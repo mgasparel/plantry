@@ -1,3 +1,4 @@
+import { DeveloperTools } from './pages/DeveloperTools';
 import { RecipesPage, RecipeDetailPage } from './pages/recipes/RecipePages';
 import { RecipeEditorPage } from './pages/recipes/RecipeEditorPage';
 import { RecipeCookPage } from './pages/recipes/RecipeCookPage';
@@ -61,7 +62,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   }
 
   if (!session?.authenticated) {
-    return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
+    return <Navigate to="/login" state={{ from: location.pathname + location.search + location.hash }} replace />;
   }
 
   return <>{children}</>;
@@ -74,6 +75,7 @@ export function AppRoutes() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/join" element={<JoinPage />} />
       <Route path="/access-denied" element={<AccessDeniedPage />} />
+      <Route path="/dev/endpoints" element={<DeveloperTools />} />
       <Route path="/privacy" element={<PrivacyPage />} />
 
       <Route
@@ -84,7 +86,6 @@ export function AppRoutes() {
         }
       >
         <Route path="/" element={<Navigate to="/today" replace />} />
-        {/* Slice 3: Today */}
         <Route path="/today" element={<TodayPage />} />
         <Route path="/recipes" element={<RecipesPage />} />
         <Route path="/recipes/new" element={<RecipeEditorPage />} />
@@ -95,7 +96,6 @@ export function AppRoutes() {
           path="/meal-plan"
           element={<MealPlanPage />}
         />
-        {/* Slice 4: Shopping & Deals */}
         <Route path="/shopping" element={<ShoppingPage />} />
         <Route path="/deals" element={<DealsPage />} />
         <Route path="/deals/review" element={<DealReviewPage />} />
@@ -106,20 +106,16 @@ export function AppRoutes() {
         <Route path="/intake/session/:sessionId" element={<IntakeSessionPage />} />
         <Route path="/intake/done/:sessionId" element={<IntakeDonePage />} />
         <Route path="/intake/review/:sessionId" element={<IntakeReviewPage />} />
-        {/* Slice 5: Take Stock */}
         <Route path="/pantry/take-stock" element={<TakeStockIndexPage />} />
         <Route path="/pantry/take-stock/no-location" element={<TakeStockNoLocationPage />} />
         <Route path="/pantry/take-stock/walk/:locationId" element={<TakeStockWalkPage />} />
         <Route path="/pantry/take-stock/:locationId" element={<TakeStockWalkPage />} />
-        {/* Slice 3: Pantry */}
         <Route path="/pantry" element={<PantryPage />} />
         <Route path="/pantry/products/detail/:id" element={<PantryProductDetailPage />} />
         <Route path="/pantry/products/:id" element={<PantryProductDetailPage />} />
 
-        {/* Slice 2: Tidy Up */}
         <Route path="/tidy-up" element={<TidyUpPage />} />
 
-        {/* Slice 2: Catalog */}
         <Route path="/catalog" element={<CatalogHubPage />} />
         <Route path="/catalog/units" element={<UnitsPage />} />
         <Route path="/catalog/categories" element={<CategoriesPage />} />
@@ -128,7 +124,6 @@ export function AppRoutes() {
         <Route path="/catalog/products/create" element={<ProductCreatePage />} />
         <Route path="/catalog/products/:id" element={<ProductDetailPage />} />
 
-        {/* Slice 2: Settings */}
         <Route path="/settings" element={<SettingsHubPage />} />
         <Route path="/settings/members" element={<MembersSettingsPage />} />
         <Route path="/settings/currency" element={<CurrencySettingsPage />} />
@@ -152,7 +147,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BrowserRouter basename="/app">
+        <BrowserRouter>
           <AuthProvider>
             <AppRoutes />
           </AuthProvider>

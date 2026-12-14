@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
@@ -34,7 +37,28 @@ public sealed class TestAuthHandler(
         if (!Request.Headers.TryGetValue(HouseholdHeader, out var values) || values.Count == 0)
             return Task.FromResult(AuthenticateResult.NoResult());
 
-        var householdId = values.ToString();
+        var ticket = new AuthenticationTicket(Principal(values.ToString()), SchemeName);
+        return Task.FromResult(AuthenticateResult.Success(ticket));
+    }
+
+    // Mint a real antiforgery cookie/request-token pair for the same principal the test
+    // authentication scheme will use, without requiring an Identity database.
+    public static string CsrfToken(IServiceProvider services, HttpClient client)
+    {
+        using var scope = services.CreateScope();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = scope.ServiceProvider,
+            User = Principal(client.DefaultRequestHeaders.GetValues(HouseholdHeader).Single())
+        };
+        var tokens = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
+        var cookie = context.Response.Headers.SetCookie.Single()!.Split(';')[0];
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        return tokens.RequestToken!;
+    }
+
+    private static ClaimsPrincipal Principal(string householdId)
+    {
 
         var claims = new[]
         {
@@ -42,8 +66,6 @@ public sealed class TestAuthHandler(
             new Claim(HouseholdIdClaims.ClaimType, householdId),
         };
         var identity = new ClaimsIdentity(claims, SchemeName);
-        var principal = new ClaimsPrincipal(identity);
-        var ticket = new AuthenticationTicket(principal, SchemeName);
-        return Task.FromResult(AuthenticateResult.Success(ticket));
+        return new ClaimsPrincipal(identity);
     }
 }

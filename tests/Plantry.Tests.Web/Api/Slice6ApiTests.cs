@@ -37,7 +37,7 @@ public sealed class Slice6ApiTests
         using var factory = new ReviewFragmentFactory();
         using var client = factory.CreateClient();
         Authenticate(client, ReviewSessionFixture.HouseholdAId);
-        await AddToken(client, $"/Intake/Review/{factory.SessionAId}");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
         var url = $"{Root}/sessions/{factory.SessionAId}";
 
         await AssertProblem(await client.PostAsync(url + "/commit", null),
@@ -92,8 +92,6 @@ public sealed class Slice6ApiTests
         Assert.Equal(line.Quantity, row.GetProperty("quantity").GetDecimal());
         Assert.Equal(3m, row.GetProperty("amendedQuantity").GetDecimal());
         Assert.Equal("3 g", row.GetProperty("amendedQuantityDisplay").GetString());
-        var html = await client.GetStringAsync($"/Intake/Session/{factory.CommittedManual.Id.Value}");
-        Assert.Contains("Amended", html);
         using var other = factory.CreateClient();
         Authenticate(other, IntakeHistoryFixture.HouseholdBId);
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
@@ -107,7 +105,7 @@ public sealed class Slice6ApiTests
             builder.ConfigureTestServices(services => services.AddScoped<IReceiptParser, FakeReceiptParser>()));
         using var client = configured.CreateClient();
         Authenticate(client, ReviewSessionFixture.HouseholdAId);
-        await AddToken(client, "/Intake/Upload");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(configured.Services, client));
         using var content = new MultipartFormDataContent();
         var file = new ByteArrayContent("invalid"u8.ToArray());
         file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
@@ -121,14 +119,6 @@ public sealed class Slice6ApiTests
 
     private static void Authenticate(HttpClient client, Guid householdId) =>
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, householdId.ToString());
-
-    private static async Task AddToken(HttpClient client, string url)
-    {
-        var html = await client.GetStringAsync(url);
-        var token = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
-        Assert.True(token.Success);
-        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", token.Groups[1].Value);
-    }
 
     private static async Task AssertProblem(HttpResponseMessage response, HttpStatusCode status, string errorCode)
     {

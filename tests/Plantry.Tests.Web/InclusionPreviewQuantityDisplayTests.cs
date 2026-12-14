@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -36,15 +37,13 @@ namespace Plantry.Tests.Web;
 /// </summary>
 public sealed class InclusionPreviewQuantityDisplayTests
 {
-    /// <summary>
-    /// Strips HTML tags and collapses whitespace so an assertion can check for "amount unit" as a reader
-    /// would see it, regardless of how many inline elements the renderer splits the text across (the
-    /// quantity and the unit code render in separate <c>&lt;span&gt;</c>s, mirroring every direct
-    /// ingredient row — plantry-4037).
-    /// </summary>
-    private static string TextOnly(string html) =>
-        System.Text.RegularExpressions.Regex.Replace(
-            System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", " "), @"\s+", " ").Trim();
+    private static async Task<IngredientItemView> PreviewAsync(HttpClient client, Guid productId)
+    {
+        var detail = await client.GetFromJsonAsync<Plantry.Web.Api.RecipeDetailResponse>($"/api/v1/recipes/{ParentId}");
+        return detail!.Groups.SelectMany(group => group.Items)
+            .SelectMany(item => item.Inclusion!.Children)
+            .Single(child => child.ProductId == productId);
+    }
 
     private static readonly Guid HouseholdGuid = Guid.Parse("e1e1e1e1-0000-0000-0000-000000000001");
     private static readonly Guid ParentId = Guid.Parse("e0000000-0000-0000-0000-000000000001");
@@ -67,12 +66,10 @@ public sealed class InclusionPreviewQuantityDisplayTests
         using var factory = new PreviewFactory();
         var client = AuthedClient(factory);
 
-        var raw = await client.GetStringAsync($"/Recipes/{ParentId}");
-        var html = TextOnly(System.Net.WebUtility.HtmlDecode(raw));
-
         // Sub's 1 cup × (2/4) = 0.5 cup → "½ cup" in the preview, not "0.5 cup".
-        Assert.Contains("½ cup", html);
-        Assert.DoesNotContain("0.5 cup", html);
+        var butter = await PreviewAsync(client, ButterId);
+        Assert.Equal("½", butter.DisplayQuantity);
+        Assert.Equal("cup", butter.UnitCode);
     }
 
     // ── A Decimal-styled unit falls back to the canonical decimal, exactly as the primary rows do ────────
@@ -82,11 +79,10 @@ public sealed class InclusionPreviewQuantityDisplayTests
         using var factory = new PreviewFactory();
         var client = AuthedClient(factory);
 
-        var raw = await client.GetStringAsync($"/Recipes/{ParentId}");
-        var html = TextOnly(System.Net.WebUtility.HtmlDecode(raw));
-
         // Sub's 100 g × (2/4) = 50 g → the plain "50 g" (g is Decimal-styled — no fraction glyph).
-        Assert.Contains("50 g", html);
+        var flour = await PreviewAsync(client, FlourId);
+        Assert.Equal("50", flour.DisplayQuantity);
+        Assert.Equal("g", flour.UnitCode);
     }
 
     // ── An untracked staple with a real authored quantity still shows its amount (plantry-cbww) ───────────
@@ -96,15 +92,13 @@ public sealed class InclusionPreviewQuantityDisplayTests
         using var factory = new PreviewFactory();
         var client = AuthedClient(factory);
 
-        var raw = await client.GetStringAsync($"/Recipes/{ParentId}");
-        var html = TextOnly(System.Net.WebUtility.HtmlDecode(raw));
-
         // Salt is untracked but authored with a real quantity (7 g) — untracked-ness (Product.TrackStock)
         // is orthogonal to whether a quantity was supplied (R5). Its 7 g × (2/4) = 3.5 g amount renders
         // alongside its "untracked" sub-label, not suppressed (plantry-cbww).
-        Assert.Contains("Salt", html);
-        Assert.Contains("3.5 g", html);
-        Assert.Contains("untracked", html, StringComparison.OrdinalIgnoreCase);
+        var salt = await PreviewAsync(client, SaltId);
+        Assert.Equal("3.5", salt.DisplayQuantity);
+        Assert.Equal("g", salt.UnitCode);
+        Assert.True(salt.IsUntracked);
     }
 
     // ── The formatter is hit exactly once for the whole page, and always with Simplify:false at 1× ───────
@@ -114,7 +108,7 @@ public sealed class InclusionPreviewQuantityDisplayTests
         using var factory = new PreviewFactory();
         var client = AuthedClient(factory);
 
-        await client.GetStringAsync($"/Recipes/{ParentId}");
+        await client.GetStringAsync($"/api/v1/recipes/{ParentId}");
 
         // One page-wide call (parent is inclusions-only, so no direct-ingredient call precedes it) carrying
         // ALL THREE preview lines — Butter (cup), Flour (g), AND Salt (g). Salt is untracked but has a real

@@ -35,7 +35,7 @@ public static class MoneyDisplay
     /// <summary>
     /// The display symbol for a currency: the mapped glyph (<c>$</c>/<c>€</c>/<c>£</c>) for a curated code, or
     /// the upper-cased code itself as the fallback "symbol" for anything unmapped. Exposed so the client-side
-    /// money islands (plantry-2x6e.3) draw their prefix from this one map rather than re-deriving it.
+    /// money client (plantry-2x6e.3) draw their prefix from this one map rather than re-deriving it.
     /// </summary>
     public static string Symbol(string currency) =>
         Symbols.TryGetValue(currency ?? string.Empty, out var symbol) ? symbol : Normalize(currency);

@@ -11,7 +11,6 @@ using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Today;
 
 namespace Plantry.Web.Today;
 
@@ -34,8 +33,7 @@ public sealed record TodayDashboardData(
 }
 
 /// <summary>
-/// Lifted dashboard orchestration shared by legacy <c>Pages/Today/Index.cshtml.cs</c> and
-/// <c>GET /api/v1/today</c> (ADR-025 Slice 3). Preserves the exact UTC vs Local calendar split
+/// Dashboard query for <c>GET /api/v1/today</c> (ADR-025 Slice 3). Preserves the exact UTC vs Local calendar split
 /// and zero-N+1 batched pre-passes.
 /// </summary>
 public sealed class TodayDashboardQuery(
@@ -333,7 +331,7 @@ public sealed class TodayDashboardQuery(
             SessionId: "deal-review",
             Title: $"{pending} flyer {dealWord} ready to review",
             Sub: "Confirm the matches to start tracking their sale prices",
-            ActionUrl: Plantry.Web.Pages.Deals.IndexModel.ReviewQueueUrl,
+            ActionUrl: "/deals/review",
             CreatedAt: now);
     }
 

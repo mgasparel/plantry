@@ -1,12 +1,12 @@
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
-using PantryPage = Plantry.Web.Pages.Pantry.IndexModel;
+using PantryPage = Plantry.Web.Pantry.PantryListQuery;
 
 namespace Plantry.Tests.Web.Grids;
 
 /// <summary>
 /// Safety-net unit tests for the Pantry "Everything" scope merge (plantry-sjfn):
-/// <c>IndexModel.MergeEverythingScope</c> folds every active catalog product absent from the
+/// <c>PantryListQuery.MergeEverythingScope</c> folds every active catalog product absent from the
 /// in-stock list in as a synthesized zero-lot row. No page-handler test harness exists for this
 /// page (mirrors <c>GridSortTests</c>/<c>PantryExpiryCellTests</c>), so the merge is pinned
 /// directly against the extracted internal static method.

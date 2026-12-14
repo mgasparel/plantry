@@ -19,17 +19,17 @@ public sealed class SpaSlice6JourneyTests(AppHostFixture appHost)
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        await page.GotoAsync($"{appHost.BaseUrl}/app/register");
+        await page.GotoAsync($"{appHost.BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync($"Intake {suffix}");
         await page.GetByLabel("Your name").FillAsync("Taylor");
         await page.GetByLabel("Email").FillAsync($"intake-{suffix}@test.local");
         await page.GetByLabel("Password (at least 8 characters)").FillAsync("testpass1");
         await Button("Create household").ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
 
-        await page.GotoAsync($"{appHost.BaseUrl}/app/intake/upload");
+        await page.GotoAsync($"{appHost.BaseUrl}/intake/upload");
         await Button("Use sample receipt").ClickAsync();
-        await page.WaitForURLAsync("**/app/intake/review/*");
+        await page.WaitForURLAsync("**/intake/review/*");
         await Button("Edit receipt").ClickAsync();
         await page.GetByLabel("Purchase date").FillAsync("2026-06-18");
         await Button("Save header").ClickAsync();
@@ -45,12 +45,12 @@ public sealed class SpaSlice6JourneyTests(AppHostFixture appHost)
         await SelectAsync("Location", "Fridge");
         await Button("Confirm").ClickAsync();
         await Button("Add to pantry").ClickAsync();
-        await page.WaitForURLAsync("**/app/intake/done/*");
+        await page.WaitForURLAsync("**/intake/done/*");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Receipt added" })).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "View intake" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Granola bars" })).ToHaveCountAsync(2);
 
-        await page.GotoAsync($"{appHost.BaseUrl}/app/intake/manual");
+        await page.GotoAsync($"{appHost.BaseUrl}/intake/manual");
         await page.GetByLabel("Store", new() { Exact = true }).FillAsync("Corner Bakery");
         await Button("+ Add line").ClickAsync();
         await Button("Granola bars").ClickAsync();
@@ -58,10 +58,10 @@ public sealed class SpaSlice6JourneyTests(AppHostFixture appHost)
         await page.GetByLabel("Price", new() { Exact = true }).FillAsync("5.99");
         await Button("Save line").ClickAsync();
         await Button("Log purchase").ClickAsync();
-        await page.WaitForURLAsync("**/app/intake/session/*");
+        await page.WaitForURLAsync("**/intake/session/*");
         var manualUrl = page.Url;
         await page.GetByRole(AriaRole.Link, new() { Name = "Granola bars" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/pantry/products/*");
+        await page.WaitForURLAsync("**/pantry/products/*");
         var row = page.GetByRole(AriaRole.Row).Filter(new() { Has = page.Locator("a[href*='" + new Uri(manualUrl).AbsolutePath + "']") });
         await row.GetByRole(AriaRole.Button, new() { Name = "Amend" }).ClickAsync();
         await page.GetByLabel("Corrected quantity").FillAsync("3");

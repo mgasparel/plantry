@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Plantry.Planning.Application;
 using Plantry.Planning.Domain;
@@ -29,15 +29,19 @@ public sealed class MealPlanProductResolutionBatchingTests
         return client;
     }
 
-    [Fact(DisplayName = "GET /MealPlan: product dishes across 3+ meals resolve via exactly one week-wide batch call each")]
+    [Fact(DisplayName = "GET planner week: product dishes across 3+ meals resolve via exactly one week-wide batch call each")]
     public async Task ThreeMealsWithProductDishes_ResolvesInOneBatchEach()
     {
         await using var factory = new ProductBatchingFactory();
         var client = CreateClient(factory, ProductBatchingFixture.HouseholdId);
 
-        var response = await client.GetAsync("/MealPlan");
+        var response = await client.GetAsync("/api/v1/meal-plan/weeks/2026-03-09");
         response.EnsureSuccessStatusCode();
-        var html = await response.Content.ReadAsStringAsync();
+        var week = await response.Content.ReadFromJsonAsync<Plantry.Web.Api.PlannerWeek>(
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            {
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+            });
 
         // AC1: each resolver called at most once for the whole week load, regardless of how many
         // of the three meals (Breakfast, Lunch, Dinner) contain product dishes.
@@ -54,26 +58,20 @@ public sealed class MealPlanProductResolutionBatchingTests
         // AC3: Flour is planned in BOTH Breakfast and Lunch — the Distinct() union that feeds the
         // single batch call must not drop either occurrence's rendering. A single Assert.Contains
         // would stay green even if only one of the two occurrences resolved, so this counts both.
-        Assert.Equal(2, Regex.Matches(html, "<span class=\"md-name\">Flour</span>").Count);
-        // AC2: Sugar only appears in the third meal (Dinner) — proving the batch is week-wide, not
-        // just wide enough to cover two meals.
-        Assert.Contains("<span class=\"md-name\">Sugar</span>", html);
-
-        // Every product dish renders its real unit code, in every one of the three meals — the "?"
-        // fallback would appear if the week-wide dictionaries were empty or mis-keyed.
-        Assert.Contains("act-srv\">2 ea</span>", html);   // Breakfast: Flour, 2
-        Assert.Contains("act-srv\">1 ea</span>", html);   // Lunch: Flour, 1
-        Assert.Contains("act-srv\">1 g</span>", html);    // Dinner: Sugar, 1
-        Assert.DoesNotContain("act-srv\">2 ?</span>", html);
+        var dishes = week!.Cells.SelectMany(cell => cell.Meals).SelectMany(meal => meal.Dishes!).ToArray();
+        Assert.Equal(2, dishes.Count(d => d.Name == "Flour"));
+        Assert.Contains(dishes, d => d.Name == "Flour" && d.UnitCode == "ea" && d.Quantity == 2);
+        Assert.Contains(dishes, d => d.Name == "Flour" && d.UnitCode == "ea" && d.Quantity == 1);
+        Assert.Contains(dishes, d => d.Name == "Sugar" && d.UnitCode == "g" && d.Quantity == 1);
     }
 
-    [Fact(DisplayName = "GET /MealPlan: a week with zero product dishes performs zero product-resolution calls")]
+    [Fact(DisplayName = "GET planner week: a week with zero product dishes performs zero product-resolution calls")]
     public async Task ZeroProductDishes_PerformsZeroCalls()
     {
         await using var factory = new RecipeOnlyBatchingFactory();
         var client = CreateClient(factory, ProductBatchingFixture.HouseholdId);
 
-        var response = await client.GetAsync("/MealPlan");
+        var response = await client.GetAsync("/api/v1/meal-plan/weeks/2026-03-09");
         response.EnsureSuccessStatusCode();
 
         // AC4: no product dishes anywhere in the week -> zero product-resolution round trips.

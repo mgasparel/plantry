@@ -11,12 +11,12 @@ using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Web.Infrastructure;
-using Plantry.Web.Pages.Today;
+using Plantry.Web.Today;
 
 namespace Plantry.Tests.Web.Today;
 
 /// <summary>
-/// Null catalog-product reader (plantry-nlg4) shared by the <see cref="IndexModel"/> constructor
+/// Null catalog-product reader (plantry-nlg4) shared by the <see cref="TodayDashboardQuery"/> constructor
 /// helpers below — these tests never seed a product dish, so no method is expected to be called;
 /// each returns an empty/false result rather than throwing, matching the other Null* seam fakes
 /// in this file.
@@ -34,7 +34,7 @@ internal sealed class NullTodayCatalogProductReader : IMealPlanCatalogProductRea
 }
 
 /// <summary>
-/// L1 tests for <see cref="IndexModel"/>.
+/// L1 tests for <see cref="TodayDashboardQuery"/>.
 ///
 /// Covers two independent pieces of logic:
 /// <list type="bullet">
@@ -43,7 +43,7 @@ internal sealed class NullTodayCatalogProductReader : IMealPlanCatalogProductRea
 ///   intake sessions; false when any one of the three is non-empty.</item>
 /// </list>
 /// </summary>
-public sealed class TodayIndexModelTests
+public sealed class TodayTodayDashboardQueryTests
 {
     // ── BuildGreeting — time-of-day salutation ────────────────────────────────
 
@@ -53,7 +53,7 @@ public sealed class TodayIndexModelTests
     [InlineData(11)]
     public void BuildGreeting_MorningHours_ReturnsMorning(int hour)
     {
-        var result = IndexModel.BuildGreeting(hour, "Rivera household");
+        var result = TodayDashboardQuery.BuildGreeting(hour, "Rivera household");
         Assert.StartsWith("Good morning", result, StringComparison.Ordinal);
     }
 
@@ -63,7 +63,7 @@ public sealed class TodayIndexModelTests
     [InlineData(16)]
     public void BuildGreeting_AfternoonHours_ReturnsAfternoon(int hour)
     {
-        var result = IndexModel.BuildGreeting(hour, "Rivera household");
+        var result = TodayDashboardQuery.BuildGreeting(hour, "Rivera household");
         Assert.StartsWith("Good afternoon", result, StringComparison.Ordinal);
     }
 
@@ -73,7 +73,7 @@ public sealed class TodayIndexModelTests
     [InlineData(20)]
     public void BuildGreeting_EveningHours_ReturnsEvening(int hour)
     {
-        var result = IndexModel.BuildGreeting(hour, "Rivera household");
+        var result = TodayDashboardQuery.BuildGreeting(hour, "Rivera household");
         Assert.StartsWith("Good evening", result, StringComparison.Ordinal);
     }
 
@@ -84,14 +84,14 @@ public sealed class TodayIndexModelTests
     [InlineData(4)]
     public void BuildGreeting_NightHours_ReturnsGoodNight(int hour)
     {
-        var result = IndexModel.BuildGreeting(hour, "Rivera household");
+        var result = TodayDashboardQuery.BuildGreeting(hour, "Rivera household");
         Assert.StartsWith("Good night", result, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "BuildGreeting — includes household name when non-empty")]
     public void BuildGreeting_WithHouseholdName_IncludesName()
     {
-        var result = IndexModel.BuildGreeting(9, "Rivera household");
+        var result = TodayDashboardQuery.BuildGreeting(9, "Rivera household");
         Assert.Equal("Good morning, Rivera household.", result);
     }
 
@@ -100,7 +100,7 @@ public sealed class TodayIndexModelTests
     [InlineData("   ")]
     public void BuildGreeting_EmptyName_NoCommaNoName(string name)
     {
-        var result = IndexModel.BuildGreeting(9, name);
+        var result = TodayDashboardQuery.BuildGreeting(9, name);
         Assert.Equal("Good morning.", result);
         Assert.DoesNotContain(",", result, StringComparison.Ordinal);
     }
@@ -111,32 +111,32 @@ public sealed class TodayIndexModelTests
     public async Task IsColdStart_AllEmpty_IsTrue()
     {
         var model = BuildModel(hasStock: false, hasRecipes: false, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.True(model.IsColdStart);
+        var data = await model.LoadAsync();
+        Assert.True(data.IsColdStart);
     }
 
     [Fact(DisplayName = "IsColdStart — false when household has stock")]
     public async Task IsColdStart_HasStock_IsFalse()
     {
         var model = BuildModel(hasStock: true, hasRecipes: false, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.False(model.IsColdStart);
+        var data = await model.LoadAsync();
+        Assert.False(data.IsColdStart);
     }
 
     [Fact(DisplayName = "IsColdStart — false when household has recipes")]
     public async Task IsColdStart_HasRecipes_IsFalse()
     {
         var model = BuildModel(hasStock: false, hasRecipes: true, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.False(model.IsColdStart);
+        var data = await model.LoadAsync();
+        Assert.False(data.IsColdStart);
     }
 
     [Fact(DisplayName = "IsColdStart — false when household has a pending intake session")]
     public async Task IsColdStart_HasPendingIntake_IsFalse()
     {
         var model = BuildModel(hasStock: false, hasRecipes: false, hasPendingIntake: true);
-        await model.OnGetAsync();
-        Assert.False(model.IsColdStart);
+        var data = await model.LoadAsync();
+        Assert.False(data.IsColdStart);
     }
 
     // ── ShowTakeStockCta (J6/P4-9) ──────────────────────────────────────────────
@@ -145,24 +145,24 @@ public sealed class TodayIndexModelTests
     public async Task ShowTakeStockCta_NoStock_IsTrue()
     {
         var model = BuildModel(hasStock: false, hasRecipes: false, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.True(model.ShowTakeStockCta);
+        var data = await model.LoadAsync();
+        Assert.True(data.ShowTakeStockCta);
     }
 
     [Fact(DisplayName = "ShowTakeStockCta — true when household has recipes but no stock")]
     public async Task ShowTakeStockCta_HasRecipesButNoStock_IsTrue()
     {
         var model = BuildModel(hasStock: false, hasRecipes: true, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.True(model.ShowTakeStockCta);
+        var data = await model.LoadAsync();
+        Assert.True(data.ShowTakeStockCta);
     }
 
     [Fact(DisplayName = "ShowTakeStockCta — false once household has stock")]
     public async Task ShowTakeStockCta_HasStock_IsFalse()
     {
         var model = BuildModel(hasStock: true, hasRecipes: false, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.False(model.ShowTakeStockCta);
+        var data = await model.LoadAsync();
+        Assert.False(data.ShowTakeStockCta);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -173,7 +173,7 @@ public sealed class TodayIndexModelTests
     private static readonly IClock FixedClock =
         new FakeClock(new DateTimeOffset(2026, 6, 18, 9, 0, 0, TimeSpan.Zero));
 
-    private static IndexModel BuildModel(bool hasStock, bool hasRecipes, bool hasPendingIntake,
+    private static TodayDashboardQuery BuildModel(bool hasStock, bool hasRecipes, bool hasPendingIntake,
         IReadOnlyList<ExpiringSoonItem>? expiringSoon = null)
     {
         var tenant = new FakeStaticTenantContext(TestHousehold.Value);
@@ -208,7 +208,7 @@ public sealed class TodayIndexModelTests
             new Plantry.Tests.Web.Infrastructure.FakeDealStoreReader(),
             FixedClock);
 
-        return new IndexModel(new Plantry.Web.Today.TodayDashboardQuery(
+        return new TodayDashboardQuery(
             new FakeHouseholdRepository("Test Household"),
             stockRepo,
             sessionRepo,
@@ -226,7 +226,7 @@ public sealed class TodayIndexModelTests
             new Plantry.Tests.Web.Infrastructure.NullCookStatusReader(),
             new TodayStatsService(new Plantry.Tests.Web.Infrastructure.NullWasteJournalReader(), new MealPlanStreakQuery(mealPlanRepo), FixedClock),
             FixedClock,
-            tenant));
+            tenant);
     }
 
     private static PlanFulfillmentService BuildNullFulfillmentService() =>
@@ -267,7 +267,7 @@ public sealed class TodayIndexModelTests
         public Task<bool> AnyForHouseholdAsync(HouseholdId householdId, CancellationToken ct = default) =>
             Task.FromResult(hasStock);
 
-        // Unused by IndexModel:
+        // Unused by TodayDashboardQuery:
         public Task<List<Plantry.Pantry.Domain.ProductStock>> ListForHouseholdAsync(HouseholdId householdId, CancellationToken ct = default) =>
             Task.FromResult(new List<Plantry.Pantry.Domain.ProductStock>());
         public Task<Plantry.Pantry.Domain.ProductStock?> FindForUpdateAsync(HouseholdId householdId, Guid productId, CancellationToken ct = default) => Task.FromResult<Plantry.Pantry.Domain.ProductStock?>(null);
@@ -284,7 +284,7 @@ public sealed class TodayIndexModelTests
         public Task<bool> AnyForHouseholdAsync(HouseholdId householdId, CancellationToken ct = default) =>
             Task.FromResult(hasRecipes);
 
-        // Unused by IndexModel:
+        // Unused by TodayDashboardQuery:
         public Task<IReadOnlyList<Recipe>> ListForBrowseAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Recipe>>(Array.Empty<Recipe>());
         public Task<IReadOnlySet<RecipeId>> ListRecipeIdsWithPhotoAsync(CancellationToken ct = default) =>
@@ -308,7 +308,7 @@ public sealed class TodayIndexModelTests
         public Task<bool> HasPendingAsync(HouseholdId hid, CancellationToken ct = default) =>
             Task.FromResult(hasPendingIntake);
 
-        // Unused by IndexModel:
+        // Unused by TodayDashboardQuery:
         public Task<List<ImportSession>> ListPendingAsync(HouseholdId hid, CancellationToken ct = default) =>
             Task.FromResult(new List<ImportSession>());
         public Task AddAsync(ImportSession session, CancellationToken ct = default) => Task.CompletedTask;
@@ -421,7 +421,7 @@ public sealed class TodayIndexModelTests
 
 /// <summary>
 /// L4 model tests for the expiring-soon widget states on the Today page.
-/// Verifies that <see cref="IndexModel.ExpiringSoon"/> and <see cref="IndexModel.ExpiringUrgent"/>
+/// Verifies that <see cref="TodayDashboardQuery.ExpiringSoon"/> and <see cref="TodayDashboardQuery.ExpiringUrgent"/>
 /// drive the three widget render states correctly: onboard, all-clear, and populated.
 /// </summary>
 public sealed class ExpiringWidgetModelTests
@@ -432,7 +432,7 @@ public sealed class ExpiringWidgetModelTests
         new FakeClock2(new DateTimeOffset(2026, 6, 18, 9, 0, 0, TimeSpan.Zero));
     private static readonly DateOnly Today = new(2026, 6, 18);
 
-    private IndexModel BuildModel(
+    private TodayDashboardQuery BuildModel(
         bool hasStock, bool hasRecipes, bool hasPendingIntake,
         IReadOnlyList<ExpiringSoonItem>? expiringSoon = null)
     {
@@ -463,7 +463,7 @@ public sealed class ExpiringWidgetModelTests
             new Plantry.Tests.Web.Infrastructure.FakeDealStoreReader(),
             FixedClock);
 
-        return new IndexModel(new Plantry.Web.Today.TodayDashboardQuery(
+        return new TodayDashboardQuery(
             new FakeHouseholdRepo2("Test Household"),
             stockRepo,
             sessionRepo,
@@ -481,7 +481,7 @@ public sealed class ExpiringWidgetModelTests
             new Plantry.Tests.Web.Infrastructure.NullCookStatusReader(),
             new TodayStatsService(new Plantry.Tests.Web.Infrastructure.NullWasteJournalReader(), new MealPlanStreakQuery(mealPlanRepo), FixedClock),
             FixedClock,
-            tenant));
+            tenant);
     }
 
     private sealed class FixedExpiringSoonHorizon2 : IExpiringSoonHorizon
@@ -495,9 +495,9 @@ public sealed class ExpiringWidgetModelTests
     public async Task Widget_Onboard_IsColdStartTrue()
     {
         var model = BuildModel(hasStock: false, hasRecipes: false, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.True(model.IsColdStart);
-        Assert.Empty(model.ExpiringSoon);
+        var data = await model.LoadAsync();
+        Assert.True(data.IsColdStart);
+        Assert.Empty(data.ExpiringSoon);
     }
 
     // ── All-clear state ───────────────────────────────────────────────────────
@@ -507,10 +507,10 @@ public sealed class ExpiringWidgetModelTests
     {
         var model = BuildModel(hasStock: true, hasRecipes: false, hasPendingIntake: false,
             expiringSoon: []);
-        await model.OnGetAsync();
-        Assert.False(model.IsColdStart);
-        Assert.Empty(model.ExpiringSoon);
-        Assert.False(model.ExpiringUrgent);
+        var data = await model.LoadAsync();
+        Assert.False(data.IsColdStart);
+        Assert.Empty(data.ExpiringSoon);
+        Assert.False(data.ExpiringUrgent);
     }
 
     // ── Populated state ───────────────────────────────────────────────────────
@@ -525,10 +525,10 @@ public sealed class ExpiringWidgetModelTests
         };
         var model = BuildModel(hasStock: true, hasRecipes: true, hasPendingIntake: false,
             expiringSoon: items);
-        await model.OnGetAsync();
-        Assert.False(model.IsColdStart);
-        Assert.Equal(2, model.ExpiringSoon.Count);
-        Assert.False(model.ExpiringUrgent);
+        var data = await model.LoadAsync();
+        Assert.False(data.IsColdStart);
+        Assert.Equal(2, data.ExpiringSoon.Count);
+        Assert.False(data.ExpiringUrgent);
     }
 
     [Fact(DisplayName = "Widget — ExpiringUrgent=true when any item has DaysLeft <= 1")]
@@ -540,8 +540,8 @@ public sealed class ExpiringWidgetModelTests
         };
         var model = BuildModel(hasStock: true, hasRecipes: true, hasPendingIntake: false,
             expiringSoon: items);
-        await model.OnGetAsync();
-        Assert.True(model.ExpiringUrgent);
+        var data = await model.LoadAsync();
+        Assert.True(data.ExpiringUrgent);
     }
 
     [Fact(DisplayName = "Widget — ExpiringUrgent=true when an item is expired (IsExpired=true)")]
@@ -553,8 +553,8 @@ public sealed class ExpiringWidgetModelTests
         };
         var model = BuildModel(hasStock: true, hasRecipes: true, hasPendingIntake: false,
             expiringSoon: items);
-        await model.OnGetAsync();
-        Assert.True(model.ExpiringUrgent);
+        var data = await model.LoadAsync();
+        Assert.True(data.ExpiringUrgent);
     }
 
     // ── ExpiringSoon not loaded on cold start ─────────────────────────────────
@@ -564,10 +564,10 @@ public sealed class ExpiringWidgetModelTests
     {
         // Cold start: no stock, no recipes, no pending intake => IsColdStart=true, query skipped
         var model = BuildModel(hasStock: false, hasRecipes: false, hasPendingIntake: false);
-        await model.OnGetAsync();
-        Assert.True(model.IsColdStart);
+        var data = await model.LoadAsync();
+        Assert.True(data.IsColdStart);
         // ExpiringSoon stays empty — the query was never called
-        Assert.Empty(model.ExpiringSoon);
+        Assert.Empty(data.ExpiringSoon);
     }
 
     // ── Fakes ─────────────────────────────────────────────────────────────────
@@ -752,7 +752,7 @@ public sealed class ExpiringWidgetModelTests
 // ── BuildBannerSub unit tests ─────────────────────────────────────────────────
 
 /// <summary>
-/// Unit tests for <see cref="IndexModel.BuildBannerSub"/> — the relative-time formatter used
+/// Unit tests for <see cref="TodayDashboardQuery.BuildBannerSub"/> — the relative-time formatter used
 /// by the review-banner stack subtitle (plantry-yb6).
 ///
 /// <c>BuildBannerSub</c> is <c>internal static</c> in <c>Plantry.Web</c>; <c>Plantry.Tests.Web</c>
@@ -772,14 +772,14 @@ public sealed class BuildBannerSubTests
     [Fact(DisplayName = "BuildBannerSub — age < 1 minute → 'just now'")]
     public void BannerSub_AgeUnderOneMinute_JustNow()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromSeconds(45)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromSeconds(45)), Now);
         Assert.Equal("Receipt · just now", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 0 → 'just now'")]
     public void BannerSub_AgeZero_JustNow()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.Zero), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.Zero), Now);
         Assert.Equal("Receipt · just now", result);
     }
 
@@ -788,21 +788,21 @@ public sealed class BuildBannerSubTests
     [Fact(DisplayName = "BuildBannerSub — age = 1 minute → '1 minute ago' (singular)")]
     public void BannerSub_OneMinute_SingularMinute()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(1)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(1)), Now);
         Assert.Equal("Receipt · 1 minute ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 5 minutes → '5 minutes ago' (plural)")]
     public void BannerSub_FiveMinutes_PluralMinutes()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(5)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(5)), Now);
         Assert.Equal("Receipt · 5 minutes ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 59 minutes → minutes branch (not hours)")]
     public void BannerSub_FiftyNineMinutes_StillMinutesBranch()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(59)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(59)), Now);
         Assert.Equal("Receipt · 59 minutes ago", result);
     }
 
@@ -811,28 +811,28 @@ public sealed class BuildBannerSubTests
     [Fact(DisplayName = "BuildBannerSub — age = 60 minutes → '1 hour ago' (crossover to hours branch)")]
     public void BannerSub_SixtyMinutes_OneHourAgo()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(60)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromMinutes(60)), Now);
         Assert.Equal("Receipt · 1 hour ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 1 hour → '1 hour ago' (singular)")]
     public void BannerSub_OneHour_SingularHour()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromHours(1)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromHours(1)), Now);
         Assert.Equal("Receipt · 1 hour ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 3 hours → '3 hours ago' (plural)")]
     public void BannerSub_ThreeHours_PluralHours()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromHours(3)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromHours(3)), Now);
         Assert.Equal("Receipt · 3 hours ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 23 hours → hours branch (not days)")]
     public void BannerSub_TwentyThreeHours_StillHoursBranch()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromHours(23)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromHours(23)), Now);
         Assert.Equal("Receipt · 23 hours ago", result);
     }
 
@@ -841,14 +841,14 @@ public sealed class BuildBannerSubTests
     [Fact(DisplayName = "BuildBannerSub — age = 1 day → '1 day ago' (singular)")]
     public void BannerSub_OneDay_SingularDay()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromDays(1)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromDays(1)), Now);
         Assert.Equal("Receipt · 1 day ago", result);
     }
 
     [Fact(DisplayName = "BuildBannerSub — age = 2 days → '2 days ago' (plural)")]
     public void BannerSub_TwoDays_PluralDays()
     {
-        var result = IndexModel.BuildBannerSub(RowWithAge(TimeSpan.FromDays(2)), Now);
+        var result = TodayDashboardQuery.BuildBannerSub(RowWithAge(TimeSpan.FromDays(2)), Now);
         Assert.Equal("Receipt · 2 days ago", result);
     }
 }

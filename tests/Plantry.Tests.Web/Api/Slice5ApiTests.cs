@@ -78,7 +78,7 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         using var factory = new TakeStockVoidFailureFactory(TakeStockFixture.FlourId);
         var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
-        var csrf = await FetchCsrfAsync(client);
+        var csrf = Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client);
 
         var req = new HttpRequestMessage(
             HttpMethod.Put,
@@ -112,7 +112,7 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         using var factory = new TakeStockFragmentFactory();
         var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
-        var csrf = await FetchCsrfAsync(client);
+        var csrf = Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client);
 
         var req = new HttpRequestMessage(
             HttpMethod.Post,
@@ -147,7 +147,7 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         using var factory = new TakeStockConversionFactory();
         using var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
-        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await FetchCsrfAsync(client));
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client));
 
         var response = await client.PostAsJsonAsync(
             $"/api/v1/take-stock/locations/{TakeStockFixture.PantryLocId}/items",
@@ -173,7 +173,7 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         using var factory = new TakeStockNoLocationZeroCountFactory();
         using var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
-        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await FetchCsrfAsync(client));
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client));
         var product = TakeStockFixture.FlourId;
         var pantry = TakeStockFixture.PantryLocId;
         var fridge = TakeStockFixture.FridgeLocId;
@@ -212,7 +212,7 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         using var factory = new TakeStockFragmentFactory();
         using var client = factory.CreateAuthClient(TakeStockFixture.HouseholdAId);
-        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await FetchCsrfAsync(client));
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client));
 
         var response = await client.PostAsJsonAsync(
             $"/api/v1/take-stock/locations/{TakeStockFixture.PantryLocId}/items",
@@ -232,13 +232,4 @@ public sealed class Slice5ApiTests : IClassFixture<ApiAnonymousFactory>
         Assert.Equal(0, factory.CatalogWriter.CreateCalls);
     }
 
-    private static async Task<string> FetchCsrfAsync(HttpClient client)
-    {
-        var pageResp = await client.GetAsync($"/pantry/take-stock/{TakeStockFixture.PantryLocId}");
-        pageResp.EnsureSuccessStatusCode();
-        var html = await pageResp.Content.ReadAsStringAsync();
-        var match = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
-        Assert.True(match.Success, "No antiforgery token found on Take Stock walk page.");
-        return match.Groups[1].Value;
-    }
 }

@@ -3,7 +3,7 @@ using Plantry.Planning.Application;
 using Plantry.Planning.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
-using Plantry.Web.Pages.Today;
+using Plantry.Web.Today;
 using Xunit;
 
 namespace Plantry.Tests.Web.Today;

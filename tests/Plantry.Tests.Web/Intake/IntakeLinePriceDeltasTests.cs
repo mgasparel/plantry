@@ -1,6 +1,6 @@
 using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
-using Plantry.Web.Pages.Intake;
+using Plantry.Web.Intake;
 using Xunit;
 
 namespace Plantry.Tests.Web.Intake;

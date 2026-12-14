@@ -1,7 +1,7 @@
 namespace Plantry.Web.Dev;
 
 /// <summary>
-/// The /Dev component gallery is a development aid, not a product surface — it must never be
+/// The /Dev tools and destructive maintenance endpoints must never be
 /// reachable outside Development, regardless of how a deployed environment is configured.
 /// </summary>
 public sealed class DevPagesGateMiddleware(RequestDelegate next, IWebHostEnvironment env)

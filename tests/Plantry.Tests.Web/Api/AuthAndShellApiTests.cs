@@ -116,16 +116,37 @@ public sealed class AuthAndShellApiTests : IClassFixture<ApiAnonymousFactory>
         Assert.Equal("already_authenticated", doc.RootElement.GetProperty("errorCode").GetString());
     }
 
-    [Fact]
-    public async Task Legacy_account_access_denied_route_renders_200_instead_of_404()
+    [Theory]
+    [InlineData("/Account/AccessDenied", "/access-denied")]
+    [InlineData("/Account/Join?token=a%2Bb", "/join?token=a%2Bb")]
+    [InlineData("/app", "/")]
+    [InlineData("/app/settings/meal-slots?a=1", "/settings/meal-slots?a=1")]
+    [InlineData("/MealPlan?week=2026-06-15", "/meal-plan?week=2026-06-15")]
+    public async Task Bookmarks_redirect_locally(string path, string expected)
     {
-        using var client = _anonFactory.CreateClient();
+        using var client = _anonFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(expected, response.Headers.Location?.OriginalString);
+    }
 
-        var resp = await client.GetAsync("/Account/AccessDenied");
-
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var html = await resp.Content.ReadAsStringAsync();
-        Assert.Contains("Access denied", html);
+    [Theory]
+    [InlineData("/api/v1/missing")]
+    [InlineData("/spa/missing.js")]
+    [InlineData("/Import")]
+    [InlineData("/Import/Products")]
+    [InlineData("/app/assets/missing.js")]
+    [InlineData("/Import/Grocy")]
+    [InlineData("/app/import")]
+    [InlineData("/app//example.org")]
+    [InlineData("/dev/endpoints")]
+    [InlineData("/Dev/Registry")]
+    public async Task Unknown_and_retired_paths_do_not_serve_the_application(string path)
+    {
+        using var client = _anonFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.NotEqual("text/html", response.Content.Headers.ContentType?.MediaType);
     }
 }
 

@@ -121,14 +121,9 @@ export function AppShell() {
 
         <div className={styles.footer}>
           {session?.isDevelopment ? (
-            <>
-              <a href="/Dev" className={styles.navLink}>
-                Components (Legacy Dev)
-              </a>
-              <a href="/Import" className={styles.navLink}>
-                Grocy Import (Legacy)
-              </a>
-            </>
+            <Link to="/dev/endpoints" className={styles.navLink}>
+              Developer tools
+            </Link>
           ) : null}
           <NavLink
             to="/settings"

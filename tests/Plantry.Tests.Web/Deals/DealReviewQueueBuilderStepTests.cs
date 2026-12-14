@@ -1,6 +1,6 @@
 using Plantry.Market.Application;
 using Plantry.Market.Domain;
-using Plantry.Web.Pages.Deals;
+using Plantry.Web.Deals;
 using Xunit;
 
 namespace Plantry.Tests.Web.Deals;

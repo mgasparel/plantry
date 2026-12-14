@@ -1,4 +1,4 @@
-using Plantry.Web.Pages.Shared;
+using Plantry.Web.Display;
 
 namespace Plantry.Tests.Web.Formatting;
 

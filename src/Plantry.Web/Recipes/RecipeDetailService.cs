@@ -4,7 +4,6 @@ using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.Planning.Application;
-using Plantry.Web.Pages.Recipes;
 
 namespace Plantry.Web.Recipes;
 
@@ -80,7 +79,7 @@ public sealed class RecipeDetailService(
         // Server-compute the add-to-shopping button label states from the true delta between the
         // recipe's shortfall/required sets and its existing contribution slice (plantry-gsj).
         FulfilmentCard = await BuildCardModelAsync(
-            recipe, desired, effectiveLines, ingredientGroups, fulfillment, oob: false, summary: null, ct);
+            recipe, desired, effectiveLines, ingredientGroups, fulfillment, summary: null, ct);
 
         // Missing-price ingredient names for the cost-stat popover (plantry-zxo4): resolved from the
         // ingredient rows already built above, not a fresh Catalog read.
@@ -173,7 +172,7 @@ public sealed class RecipeDetailService(
         var ingredientGroups = await BuildIngredientGroupsAsync(
             recipe, productLookup, unitLookup, unitStyles, expandedLines, fulfillment, displayQuantities, ct);
         var vm = await BuildCardModelAsync(
-            recipe, desiredServings, effectiveLines, ingredientGroups, fulfillment, oob: outcome is null, summary: outcome, ct);
+            recipe, desiredServings, effectiveLines, ingredientGroups, fulfillment, summary: outcome, ct);
 
         return vm;
     }
@@ -236,7 +235,6 @@ public sealed class RecipeDetailService(
         IReadOnlyList<EffectiveIngredient> effectiveLines,
         IReadOnlyList<IngredientGroupView> ingredientGroups,
         ExpandedFulfillmentResult fulfillment,
-        bool oob,
         ShoppingSyncOutcome? summary,
         CancellationToken ct)
     {
@@ -271,7 +269,6 @@ public sealed class RecipeDetailService(
             DefaultServings: recipe.DefaultServings,
             Fulfillment: fulfillment,
             IngredientGroups: ingredientGroups,
-            Oob: oob,
             MissingButton: new AddButtonView(missingTargets.Count > 0, missingLabel.State, missingLabel.PendingLines),
             AllButton: new AddButtonView(allTargets.Count > 0, allLabel.State, allLabel.PendingLines),
             Summary: summary);
@@ -725,19 +722,13 @@ public sealed record MissingPriceIngredientView(Guid ProductId, string ProductNa
 /// <param name="ShowHouseholdLine">
 /// True only when the household has more than one member AND at least one of them has rated (epic:
 /// "single-member household: no household line at all"; ticket: "no ratings anywhere: just the input
-/// with 'Tap to rate' hint"). The <c>_RecipeRatingHouseholdSummary</c> partial's wrapper element is
-/// ALWAYS rendered (even when this is false) so an OOB swap from <see cref="RecipeDetailService.RateAsync"/>
-/// always has a matching id to target — mirrors the <c>DetailsFulfilmentCardModel.Oob</c> pattern.
+/// with 'Tap to rate' hint").
 /// </param>
 /// <param name="HouseholdAvg">Household average (1dp); null when <see cref="RatedCount"/> is zero.</param>
 /// <param name="RatedCount">Count of participants (household members ∪ any rater outside the current directory) who have rated.</param>
 /// <param name="MemberCount">Total participant count — the "of M" in "household average · N of M rated".</param>
 /// <param name="IncludesMe">True when the current user's own rating is part of the average — selects the pill's --in (warm) vs --out (grey ghost) flavour.</param>
 /// <param name="Breakdown">The per-member rows the popover lists, "You" first (see <see cref="GetRecipeRatingBreakdownQuery"/>).</param>
-/// <param name="Oob">
-/// Set <c>true</c> only by <see cref="RecipeDetailService.RateAsync"/> so the partial's wrapper carries
-/// <c>hx-swap-oob="true"</c> during the fragment response; <c>false</c> on the initial full-page render.
-/// </param>
 public sealed record RecipeRatingView(
     int MyStars,
     bool ShowHouseholdLine,
@@ -745,8 +736,7 @@ public sealed record RecipeRatingView(
     int RatedCount,
     int MemberCount,
     bool IncludesMe,
-    IReadOnlyList<RecipeRatingBreakdownRow> Breakdown,
-    bool Oob = false);
+    IReadOnlyList<RecipeRatingBreakdownRow> Breakdown);
 
 /// <summary>A resolved tag pill for the detail view.</summary>
 public sealed record TagView(Guid Id, string? Name);
@@ -854,27 +844,13 @@ public sealed record DirectionBlock(
 public enum DirectionBlockKind { Step, Section }
 
 /// <summary>
-/// View model for the <c>_DetailsFulfilmentCard</c> partial (recipes-journeys.md J3).
-/// Carries the fulfillment result recomputed at the requested servings, plus the full ingredient
-/// group list (with updated per-line statuses) for the OOB ingredient-rows swap.
-/// <para>
-/// <see cref="Oob"/> controls whether <c>#rd-ing-rows</c> is emitted with
-/// <c>hx-swap-oob="true"</c>. Set to <c>true</c> only in the htmx partial handler
-/// (<see cref="RecipeDetailService.CardAsync"/>) so the OOB swap fires during a
-/// fragment response. On the initial full-page render the flag is <c>false</c>, which
-/// produces a clean inline block without the OOB attribute — htmx never processes
-/// <c>hx-swap-oob</c> on elements already present in the initial DOM, so omitting it
-/// prevents a visible duplicate ingredient list appearing in the rail.
-/// Mirrors the <c>Model.Oob</c> pattern used by <c>_PantrySuggestions.cshtml</c> and
-/// <c>_ShoppingSummary.cshtml</c>.
-/// </para>
+/// Fulfillment and per-ingredient statuses at the requested serving count.
 /// </summary>
 public sealed record DetailsFulfilmentCardModel(
     Guid RecipeId,
     int DefaultServings,
     ExpandedFulfillmentResult Fulfillment,
     IReadOnlyList<IngredientGroupView> IngredientGroups,
-    bool Oob = false,
     AddButtonView? MissingButton = null,
     AddButtonView? AllButton = null,
     ShoppingSyncOutcome? Summary = null);

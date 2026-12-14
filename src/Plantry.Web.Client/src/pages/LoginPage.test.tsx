@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext';
-import { LoginPage } from './LoginPage';
+import { LoginPage, localReturnPath } from './LoginPage';
 
 describe('LoginPage', () => {
   afterEach(() => {
@@ -60,5 +60,15 @@ describe('LoginPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.');
+  });
+});
+
+describe('safe login destinations', () => {
+  it.each(['//other.example', '/\\other.example', '/x/..//other.example', '/\t/other.example', 'https://other.example', '/Account/Login', '/app/login'])('rejects %s', value => {
+    expect(localReturnPath(value)).toBe('/today');
+  });
+
+  it.each(['/MealPlan?week=2026-06-15#dinner', '/app/settings?tab=1#profile', '/recipes'])('preserves %s', value => {
+    expect(localReturnPath(value)).toBe(value);
   });
 });

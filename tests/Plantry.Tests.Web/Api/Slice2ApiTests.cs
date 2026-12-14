@@ -15,7 +15,6 @@ using Plantry.SharedKernel.Domain;
 using Plantry.Tests.Web.Infrastructure;
 using Plantry.Web.Api;
 using Plantry.Web.Catalog;
-using Plantry.Web.Pages.Catalog.Products;
 using Xunit;
 
 namespace Plantry.Tests.Web.Api;
@@ -76,7 +75,7 @@ public sealed class Slice2ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         await using var factory = new Slice2AuthenticatedFactory();
         using var client = CreateAuthedClient(factory);
-        var csrf = await FetchCsrfAsync(client);
+        var csrf = Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client);
 
         // Create Count unit with factor 5 -> coerced to 1
         var createResp = await SendJsonAsync(
@@ -110,7 +109,7 @@ public sealed class Slice2ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         await using var factory = new Slice2AuthenticatedFactory();
         using var client = CreateAuthedClient(factory);
-        var csrf = await FetchCsrfAsync(client);
+        var csrf = Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client);
 
         var c1 = await (await SendJsonAsync(
             client, HttpMethod.Post, "/api/v1/catalog/categories", csrf,
@@ -155,7 +154,7 @@ public sealed class Slice2ApiTests : IClassFixture<ApiAnonymousFactory>
     {
         await using var factory = new Slice2AuthenticatedFactory();
         using var client = CreateAuthedClient(factory);
-        var csrf = await FetchCsrfAsync(client);
+        var csrf = Infrastructure.TestAuthHandler.CsrfToken(factory.Services, client);
 
         // Currency rejects uncurated code
         var badCurrency = await SendJsonAsync(
@@ -243,15 +242,6 @@ public sealed class Slice2ApiTests : IClassFixture<ApiAnonymousFactory>
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, factory.HouseholdId.Value.ToString());
         return client;
-    }
-
-    private static async Task<string> FetchCsrfAsync(HttpClient client)
-    {
-        var html = await client.GetStringAsync("/Catalog/Categories");
-        var match = System.Text.RegularExpressions.Regex.Match(
-            html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
-        Assert.True(match.Success, "Could not find antiforgery token on /Catalog/Categories");
-        return match.Groups[1].Value;
     }
 
     private static async Task<HttpResponseMessage> SendJsonAsync<T>(

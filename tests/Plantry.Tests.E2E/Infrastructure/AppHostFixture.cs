@@ -50,7 +50,7 @@ public sealed class AppHostFixture : IAsyncLifetime
             postgresResource.Annotations.Remove(mount);
 
         // Swap the real Gemini receipt parser for a deterministic, no-network, no-API-key fake on the
-        // web process — so the intake E2E journey (ReceiptIntakeJourneyTests) never hits a live AI call
+        // web process — so the intake E2E journey (SpaSlice6JourneyTests) never hits a live AI call
         // and CI needs no OpenRouter secret. This honours the AI:UseFakeParser seam in Program.cs and is
         // confined to the test AppHost; production always wires the real parser. (Env key uses '__' as the
         // .NET configuration section delimiter for "AI:UseFakeParser".)
@@ -62,7 +62,7 @@ public sealed class AppHostFixture : IAsyncLifetime
             .WithEnvironment("AI__UseFakeParser", "true")
             .WithEnvironment("Testing__FixedUtcNow", FixedUtcNow.ToString("O"))
             // Keep the deterministic canned StubFlyerSourceAdapter for the Stores & Deals journey
-            // (StoresAndDealsJourneyTests) so no live Flipp call is made in CI. Honours the
+            // (SpaSlice2JourneyTests) so no live Flipp call is made in CI. Honours the
             // Deals:UseStubFlyerSource seam in Program.cs; confined to the test AppHost (production wires
             // the real Flipp FlyerSource). ('__' is the .NET config section delimiter for "Deals:UseStubFlyerSource".)
             .WithEnvironment("Deals__UseStubFlyerSource", "true");
@@ -88,12 +88,13 @@ public sealed class AppHostFixture : IAsyncLifetime
         {
             try
             {
-                var r = await http.GetAsync("/Account/Login");
-                if ((int)r.StatusCode < 500) break;
+                var r = await http.GetAsync("/login");
+                if (r.IsSuccessStatusCode) return;
             }
             catch { }
             await Task.Delay(TimeSpan.FromSeconds(2));
         }
+        throw new TimeoutException("The built SPA was unavailable at /login. Run npm --prefix src/Plantry.Web.Client run build first.");
     }
 
     public async Task DisposeAsync() => await _app.DisposeAsync();

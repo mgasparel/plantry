@@ -19,16 +19,16 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        await page.GotoAsync($"{appHost.BaseUrl}/app/register");
+        await page.GotoAsync($"{appHost.BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync($"Recipes {suffix}");
         await page.GetByLabel("Your name").FillAsync("Taylor");
         await page.GetByLabel("Email").FillAsync($"recipe-{suffix}@test.local");
         await page.GetByLabel("Password (at least 8 characters)").FillAsync("testpass1");
         await Button("Create household").ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
 
 
-        await page.GotoAsync($"{appHost.BaseUrl}/app/recipes");
+        await page.GotoAsync($"{appHost.BaseUrl}/recipes");
         await Link("New recipe").ClickAsync();
         await page.GetByLabel("Recipe name").FillAsync("Tomato sauce");
         await page.GetByLabel("Servings", new() { Exact = true }).FillAsync("2");
@@ -47,7 +47,7 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await Button("Add all").ClickAsync();
         await Expect(Button("Added").First).ToBeDisabledAsync();
 
-        await page.GotoAsync($"{appHost.BaseUrl}/app/recipes/new");
+        await page.GotoAsync($"{appHost.BaseUrl}/recipes/new");
         await page.GetByLabel("Recipe name").FillAsync("Soup");
         await Button("Include recipe").ClickAsync();
         await page.GetByLabel("Search recipes").FillAsync("Tomato");
@@ -66,7 +66,7 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await page.GetByLabel("Quantity to store").FillAsync("1");
         await Button("Confirm cook").ClickAsync();
         await page.WaitForURLAsync(soup);
-        await page.GotoAsync($"{appHost.BaseUrl}/app/pantry");
+        await page.GotoAsync($"{appHost.BaseUrl}/pantry");
         await Expect(page.GetByText("Soup", new() { Exact = false }).First).ToBeVisibleAsync();
 
         // Moving an inclusion into the filling must persist its new heading and shared ordinal.

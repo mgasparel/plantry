@@ -19,12 +19,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Grocy\Fixtures\*.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\src\Plantry.SharedKernel\Plantry.SharedKernel.csproj" />
     <ProjectReference Include="..\..\src\Plantry.Identity\Plantry.Identity.csproj" />
     <ProjectReference Include="..\..\src\Plantry.Pantry\Plantry.Pantry.csproj" />
@@ -36,7 +30,6 @@
     <ProjectReference Include="..\..\src\Plantry.Recipes\Plantry.Recipes.csproj" />
     <ProjectReference Include="..\..\src\Plantry.Recipes.Infrastructure\Plantry.Recipes.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Plantry.Planning.Infrastructure\Plantry.Planning.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Migration.Grocy\Plantry.Migration.Grocy.csproj" />
     <ProjectReference Include="..\..\src\Plantry.Composition\Plantry.Composition.csproj" />
     <!-- plantry-g3da.9 (ADR-024, ratified option B): Dismissal/HousekeepingDbContext moved out of
          Plantry.Web into Plantry.Composition.Infrastructure, the read layer's persistence home —

@@ -5,8 +5,7 @@ using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Deals;
-using Plantry.Web.Pages.Shared;
+using Plantry.Web.Display;
 
 namespace Plantry.Web.Deals;
 
@@ -46,10 +45,9 @@ public sealed record BulkDealActionOutcome(
     string? ToastMessage);
 
 /// <summary>
-/// Shared Web-layer Deal Review orchestration service lifted from <c>Pages/Deals/Review.cshtml.cs</c>.
+/// Coordinates household deal reviews.
 /// Preserves every invariant (server-side SuggestedProductId, duplicate-sibling cleanup, exact-flyer bulk
-/// scoping, unit comparability check, and session-scoped Step 1 check/demotion state) across both legacy
-/// Razor Pages and <c>/api/v1/deals/review/*</c> Minimal APIs.
+/// scoping, unit comparability check, and session-scoped Step 1 check/demotion state) for <c>/api/v1/deals/review/*</c> Minimal APIs.
 /// </summary>
 public sealed class DealReviewService(
     ReviewDeals reviewDeals,

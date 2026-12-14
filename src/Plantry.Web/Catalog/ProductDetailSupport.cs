@@ -3,13 +3,11 @@ using Plantry.Pantry.Domain;
 using Plantry.Recipes.Application;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
-using Plantry.Web.Pages.Catalog.Products;
 
 namespace Plantry.Web.Catalog;
 
 /// <summary>
-/// Shared tri-state expiry policy mapping lifted out of <see cref="DetailModel"/> so both the
-/// legacy Razor Page and <c>/api/v1/catalog/products/{id}</c> share one source of truth.
+/// Tri-state expiry policy mapping for catalog product details.
 /// </summary>
 public static class ProductExpiryModeMapper
 {
@@ -136,7 +134,7 @@ public static class ProductExpiryModeMapper
 
 /// <summary>
 /// Best-effort retro-apply of deferred unit-gap consume lines after a product conversion lands or is
-/// promoted (plantry-qll2.6). Lifted from <see cref="DetailModel"/> so both Razor and JSON APIs share it.
+/// promoted (plantry-qll2.6).
 /// </summary>
 public sealed class DeferredUnitGapRunner(
     ApplyDeferredUnitGaps deferredUnitGaps,
@@ -161,7 +159,7 @@ public sealed class DeferredUnitGapRunner(
 
 /// <summary>
 /// Builds the display-ready substitution rows touching a catalog product from that product's point of
-/// view. Lifted from <see cref="DetailModel"/> so both Razor and JSON APIs share one projection.
+/// view.
 /// </summary>
 public sealed class ProductSubstitutionViewBuilder(
     ISubstitutionReader substitutionReader,

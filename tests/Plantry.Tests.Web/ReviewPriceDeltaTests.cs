@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Plantry.Market.Domain;
 using Plantry.SharedKernel;
@@ -39,9 +40,9 @@ public sealed class ReviewPriceDeltaTests
 
         var client = f.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
-        var html = await (await client.GetAsync($"/Intake/Review/{f.SessionAId}")).Content.ReadAsStringAsync();
-
-        var eggsLine = ExtractLine(html, "FREE RANGE EGGS");
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/v1/intake/sessions/{f.SessionAId}/review");
+        var eggsLine = review.GetProperty("lines").EnumerateArray().Single(entry =>
+            entry.GetProperty("line").GetProperty("receiptText").GetString() == "FREE RANGE EGGS");
         Assert.Equal(0.12m, eggsLine.GetProperty("line").GetProperty("priceDeltaPercent").GetDecimal());
     }
 
@@ -53,9 +54,9 @@ public sealed class ReviewPriceDeltaTests
 
         var client = f.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
-        var html = await (await client.GetAsync($"/Intake/Review/{f.SessionAId}")).Content.ReadAsStringAsync();
-
-        var eggsLine = ExtractLine(html, "FREE RANGE EGGS");
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/v1/intake/sessions/{f.SessionAId}/review");
+        var eggsLine = review.GetProperty("lines").EnumerateArray().Single(entry =>
+            entry.GetProperty("line").GetProperty("receiptText").GetString() == "FREE RANGE EGGS");
         Assert.Equal(JsonValueKind.Null, eggsLine.GetProperty("line").GetProperty("priceDeltaPercent").ValueKind);
     }
 
@@ -72,7 +73,7 @@ public sealed class ReviewPriceDeltaTests
         f.UnitPriceCalculator.ReturnValue = 1.84m; // (1.84 - 2.00) / 2.00 = -0.08
 
         var milkLineId = f.SessionA.Lines.Single(l => l.ReceiptText == "WHOLE MILK 2L").Id.Value;
-        var root = await ReviewBoundaryTests.PostSaveLineAsync(f, new
+        var root = await EditAsync(f, HttpMethod.Put, $"/lines/{milkLineId}", new
         {
             lineId = milkLineId, createNew = false, productId = ReviewSessionFixture.MilkProductId,
             quantity = 2m, unitId = ReviewSessionFixture.LitreUnitId, locationId = ReviewSessionFixture.FridgeLocationId,
@@ -106,9 +107,9 @@ public sealed class ReviewPriceDeltaTests
 
         var client = f.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
-        var html = await (await client.GetAsync($"/Intake/Review/{f.SessionAId}")).Content.ReadAsStringAsync();
-
-        var eggsLine = ExtractLine(html, "FREE RANGE EGGS");
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/v1/intake/sessions/{f.SessionAId}/review");
+        var eggsLine = review.GetProperty("lines").EnumerateArray().Single(entry =>
+            entry.GetProperty("line").GetProperty("receiptText").GetString() == "FREE RANGE EGGS");
         Assert.True(eggsLine.GetProperty("line").GetProperty("dealHit").GetBoolean());
     }
 
@@ -132,9 +133,9 @@ public sealed class ReviewPriceDeltaTests
 
         var client = f.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
-        var html = await (await client.GetAsync($"/Intake/Review/{f.SessionAId}")).Content.ReadAsStringAsync();
-
-        var eggsLine = ExtractLine(html, "FREE RANGE EGGS");
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/v1/intake/sessions/{f.SessionAId}/review");
+        var eggsLine = review.GetProperty("lines").EnumerateArray().Single(entry =>
+            entry.GetProperty("line").GetProperty("receiptText").GetString() == "FREE RANGE EGGS");
         Assert.False(eggsLine.GetProperty("line").GetProperty("dealHit").GetBoolean());
     }
 
@@ -159,7 +160,7 @@ public sealed class ReviewPriceDeltaTests
         f.UnitPriceCalculator.ReturnValue = 1.99m; // at-or-below the 2.00 deal price → qualifies
 
         var milkLineId = f.SessionA.Lines.Single(l => l.ReceiptText == "WHOLE MILK 2L").Id.Value;
-        var root = await ReviewBoundaryTests.PostSaveLineAsync(f, new
+        var root = await EditAsync(f, HttpMethod.Put, $"/lines/{milkLineId}", new
         {
             lineId = milkLineId, createNew = false, productId = ReviewSessionFixture.MilkProductId,
             quantity = 2m, unitId = ReviewSessionFixture.LitreUnitId, locationId = ReviewSessionFixture.FridgeLocationId,
@@ -189,7 +190,7 @@ public sealed class ReviewPriceDeltaTests
         f.UnitPriceCalculator.ReturnValue = 2.24m; // above the 2.00 deal price by more than the 1% tolerance
 
         var milkLineId = f.SessionA.Lines.Single(l => l.ReceiptText == "WHOLE MILK 2L").Id.Value;
-        var root = await ReviewBoundaryTests.PostSaveLineAsync(f, new
+        var root = await EditAsync(f, HttpMethod.Put, $"/lines/{milkLineId}", new
         {
             lineId = milkLineId, createNew = false, productId = ReviewSessionFixture.MilkProductId,
             quantity = 2m, unitId = ReviewSessionFixture.LitreUnitId, locationId = ReviewSessionFixture.FridgeLocationId,
@@ -224,9 +225,9 @@ public sealed class ReviewPriceDeltaTests
 
         var client = f.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
-        var html = await (await client.GetAsync($"/Intake/Review/{f.SessionAId}")).Content.ReadAsStringAsync();
-
-        var eggsLine = ExtractLine(html, "FREE RANGE EGGS");
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/v1/intake/sessions/{f.SessionAId}/review");
+        var eggsLine = review.GetProperty("lines").EnumerateArray().Single(entry =>
+            entry.GetProperty("line").GetProperty("receiptText").GetString() == "FREE RANGE EGGS");
         Assert.True(eggsLine.GetProperty("line").GetProperty("dealHit").GetBoolean());
     }
 
@@ -249,9 +250,9 @@ public sealed class ReviewPriceDeltaTests
 
         var client = f.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
-        var html = await (await client.GetAsync($"/Intake/Review/{f.SessionAId}")).Content.ReadAsStringAsync();
-
-        var eggsLine = ExtractLine(html, "FREE RANGE EGGS");
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/v1/intake/sessions/{f.SessionAId}/review");
+        var eggsLine = review.GetProperty("lines").EnumerateArray().Single(entry =>
+            entry.GetProperty("line").GetProperty("receiptText").GetString() == "FREE RANGE EGGS");
         Assert.False(eggsLine.GetProperty("line").GetProperty("dealHit").GetBoolean());
     }
 
@@ -270,7 +271,7 @@ public sealed class ReviewPriceDeltaTests
         // WHOLE MILK 2L is Pending, High-confidence, with a complete server-side prefill — the same
         // qualifying line ReviewBoundaryTests' ConfirmLines tests use.
         var milkLineId = f.SessionA.Lines.Single(l => l.ReceiptText == "WHOLE MILK 2L").Id.Value;
-        var root = await ReviewBoundaryTests.PostJsonHandlerAsync(f, "ConfirmLines", new
+        var root = await EditAsync(f, HttpMethod.Post, "/lines/confirm-bulk", new
         {
             lineIds = new[] { milkLineId },
         });
@@ -298,7 +299,7 @@ public sealed class ReviewPriceDeltaTests
 
         // Resolve the milk line with NO store resolvable (fixture merchant "Test Grocer") — no hit yet.
         var milkLineId = f.SessionA.Lines.Single(l => l.ReceiptText == "WHOLE MILK 2L").Id.Value;
-        var saveRoot = await ReviewBoundaryTests.PostSaveLineAsync(f, new
+        var saveRoot = await EditAsync(f, HttpMethod.Put, $"/lines/{milkLineId}", new
         {
             lineId = milkLineId, createNew = false, productId = ReviewSessionFixture.MilkProductId,
             quantity = 2m, unitId = ReviewSessionFixture.LitreUnitId, locationId = ReviewSessionFixture.FridgeLocationId,
@@ -307,7 +308,7 @@ public sealed class ReviewPriceDeltaTests
         Assert.False(saveRoot.GetProperty("dealHit").GetBoolean());
 
         // Correct the header to the deal's store: the response must carry the recomputed stats.
-        var root = await ReviewBoundaryTests.PostJsonHandlerAsync(f, "CorrectHeader", new
+        var root = await EditAsync(f, HttpMethod.Patch, "/header", new
         {
             merchantText = "Fresh Mart", selectedStoreId = ReviewSessionFixture.FreshMartStoreId,
             purchaseDate = "2026-06-15", purchaseTime = "14:30",
@@ -337,7 +338,7 @@ public sealed class ReviewPriceDeltaTests
             "Fresh Mart", ReviewSessionFixture.FreshMartStoreId,
             new DateOnly(2026, 6, 15), new TimeOnly(14, 30), SystemClock.Instance);
         var milkLineId = f.SessionA.Lines.Single(l => l.ReceiptText == "WHOLE MILK 2L").Id.Value;
-        var saveRoot = await ReviewBoundaryTests.PostSaveLineAsync(f, new
+        var saveRoot = await EditAsync(f, HttpMethod.Put, $"/lines/{milkLineId}", new
         {
             lineId = milkLineId, createNew = false, productId = ReviewSessionFixture.MilkProductId,
             quantity = 2m, unitId = ReviewSessionFixture.LitreUnitId, locationId = ReviewSessionFixture.FridgeLocationId,
@@ -347,7 +348,7 @@ public sealed class ReviewPriceDeltaTests
 
         // Correct the store AWAY (unknown merchant, no explicit pick): the previously-true marker must be
         // actively cleared in the response, not left stale until a full page load.
-        var root = await ReviewBoundaryTests.PostJsonHandlerAsync(f, "CorrectHeader", new
+        var root = await EditAsync(f, HttpMethod.Patch, "/header", new
         {
             merchantText = "Test Grocer", selectedStoreId = (Guid?)null,
             purchaseDate = "2026-06-15", purchaseTime = "14:30",
@@ -358,9 +359,16 @@ public sealed class ReviewPriceDeltaTests
         Assert.False(entry.GetProperty("dealHit").GetBoolean());
     }
 
-    /// <summary>Finds one line's hydration entry by its <c>receiptText</c> via the shared
-    /// <see cref="ReviewFragmentSnapshotTests"/> scrape helpers (single copy of the regex-and-parse).</summary>
-    private static JsonElement ExtractLine(string html, string receiptText) =>
-        ReviewFragmentSnapshotTests.FindLine(
-            ReviewFragmentSnapshotTests.ExtractHydrationRoot(html).GetProperty("lines"), receiptText);
+    private static async Task<JsonElement> EditAsync(ReviewFragmentFactory factory, HttpMethod method, string suffix, object payload)
+    {
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
+        using var request = new HttpRequestMessage(method, $"/api/v1/intake/sessions/{factory.SessionAId}{suffix}")
+        {
+            Content = JsonContent.Create(payload)
+        };
+        using var response = await client.SendAsync(request);
+        return await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+    }
 }

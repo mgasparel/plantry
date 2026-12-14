@@ -7,7 +7,6 @@ using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Web.Catalog;
-using Plantry.Web.Pages.Catalog.Products;
 
 namespace Plantry.Web.Api;
 
@@ -529,10 +528,10 @@ internal static class CatalogEndpoints
         return errors;
     }
 
-    private static bool IsSortedCategoryRequest(string? sort) =>
+    internal static bool IsSortedCategoryRequest(string? sort) =>
         sort is "name" or "name-desc" or "expiry" or "expiry-desc";
 
-    private static IReadOnlyList<Category> ApplyCategorySort(IReadOnlyList<Category> active, string? sort) =>
+    internal static IReadOnlyList<Category> ApplyCategorySort(IReadOnlyList<Category> active, string? sort) =>
         sort switch
         {
             "name" => active.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.SortOrder).ToList(),

@@ -1,7 +1,7 @@
 using System.Globalization;
 using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
-using Plantry.Web.Pages.Intake;
+using Plantry.Web.Intake;
 using Xunit;
 
 namespace Plantry.Tests.Web.Intake;
@@ -36,9 +36,6 @@ public sealed class IntakeReviewHydrationBuilderTests
     private static readonly Guid FridgeLocationId = Guid.Parse("66666666-6666-6666-6666-666666666666");
     private static readonly Guid GrocerStoreId = Guid.Parse("88888888-8888-8888-8888-888888888888");
 
-    private static readonly ReviewHandlerUrls Urls = new(
-        Commit: "/c", Discard: "/d", SaveLine: "/s", DismissLine: "/di",
-        RestoreLine: "/r", Reopen: "/ro", ConfirmLines: "/cl", CorrectHeader: "/ch");
 
     private static ReviewReferenceData Reference() => new(
         Products:
@@ -118,7 +115,7 @@ public sealed class IntakeReviewHydrationBuilderTests
     private const string Symbol = "$";
 
     private static SessionHydration Build(SessionReviewView session) =>
-        Builder.Build(session, Today, Now, Zone, Urls, Symbol);
+        Builder.Build(session, Today, Now, Zone, Symbol);
 
     // ── Alternatives gate ────────────────────────────────────────────────────────────
 
@@ -292,7 +289,7 @@ public sealed class IntakeReviewHydrationBuilderTests
 
         var prefill = Builder.Build(
             new SessionReviewView(Guid.NewGuid(), ImportStatus.Ready, "M", null, Now, [line], reference),
-            Today, Now, Zone, Urls, Symbol).Lines[0].Prefill;
+            Today, Now, Zone, Symbol).Lines[0].Prefill;
 
         Assert.Equal(expected.ProductId?.ToString(), prefill.ProductId);
         Assert.Equal(expected.ProductName, prefill.ProductName);
@@ -304,21 +301,6 @@ public sealed class IntakeReviewHydrationBuilderTests
     }
 
     // ── Header / passthrough wiring ─────────────────────────────────────────────────────
-
-    [Fact(DisplayName = "Handler URLs are threaded verbatim into the payload")]
-    public void Handler_Urls_Are_Passed_Through()
-    {
-        var h = Build(Session([Line()]));
-
-        Assert.Equal("/c", h.CommitUrl);
-        Assert.Equal("/d", h.DiscardUrl);
-        Assert.Equal("/s", h.SaveLineUrl);
-        Assert.Equal("/di", h.DismissLineUrl);
-        Assert.Equal("/r", h.RestoreLineUrl);
-        Assert.Equal("/ro", h.ReopenLineUrl);
-        Assert.Equal("/cl", h.ConfirmLinesUrl);
-        Assert.Equal("/ch", h.CorrectHeaderUrl);
-    }
 
     [Fact(DisplayName = "SessionDate and ScannedLabel render in the clock's zone, not UTC (missing-seam:iclock-web)")]
     public void SessionDate_And_ScannedLabel_Render_In_The_Clocks_Zone_Not_Utc()
@@ -332,7 +314,7 @@ public sealed class IntakeReviewHydrationBuilderTests
         var now = new DateTimeOffset(2026, 6, 15, 10, 0, 0, TimeSpan.Zero); // >1 day later → "scanned on ..." branch
         var session = Session([Line()]) with { CreatedAt = createdAt };
 
-        var h = Builder.Build(session, Today, now, nonUtcZone, Urls, Symbol);
+        var h = Builder.Build(session, Today, now, nonUtcZone, Symbol);
 
         var expectedLocal = TimeZoneInfo.ConvertTime(createdAt, nonUtcZone);
         Assert.NotEqual(createdAt.Date, expectedLocal.Date); // sanity: the zone actually shifted the calendar day
@@ -343,7 +325,7 @@ public sealed class IntakeReviewHydrationBuilderTests
     [Fact(DisplayName = "The caller-supplied currency symbol is threaded verbatim into the payload (plantry-2x6e.3)")]
     public void Currency_Symbol_Is_Passed_Through()
     {
-        var h = Builder.Build(Session([Line()]), Today, Now, Zone, Urls, "€");
+        var h = Builder.Build(Session([Line()]), Today, Now, Zone, "€");
 
         Assert.Equal("€", h.CurrencySymbol);
     }
@@ -403,7 +385,7 @@ public sealed class IntakeReviewHydrationBuilderTests
         var storeId = Guid.NewGuid();
         var h = Builder.Build(
             HeaderSession("Food Basics", storeId, new DateOnly(2026, 7, 19), new TimeOnly(17, 5)),
-            Today, Now, Zone, Urls, Symbol);
+            Today, Now, Zone, Symbol);
 
         Assert.Equal("Food Basics", h.MerchantTextRaw);
         Assert.Equal(storeId.ToString(), h.SelectedStoreId);
@@ -415,7 +397,7 @@ public sealed class IntakeReviewHydrationBuilderTests
     [Fact(DisplayName = "A guard-nulled / absent date yields null raw + display so the control prompts entry")]
     public void Null_Date_Yields_Null_Raw_And_Display()
     {
-        var h = Builder.Build(HeaderSession(purchaseDate: null), Today, Now, Zone, Urls, Symbol);
+        var h = Builder.Build(HeaderSession(purchaseDate: null), Today, Now, Zone, Symbol);
 
         Assert.Null(h.PurchaseDateRaw);
         Assert.Null(h.PurchaseDate);
@@ -428,7 +410,7 @@ public sealed class IntakeReviewHydrationBuilderTests
     [InlineData("   ")]
     public void MerchantTextRaw_Is_Null_For_Blank_Merchant(string? merchant)
     {
-        var h = Builder.Build(HeaderSession(merchantText: merchant), Today, Now, Zone, Urls, Symbol);
+        var h = Builder.Build(HeaderSession(merchantText: merchant), Today, Now, Zone, Symbol);
 
         Assert.Null(h.MerchantTextRaw);       // the picker sees "unresolved" → prompts entry
         Assert.Equal("Receipt", h.MerchantText); // the facsimile title still falls back
@@ -485,7 +467,7 @@ public sealed class IntakeReviewHydrationBuilderTests
         var hits = new HashSet<Guid> { hitLine.LineId };
 
         var h = Builder.Build(
-            Session([hitLine, missLine]), Today, Now, Zone, Urls, Symbol,
+            Session([hitLine, missLine]), Today, Now, Zone, Symbol,
             priceDeltaPercentByLineId: null, trailingAverageBasket: null, dealHitLineIds: hits);
 
         Assert.True(h.Lines[0].Line.DealHit);
@@ -500,7 +482,7 @@ public sealed class IntakeReviewHydrationBuilderTests
         var deltas = new Dictionary<Guid, decimal> { [withDelta.LineId] = 0.12m };
 
         var h = Builder.Build(
-            Session([withDelta, withoutDelta]), Today, Now, Zone, Urls, Symbol, deltas);
+            Session([withDelta, withoutDelta]), Today, Now, Zone, Symbol, deltas);
 
         Assert.Equal(0.12m, h.Lines[0].Line.PriceDeltaPercent);
         Assert.Null(h.Lines[1].Line.PriceDeltaPercent);
@@ -510,7 +492,7 @@ public sealed class IntakeReviewHydrationBuilderTests
     public void TrailingAverageBasket_Is_Passed_Through()
     {
         var h = Builder.Build(
-            Session([Line()]), Today, Now, Zone, Urls, Symbol,
+            Session([Line()]), Today, Now, Zone, Symbol,
             priceDeltaPercentByLineId: null, trailingAverageBasket: 86.40m);
 
         Assert.Equal(86.40m, h.TrailingAverageBasket);

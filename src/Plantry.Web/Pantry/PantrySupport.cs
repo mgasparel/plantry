@@ -8,8 +8,7 @@ using Plantry.Recipes.Application;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Pantry.Products;
-using Plantry.Web.Pages.Shared;
+using Plantry.Web.Display;
 
 namespace Plantry.Web.Pantry;
 
@@ -32,8 +31,7 @@ public sealed record PantryListResult(
     IReadOnlyList<string> Locations);
 
 /// <summary>
-/// Lifted Pantry list/filter/sort/add-stock orchestration shared by <c>Pages/Pantry/Index.cshtml.cs</c>
-/// and <c>/api/v1/pantry</c> (ADR-025 Slice 3).
+/// Pantry list/filter/sort/add-stock orchestration for <c>/api/v1/pantry</c> (ADR-025 Slice 3).
 /// </summary>
 public sealed class PantryListQuery(
     InventoryQueryService queries,
@@ -233,8 +231,7 @@ public sealed record PantryProductDetailData(
     int ExpiringSoonDays);
 
 /// <summary>
-/// Lifted product stock detail &amp; mutation orchestration shared by <c>Pages/Pantry/Products/Detail.cshtml.cs</c>
-/// and <c>/api/v1/pantry/products/{id}/*</c> (ADR-025 Slice 3).
+/// product stock detail &amp; mutation orchestration for <c>/api/v1/pantry/products/{id}/*</c> (ADR-025 Slice 3).
 /// </summary>
 public sealed class PantryProductDetailService(
     InventoryQueryService queries,

@@ -2,17 +2,10 @@ using Microsoft.AspNetCore.Antiforgery;
 
 namespace Plantry.Web.Api;
 
-/// <summary>
-/// Validates ASP.NET Core antiforgery tokens on state-changing <c>/api/v1/*</c> requests while
-/// keeping <see cref="AntiforgeryOptions.HeaderName"/> at its default (<c>RequestVerificationToken</c>)
-/// so legacy Razor/htmx/island callers keep working unchanged during the ADR-025 strangler-fig migration.
-/// The SPA sends <c>X-CSRF-TOKEN</c>; this filter accepts <c>X-CSRF-TOKEN</c> (copying it into
-/// <c>RequestVerificationToken</c> if absent) and delegates verification to <see cref="IAntiforgery"/>.
-/// </summary>
+/// <summary>Validates the session CSRF token for all mutating API requests.</summary>
 internal sealed class AntiforgeryApiEndpointFilter(IAntiforgery antiforgery) : IEndpointFilter
 {
     public const string SpaHeaderName = "X-CSRF-TOKEN";
-    public const string LegacyHeaderName = "RequestVerificationToken";
 
     public async ValueTask<object?> InvokeAsync(
         EndpointFilterInvocationContext context,
@@ -21,13 +14,6 @@ internal sealed class AntiforgeryApiEndpointFilter(IAntiforgery antiforgery) : I
         var http = context.HttpContext;
         if (IsSafeMethod(http.Request.Method))
             return await next(context);
-
-        if (!http.Request.Headers.ContainsKey(LegacyHeaderName)
-            && http.Request.Headers.TryGetValue(SpaHeaderName, out var spaToken)
-            && !string.IsNullOrWhiteSpace(spaToken))
-        {
-            http.Request.Headers[LegacyHeaderName] = spaToken;
-        }
 
         try
         {

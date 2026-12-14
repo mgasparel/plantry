@@ -51,18 +51,22 @@ public sealed class SpaSlice3JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         page.PageError += (_, msg) => pageErrors.Add(msg);
         page.Dialog += (_, dialog) => _ = dialog.AcceptAsync();
 
-        // 1. Register -> lands on /app/today cold-start hero
-        await page.GotoAsync($"{BaseUrl}/app/register");
+        // 1. Register -> lands on /today cold-start hero
+        await page.GotoAsync($"{BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync(householdName);
         await page.GetByLabel("Your name").FillAsync("Sam");
         await page.GetByLabel("Email").FillAsync(email);
         await page.GetByLabel("Password (at least 8 characters)").FillAsync(password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Create household" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Welcome to Plantry." }).WaitForAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Stock your pantry" }).ClickAsync();
+        await page.WaitForURLAsync("**/pantry/take-stock");
+        await page.GoBackAsync();
+        await page.WaitForURLAsync("**/today");
 
         // 2. Create a product ("Chicken Breast") via SPA Catalog
-        await page.GotoAsync($"{BaseUrl}/app/catalog/products/create");
+        await page.GotoAsync($"{BaseUrl}/catalog/products/create");
         await page.GetByLabel("Name").FillAsync("Chicken Breast");
         var unitSelect = page.GetByLabel("Default unit");
         var gramOptionValue = await unitSelect.Locator("option", new() { HasTextString = "g —" }).First.GetAttributeAsync("value");
@@ -72,7 +76,7 @@ public sealed class SpaSlice3JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByRole(AriaRole.Heading, new() { Name = "Chicken Breast" }).WaitForAsync();
 
         // 3. Pantry: switch to Everything scope -> see Chicken Breast ("Not stocked") -> Add stock expiring tomorrow
-        await page.GotoAsync($"{BaseUrl}/app/pantry");
+        await page.GotoAsync($"{BaseUrl}/pantry");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Everything" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Chicken Breast", Exact = true }).WaitForAsync();
         await page.GetByText("Not stocked").First.WaitForAsync();
@@ -98,10 +102,11 @@ public sealed class SpaSlice3JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByText("1000 g").WaitForAsync();
 
         // 4. Today: cold start is gone; Expiring Soon shows Chicken Breast and deep-links into SPA Pantry Detail
-        await page.GotoAsync($"{BaseUrl}/app/today");
+        await page.GotoAsync($"{BaseUrl}/today");
         await page.GetByText("Expiring soon").WaitForAsync();
+        await Assertions.Expect(page.GetByText("Stock your pantry")).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Link, new() { Name = "Chicken Breast" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/pantry/products/*");
+        await page.WaitForURLAsync("**/pantry/products/*");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Chicken Breast" }).WaitForAsync();
 
         // 5. Set low-stock alert -> 400 g

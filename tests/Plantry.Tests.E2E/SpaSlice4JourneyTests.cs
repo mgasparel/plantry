@@ -50,17 +50,17 @@ public sealed class SpaSlice4JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         var pageErrors = new List<string>();
         page.PageError += (_, msg) => pageErrors.Add(msg);
 
-        // 1. Register -> lands on /app/today
-        await page.GotoAsync($"{BaseUrl}/app/register");
+        // 1. Register -> lands on /today
+        await page.GotoAsync($"{BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync(householdName);
         await page.GetByLabel("Your name").FillAsync("Taylor");
         await page.GetByLabel("Email").FillAsync(email);
         await page.GetByLabel("Password (at least 8 characters)").FillAsync(password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Create household" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
 
         // 2. Create a catalog product ("Oat Milk") in SPA Catalog
-        await page.GotoAsync($"{BaseUrl}/app/catalog/products/create");
+        await page.GotoAsync($"{BaseUrl}/catalog/products/create");
         await page.GetByLabel("Name").FillAsync("Oat Milk");
         var unitSelect = page.GetByLabel("Default unit");
         var literOption = await unitSelect.Locator("option", new() { HasTextString = "L —" }).First.GetAttributeAsync("value");
@@ -70,7 +70,7 @@ public sealed class SpaSlice4JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByRole(AriaRole.Heading, new() { Name = "Oat Milk" }).WaitForAsync();
 
         // 3. Shopping: add catalog product via fuzzy search + add custom free-text item
-        await page.GotoAsync($"{BaseUrl}/app/shopping");
+        await page.GotoAsync($"{BaseUrl}/shopping");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Shopping List" }).WaitForAsync();
 
         var searchCombo = page.GetByRole(AriaRole.Combobox, new() { Name = "Catalog product" });
@@ -93,6 +93,14 @@ public sealed class SpaSlice4JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByRole(AriaRole.Textbox, new() { Name = "Note for Parchment paper" }).FillAsync("Unbleached roll");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await page.GetByText("Note: Unbleached roll").WaitForAsync();
+        foreach (var width in new[] { 360, 390, 430 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            await Assertions.Expect(page.GetByText("Note: Unbleached roll")).ToBeVisibleAsync();
+            var overflow = await page.EvaluateAsync<int>("document.documentElement.scrollWidth - window.innerWidth");
+            Assert.True(overflow <= 1, $"Shopping overflows a {width}px viewport by {overflow}px");
+        }
+        await page.SetViewportSizeAsync(1280, 850);
 
         // 5. Check off Oat Milk, hide/show checked, then clear checked
         await page.GetByRole(AriaRole.Button, new() { Name = "Check off Oat Milk" }).ClickAsync();
@@ -104,12 +112,12 @@ public sealed class SpaSlice4JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByText("Cleared 1 checked item").WaitForAsync();
 
         // 6. Deals browse empty state -> Review queue all caught up
-        await page.GotoAsync($"{BaseUrl}/app/deals");
+        await page.GotoAsync($"{BaseUrl}/deals");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Deals" }).WaitForAsync();
         await page.GetByText("No deals yet").WaitForAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Subscribe to a store" }).WaitForAsync();
 
-        await page.GotoAsync($"{BaseUrl}/app/deals/review");
+        await page.GotoAsync($"{BaseUrl}/deals/review");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Review deals" }).WaitForAsync();
         await page.GetByText("All caught up").WaitForAsync();
 

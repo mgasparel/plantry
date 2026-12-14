@@ -5,22 +5,9 @@ import { ApiError } from '../../api/client';
 import { Badge, Card, PageHeader, uiStyles } from '../../components/ui/Primitives';
 import { useToast } from '../../components/ui/ToastContext';
 
-function resolveFixLink(fixUrl: string): { isSpa: boolean; to: string } {
-  const catalogMatch = /^\/Catalog\/Products\/([^#?]+)(#.*)?$/i.exec(fixUrl);
-  if (catalogMatch) {
-    return {
-      isSpa: true,
-      to: `/catalog/products/${catalogMatch[1]}${catalogMatch[2] ?? ''}`,
-    };
-  }
-  const pantryMatch = /^\/Pantry\/Products\/Detail\/([^#?]+)(#.*)?$/i.exec(fixUrl);
-  if (pantryMatch) {
-    return {
-      isSpa: true,
-      to: `/pantry/products/${pantryMatch[1]}${pantryMatch[2] ?? ''}`,
-    };
-  }
-  return { isSpa: false, to: fixUrl };
+function resolveFixLink(fixUrl: string) {
+  return fixUrl.replace(/^\/Pantry\/Products\/Detail\//i, '/pantry/products/')
+    .replace(/^\/Catalog\/Products\//i, '/catalog/products/');
 }
 
 export function TidyUpPage() {
@@ -144,15 +131,9 @@ export function TidyUpPage() {
                         <span className={uiStyles.rowSecondary}>{row.consequence}</span>
                       </div>
                       <div className={uiStyles.rowTrailing}>
-                        {link.isSpa ? (
-                          <Link to={link.to} className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}>
-                            {row.fixLabel} →
-                          </Link>
-                        ) : (
-                          <a href={link.to} className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}>
-                            {row.fixLabel} →
-                          </a>
-                        )}
+                        <Link to={link} className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}>
+                          {row.fixLabel} →
+                        </Link>
                         <button
                           type="button"
                           className={`${uiStyles.btn} ${uiStyles.btnGhost} ${uiStyles.btnSm}`}

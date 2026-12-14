@@ -46,11 +46,11 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         var pageErrors = new List<string>();
         page.PageError += (_, msg) => pageErrors.Add(msg);
 
-        // 1. Register -> lands on /app/today
+        // 1. Register -> lands on /today
         await RegisterHouseholdAsync(page);
 
         // 2. Create an unfiled tracked product ("Maple Syrup") without default location
-        await page.GotoAsync($"{BaseUrl}/app/catalog/products/create");
+        await page.GotoAsync($"{BaseUrl}/catalog/products/create");
         await page.GetByLabel("Name").FillAsync("Maple Syrup");
         var unitSelect = page.GetByLabel("Default unit");
         var mlOption = await unitSelect.Locator("option", new() { HasTextString = "mL —" }).First.GetAttributeAsync("value");
@@ -60,10 +60,10 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByRole(AriaRole.Heading, new() { Name = "Maple Syrup" }).WaitForAsync();
 
         // 3. Take Stock Index -> No location card appears -> file Maple Syrup into Fridge with 250 mL
-        await page.GotoAsync($"{BaseUrl}/app/pantry/take-stock");
+        await page.GotoAsync($"{BaseUrl}/pantry/take-stock");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Walk your kitchen" }).WaitForAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "No location" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/pantry/take-stock/no-location");
+        await page.WaitForURLAsync("**/pantry/take-stock/no-location");
         await page.GetByText("Maple Syrup").WaitForAsync();
 
         var locSelect = page.GetByLabel("Location for Maple Syrup");
@@ -77,7 +77,7 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         // 4. Walk Fridge -> see Maple Syrup (250 mL on record)
         await page.GetByRole(AriaRole.Link, new() { Name = "← Locations" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Fridge" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/pantry/take-stock/walk/*");
+        await page.WaitForURLAsync("**/pantry/take-stock/walk/*");
         await page.GetByText("Maple Syrup").WaitForAsync();
         await page.GetByText("250 mL on record").WaitForAsync();
 
@@ -125,12 +125,12 @@ public sealed class SpaSlice5JourneyTests(AppHostFixture appHost) : IAsyncLifeti
     private async Task RegisterHouseholdAsync(IPage page)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        await page.GotoAsync($"{BaseUrl}/app/register");
+        await page.GotoAsync($"{BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync($"Slice5 House {suffix}");
         await page.GetByLabel("Your name").FillAsync("Jordan");
         await page.GetByLabel("Email").FillAsync($"slice5-{suffix}@test.local");
         await page.GetByLabel("Password (at least 8 characters)").FillAsync("testpass1");
         await page.GetByRole(AriaRole.Button, new() { Name = "Create household" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
     }
 }

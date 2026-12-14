@@ -6,11 +6,11 @@ namespace Plantry.Tests.E2E;
 
 /// <summary>
 /// L5 E2E journey (Playwright) for ADR-025 SPA Slice 1:
-///   • Unauthenticated /app/today redirects to /app/login.
-///   • Public /app/privacy and /app/access-denied render cleanly.
-///   • Registering a household at /app/register signs in, lands on /app/today with the hearth shell,
-///     and mobile Quick-Add "Count stock" navigates to /app/pantry/take-stock.
-///   • Sign out → invalid password shows RFC 9457 alert → valid sign in returns to /app/today.
+///   • Unauthenticated /today redirects to /login.
+///   • Public /privacy and /access-denied render cleanly.
+///   • Registering a household at /register signs in, lands on /today with the hearth shell,
+///     and mobile Quick-Add "Count stock" navigates to /pantry/take-stock.
+///   • Sign out → invalid password shows RFC 9457 alert → valid sign in returns to /today.
 /// </summary>
 [Trait("Category", "E2E")]
 [Collection(nameof(AppHostCollection))]
@@ -52,39 +52,41 @@ public sealed class SpaSlice1JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         var pageErrors = new List<string>();
         page.PageError += (_, msg) => pageErrors.Add(msg);
 
-        // 1. Unauthenticated /app/today redirects to /app/login
-        await page.GotoAsync($"{BaseUrl}/app/today");
-        await page.WaitForURLAsync("**/app/login");
+        // 1. Unauthenticated /today redirects to /login
+        await page.GotoAsync($"{BaseUrl}/");
+        await page.WaitForURLAsync("**/login");
         Assert.Equal("hearth", await page.Locator("html").GetAttributeAsync("data-theme"));
 
-        // 2. Public /app/privacy and /app/access-denied render cleanly
-        await page.GotoAsync($"{BaseUrl}/app/privacy");
+        // 2. Public /privacy and /access-denied render cleanly
+        await page.GotoAsync($"{BaseUrl}/privacy");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Privacy" }).WaitForAsync();
-        await page.GotoAsync($"{BaseUrl}/app/access-denied");
+        await page.GotoAsync($"{BaseUrl}/access-denied");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Access denied" }).WaitForAsync();
 
-        // 3. Register a new household via /app/register
-        await page.GotoAsync($"{BaseUrl}/app/register");
+        // 3. Register a new household via /register
+        await page.GotoAsync($"{BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync(householdName);
         await page.GetByLabel("Your name").FillAsync("Casey");
         await page.GetByLabel("Email").FillAsync(email);
         await page.GetByLabel("Password (at least 8 characters)").FillAsync(password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Create household" }).ClickAsync();
 
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
         await page.GetByText(householdName).WaitForAsync();
 
-        // 4. Mobile viewport: Quick-Add "Count stock" routes to /app/pantry/take-stock
+        // 4. Mobile viewport: Quick-Add "Count stock" routes to /pantry/take-stock
         await page.SetViewportSizeAsync(390, 844);
         await page.GetByRole(AriaRole.Button, new() { Name = "Add" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Count stock" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/pantry/take-stock");
+        await page.WaitForURLAsync("**/pantry/take-stock");
 
         // 5. Desktop Sign Out -> invalid login error -> valid login
         await page.SetViewportSizeAsync(1280, 800);
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign Out" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/login");
+        await page.WaitForURLAsync("**/login");
 
+        await page.GotoAsync($"{BaseUrl}/app/settings?section=profile#account");
+        await page.WaitForURLAsync("**/login");
         await page.GetByLabel("Email").FillAsync(email);
         await page.GetByLabel("Password").FillAsync("wrongpass1");
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
@@ -94,8 +96,9 @@ public sealed class SpaSlice1JourneyTests(AppHostFixture appHost) : IAsyncLifeti
 
         await page.GetByLabel("Password").FillAsync(password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/settings?section=profile#account");
         await page.GetByText(householdName).WaitForAsync();
+        Assert.Equal(0, await page.Locator("a[href*='import' i]").CountAsync());
 
         Assert.Empty(pageErrors);
     }

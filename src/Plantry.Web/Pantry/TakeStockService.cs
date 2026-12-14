@@ -5,7 +5,6 @@ using Plantry.Recipes.Application;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Pantry.TakeStock;
 
 namespace Plantry.Web.Pantry;
 
@@ -106,8 +105,7 @@ public sealed record TakeStockNoLocationResultRow(
     string? Error);
 
 /// <summary>
-/// Shared Web-layer Take Stock service backing both legacy Razor <c>Pages/Pantry/TakeStock/*</c>
-/// and <c>/api/v1/take-stock/*</c> Minimal APIs. Fixes both confirmed bugs:
+/// Stock counting service for <c>/api/v1/take-stock/*</c> Minimal APIs. Fixes both confirmed bugs:
 /// (1) Lot-only saves run best-effort <see cref="VoidDeferredUnitGapLines"/> and
 /// <see cref="ITakeStockCatalogWriter.MarkLocationCountedAsync"/>, returning <c>CountedAgo</c>;
 /// (2) Inline product creation forwards <c>DefaultLocationId</c> across all 3 creation paths.
