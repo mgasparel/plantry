@@ -1,0 +1,128 @@
+import { Link } from 'react-router-dom';
+import { recipeApi, type Schema } from '../../api/slice7';
+import { Badge, uiStyles as ui } from '../../components/ui/Primitives';
+import { RatingSummary, price } from './RecipeShared';
+import css from './Recipes.module.css';
+
+export const sortColumns = [
+  ['name', 'Name'],
+  ['fulfillment', 'Pantry match'],
+  ['cost', 'Cost per serving'],
+  ['cooktime', 'Cook time'],
+  ['rating', 'Rating'],
+] as const;
+
+interface Props {
+  data: Schema['RecipeBrowseResponse'];
+  grid: boolean;
+  sort: string;
+  descending: boolean;
+  onSort: (key: string) => void;
+  onTag: (id: string) => void;
+}
+
+export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: Props) {
+  const tags = new Map(data.tags.map((tag) => [tag.id, tag.name]));
+  const results = data.rows.map((row) => {
+    const photo = row.hasPhoto && (
+      <img className={css.photo} src={recipeApi.photo(row.recipeId)} alt="" loading="lazy" />
+    );
+    const identity = (
+      <div className={css.identity}>
+        <Link className={css.title} to={'/recipes/' + row.recipeId}>
+          {row.name}
+        </Link>
+        <div className={css.labels}>
+          {row.fullyCookable && <Badge tone="success">Cook tonight</Badge>}
+          {row.hasIngredientExpiringSoon && <Badge tone="warning">Use soon</Badge>}
+          {!row.isPlated && <Badge>Component</Badge>}
+          {row.tagIds.map(
+            (id) =>
+              tags.has(id) && (
+                <button key={id} type="button" className={css.tag} onClick={() => onTag(id)}>
+                  {tags.get(id)}
+                </button>
+              ),
+          )}
+        </div>
+      </div>
+    );
+    const match = (
+      <div className={css.match}>
+        <strong>{row.fulfillmentPct}%</strong>
+        <progress max="100" value={Number(row.fulfillmentPct)} aria-label="Pantry match" />
+        <span className={ui.hint}>
+          {row.inStockCount} of {row.totalIngredientCount} in stock
+        </span>
+      </div>
+    );
+    const cost =
+      row.costPerServing != null &&
+      (row.costCompleteness === 1 ? '≥ ' : '') + price(row.costPerServing, data.currency);
+    const time = row.cookTimeMinutes != null && row.cookTimeMinutes + ' min';
+    const rating = (
+      <>
+        <RatingSummary avg={row.householdAvg} rows={row.breakdown} />
+        {row.myStars != null && <span className={ui.hint}>My rating · {row.myStars} ★</span>}
+      </>
+    );
+    if (!grid) {
+      return (
+        <article key={row.recipeId} className={css.tile}>
+          {photo}
+          <div className={css.tileBody}>
+            {identity}
+            {match}
+            <span className={ui.hint}>
+              {row.defaultServings} servings{time && ' · ' + time}
+              {cost && ' · ' + cost + '/serving'}
+            </span>
+            {rating}
+          </div>
+        </article>
+      );
+    }
+
+    return (
+      <tr key={row.recipeId}>
+        <th scope="row">
+          <div className={css.name}>
+            {photo}
+            {identity}
+          </div>
+        </th>
+        <td>{match}</td>
+        <td>{cost || '—'}</td>
+        <td>{time || '—'}</td>
+        <td>{row.householdAvg == null && row.myStars == null ? '—' : rating}</td>
+        <td>{row.defaultServings}</td>
+      </tr>
+    );
+  });
+
+  if (!grid) return <div className={css.gallery}>{results}</div>;
+  return (
+    <div className={css.comparison} role="region" aria-label="Recipe comparison" tabIndex={0}>
+      <table aria-label="Recipes">
+        <thead>
+          <tr>
+            {sortColumns.map(([key, label]) => (
+              <th
+                key={key}
+                scope="col"
+                aria-sort={key === sort ? (descending ? 'descending' : 'ascending') : undefined}
+              >
+                <button type="button" onClick={() => onSort(key)}>
+                  {label}
+                  <span aria-hidden="true">{key !== sort ? '↕' : descending ? '↓' : '↑'}</span>
+                </button>
+              </th>
+            ))}
+            <th scope="col">Serves</th>
+          </tr>
+        </thead>
+        <tbody>{results}</tbody>
+      </table>
+    </div>
+  );
+}

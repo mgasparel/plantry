@@ -23,6 +23,7 @@ import {
   secondary,
   useDebounced,
 } from './RecipeShared';
+import { RecipeResults, sortColumns } from './RecipeResults';
 import css from './Recipes.module.css';
 
 export function RecipesPage() {
@@ -42,8 +43,19 @@ export function RecipesPage() {
     queryFn: () => recipeApi.browse(filters),
     placeholderData: keepPreviousData,
   });
-  const desc = params.get('desc') !== 'false';
-  const tags = new Map(data?.tags.map((t) => [t.id, t.name]));
+  const requested = params.get('sort')?.toLowerCase() ?? 'fulfillment';
+  const sort =
+    requested === 'recent' || sortColumns.some(([key]) => key === requested)
+      ? requested
+      : 'fulfillment';
+  const desc = !params.has('sort') || params.get('desc')?.toLowerCase() !== 'false';
+  function changeSort(key: string) {
+    const next = new URLSearchParams(params);
+    const descending = key === sort ? !desc : ['fulfillment', 'rating', 'recent'].includes(key);
+    next.set('sort', key);
+    next.set('desc', String(descending));
+    setParams(next, { replace: true });
+  }
   return (
     <>
       <PageHeader
@@ -78,26 +90,21 @@ export function RecipesPage() {
         <select
           className={ui.select}
           aria-label="Sort recipes"
-          value={params.get('sort') ?? 'fulfillment'}
-          onChange={(e) => set('sort', e.target.value)}
+          value={sort}
+          onChange={(e) => changeSort(e.target.value)}
         >
-          <option value="fulfillment">Pantry match</option>
-          <option value="name">Name</option>
-          <option value="cost">Cost</option>
-          <option value="cooktime">Cook time</option>
+          {sortColumns.map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
           <option value="recent">Recently added</option>
-          <option value="rating">Rating</option>
         </select>
         <button
           type="button"
           className={secondary}
           aria-label={desc ? 'Sort ascending' : 'Sort descending'}
-          onClick={() => {
-            const next = new URLSearchParams(params);
-            next.set('sort', params.get('sort') ?? 'fulfillment');
-            next.set('desc', String(!desc));
-            setParams(next, { replace: true });
-          }}
+          onClick={() => changeSort(sort)}
         >
           {desc ? '↓' : '↑'}
         </button>
@@ -142,67 +149,15 @@ export function RecipesPage() {
           </button>
         </Card>
       )}
-      {data && (
-        <div className={layout === 'gallery' ? css.gallery : css.grid}>
-          {data.rows.map((row) => (
-            <article key={row.recipeId} className={css.tile}>
-              {row.hasPhoto && (
-                <Link to={'/recipes/' + row.recipeId} tabIndex={-1} aria-hidden="true">
-                  <img
-                    className={css.photo}
-                    src={recipeApi.photo(row.recipeId)}
-                    alt=""
-                    loading="lazy"
-                  />
-                </Link>
-              )}
-              <div className={css.tileBody}>
-                <div className={css.stack}>
-                  <Link className={css.title} to={'/recipes/' + row.recipeId}>
-                    {row.name}
-                  </Link>
-                  <div className={css.actions}>
-                    {row.fullyCookable && <Badge tone="success">Cook tonight</Badge>}
-                    {row.hasIngredientExpiringSoon && <Badge tone="warning">Use soon</Badge>}
-                    {!row.isPlated && <Badge>Component</Badge>}
-                  </div>
-                  <div className={css.actions}>
-                    {row.tagIds.map(
-                      (id) =>
-                        tags.has(id) && (
-                          <button key={id} className={css.tag} onClick={() => set('tagId', id)}>
-                            {tags.get(id)}
-                          </button>
-                        ),
-                    )}
-                  </div>
-                </div>
-                <div className={css.stack}>
-                  <progress
-                    max="100"
-                    value={Number(row.fulfillmentPct)}
-                    aria-label="Pantry match"
-                  />
-                  <span>
-                    {row.inStockCount} of {row.totalIngredientCount} in stock · {row.fulfillmentPct}
-                    %
-                  </span>
-                  <span className={ui.hint}>
-                    {row.defaultServings} servings{' '}
-                    {row.cookTimeMinutes != null && ' · ' + row.cookTimeMinutes + ' min'}{' '}
-                    {row.costPerServing != null &&
-                      ' · ' +
-                        (row.costCompleteness === 1 ? '≥ ' : '') +
-                        price(row.costPerServing, data.currency) +
-                        '/serving'}
-                  </span>
-                  {row.myStars != null && <span>My rating · {row.myStars} ★</span>}
-                  <RatingSummary avg={row.householdAvg} rows={row.breakdown} />
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
+      {data && data.rows.length > 0 && (
+        <RecipeResults
+          data={data}
+          grid={layout === 'grid'}
+          sort={sort}
+          descending={desc}
+          onSort={changeSort}
+          onTag={(id) => set('tagId', id)}
+        />
       )}
     </>
   );
