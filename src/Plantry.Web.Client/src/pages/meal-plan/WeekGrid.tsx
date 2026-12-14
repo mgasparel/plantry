@@ -22,43 +22,73 @@ const dragType = 'application/x-plantry-meal';
 export function WeekGrid(props: Props) {
   const { week, commit } = props;
   if (!week.slots.length) return <Link to="/settings/meal-slots">Add meal slots</Link>;
+  const cells = new Map(week.cells.map((cell) => [cell.date + '/' + cell.slotId, cell]));
   return (
-    <div className={css.grid}>
-      {week.days.map((day) => (
-        <section className={day.isToday ? css.today : css.day} key={day.dateIso}>
-          <div className={css.row}>
-            <h2>
-              {day.dayName} · {day.dateLabel}
-            </h2>
-            {day.isToday && <Badge tone="accent">Today</Badge>}
-            <button
-              className={small}
-              aria-label={'Auto-fill ' + day.dayName}
-              onClick={() => commit((p) => p.generate(day.dateIso))}
-            >
-              Auto-fill
-            </button>
-          </div>
-          {week.cells
-            .filter((c) => c.date === day.dateIso)
-            .map((cell) => (
-              <MealCell key={cell.slotId} {...props} cell={cell} />
-            ))}
-        </section>
-      ))}
+    <div className={css.calendar} role="region" aria-label="Weekly meals" tabIndex={0}>
+      <div className={css.grid}>
+        <div className={css.days}>
+          {week.days.map((day) => (
+            <div className={css.day} key={day.dateIso}>
+              <time dateTime={day.dateIso} aria-current={day.isToday ? 'date' : undefined}>
+                {day.dayName} {day.dateLabel}
+                {day.isToday && <Badge tone="accent">Today</Badge>}
+              </time>
+              <button
+                className={small}
+                aria-label={'Auto-fill ' + day.dayName}
+                onClick={() => commit((p) => p.generate(day.dateIso))}
+              >
+                Auto-fill
+              </button>
+            </div>
+          ))}
+        </div>
+        {week.slots.map((slot) => {
+          const attendees = week.members.filter((m) => slot.defaultAttendees.includes(m.userId));
+          return (
+            <section className={css.slot} key={slot.id} aria-label={slot.label}>
+              <div className={css.band}>
+                <div className={css.caption}>
+                  <h2>{slot.label}</h2>
+                  <span>
+                    {attendees.map((m) => m.displayName).join(', ') || 'No default attendees'}
+                  </span>
+                </div>
+              </div>
+              {week.days.map((day) => (
+                <MealCell
+                  key={day.dateIso}
+                  {...props}
+                  slotLabel={slot.label}
+                  today={day.isToday}
+                  cell={cells.get(day.dateIso + '/' + slot.id)!}
+                />
+              ))}
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-function MealCell({ cell, ...props }: Props & { cell: Schema['PlannerWeekCell'] }) {
+function MealCell({
+  cell,
+  slotLabel,
+  today,
+  ...props
+}: Props & {
+  cell: Schema['PlannerWeekCell'];
+  slotLabel: string;
+  today: boolean;
+}) {
   const { week, commit, open } = props;
   const { date, slotId, proposal } = cell;
   const target = { date, slotId };
-  const slot = week.slots.find((s) => s.id === slotId)!;
   return (
     <section
-      className={css.cell}
-      aria-label={slot.label + ' ' + date}
+      className={today ? css.cell + ' ' + css.today : css.cell}
+      aria-label={slotLabel + ' ' + date}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(dragType)) e.preventDefault();
       }}
@@ -70,21 +100,17 @@ function MealCell({ cell, ...props }: Props & { cell: Schema['PlannerWeekCell'] 
         }
       }}
     >
-      <div className={css.row}>
-        <strong>{slot.label}</strong>
-        {!cell.meals.length && !proposal && (
-          <button className={small} onClick={() => commit((p) => p.generate(date, slotId))}>
-            Suggest
-          </button>
-        )}
-      </div>
+      {!cell.meals.length && !proposal && (
+        <button className={small} onClick={() => commit((p) => p.generate(date, slotId))}>
+          Suggest
+        </button>
+      )}
       {cell.meals.map((meal) => (
         <MealCard key={meal.mealId} meal={meal} {...props} target={target} />
       ))}
       {cell.hardConflict && (
         <p>
-          Conflicting dietary requirements.{' '}
-          <Link to="/settings/meal-slots">Adjust attendees</Link>
+          Conflicting dietary requirements. <Link to="/settings/meal-slots">Adjust attendees</Link>
         </p>
       )}
       {cell.unfulfillable && (
