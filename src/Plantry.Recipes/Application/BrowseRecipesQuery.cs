@@ -92,7 +92,7 @@ public sealed class BrowseRecipesQuery(
         var recipesById = allRecipes.ToDictionary(r => r.Id);
 
         // Compute fulfillment + cost per recipe sequentially.
-        // Task.WhenAll would launch concurrent awaits over the shared scoped PantryDbContext
+        // Task.WhenAll would launch concurrent awaits over the shared scoped PlantryDbContext
         // within a single HTTP request, which throws InvalidOperationException ("A second operation
         // was started on this context instance before a previous operation completed").
         // FulfillmentService already documents this constraint at FulfillmentService.cs:51-53 and

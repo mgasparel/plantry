@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Pantry.Domain;
@@ -106,10 +107,10 @@ public sealed class MealPlanWeekReadModelQueryCountTests(PostgresFixture db) : I
         return new MealPlanWeekReadModel(db.ConnectionString, tenant, Clock, onCommandExecuting);
     }
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var opts = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
-        var ctx = new PantryDbContext(opts);
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

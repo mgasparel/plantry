@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
@@ -70,7 +71,7 @@ internal static class AuthEndpoints
         UserManager<AppUser> userManager,
         IHouseholdRepository householdRepository,
         TenantContext tenant,
-        PlantryIdentityDbContext identityDb,
+        PlantryDbContext identityDb,
         IAntiforgery antiforgery,
         IWebHostEnvironment env,
         CancellationToken ct)
@@ -87,7 +88,7 @@ internal static class AuthEndpoints
         UserManager<AppUser> userManager,
         IHouseholdRepository householdRepository,
         TenantContext tenant,
-        PlantryIdentityDbContext identityDb,
+        PlantryDbContext identityDb,
         IAntiforgery antiforgery,
         IWebHostEnvironment env,
         CancellationToken ct)
@@ -137,7 +138,7 @@ internal static class AuthEndpoints
         IHouseholdRepository householdRepository,
         IEnumerable<IReferenceDataSeeder> seeders,
         TenantContext tenant,
-        PlantryIdentityDbContext identityDb,
+        PlantryDbContext identityDb,
         IClock clock,
         IAntiforgery antiforgery,
         IWebHostEnvironment env,
@@ -245,7 +246,7 @@ internal static class AuthEndpoints
         UserManager<AppUser> userManager,
         IHouseholdRepository householdRepository,
         TenantContext tenant,
-        PlantryIdentityDbContext identityDb,
+        PlantryDbContext identityDb,
         IAntiforgery antiforgery,
         IWebHostEnvironment env,
         CancellationToken ct)
@@ -329,7 +330,7 @@ internal static class AuthEndpoints
         UserManager<AppUser> userManager,
         IHouseholdRepository householdRepository,
         TenantContext tenant,
-        PlantryIdentityDbContext identityDb,
+        PlantryDbContext identityDb,
         IAntiforgery antiforgery,
         IWebHostEnvironment env,
         CancellationToken ct)

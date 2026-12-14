@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Plantry.Pantry.Infrastructure;
 using Plantry.Identity.Domain;
 using Plantry.Market.Infrastructure;
@@ -52,9 +53,7 @@ public sealed class PurchaseStoreBackfillCycle(IServiceScopeFactory scopeFactory
     /// <summary>
     /// Processes one household in a fresh scope with tenancy armed exactly as <c>RlsMiddleware</c> does:
     /// <see cref="TenantContext"/> (arms the Postgres GUC via the connection interceptor) plus
-    /// <c>SetHouseholdId</c> on every context the backfill touches — Catalog (store find-or-create) and
-    /// Market (the pricing observation being enriched). Both must be armed or the sweep is a cross-household
-    /// leak (or a silent no-op) — hence both, every household.
+    /// <c>SetHouseholdId</c> on the shared context for EF query filters.
     /// </summary>
     public async Task RunForHouseholdAsync(HouseholdId household, CancellationToken ct = default)
     {
@@ -63,8 +62,7 @@ public sealed class PurchaseStoreBackfillCycle(IServiceScopeFactory scopeFactory
 
         var id = household.Value;
         sp.GetRequiredService<TenantContext>().Set(id);              // arms Postgres RLS (app.household_id GUC)
-        sp.GetRequiredService<PantryDbContext>().SetHouseholdId(id); // Catalog: store find-or-create
-        sp.GetRequiredService<MarketDbContext>().SetHouseholdId(id);  // Market: the pricing observation being enriched
+        sp.GetRequiredService<PlantryDbContext>().SetHouseholdId(id);
 
         await sp.GetRequiredService<PurchaseStoreBackfill>().RunAsync(ct);
     }

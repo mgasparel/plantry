@@ -1,3 +1,5 @@
+using Plantry.Planning.Infrastructure;
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -543,26 +545,26 @@ public sealed class MealPlanVariantConversionParityTests(PostgresFixture db) : I
         return new MealPlanWeekReadModel(db.ConnectionString, tenant, Clock);
     }
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private RecipesDbContext NewRecipesDb()
+    private PlantryDbContext NewRecipesDb()
     {
-        var ctx = new RecipesDbContext(
-            new DbContextOptionsBuilder<RecipesDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private MarketDbContext NewPricingDb()
+    private PlantryDbContext NewPricingDb()
     {
-        var ctx = new MarketDbContext(
-            new DbContextOptionsBuilder<MarketDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

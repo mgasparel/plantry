@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -14,8 +15,8 @@ namespace Plantry.Tests.Integration.Infrastructure;
 /// </para>
 /// <code>
 /// var counter = new QueryCountingInterceptor();
-/// var ctx = new PantryDbContext(
-///     new DbContextOptionsBuilder&lt;PantryDbContext&gt;()
+/// var ctx = new PlantryDbContext(
+///     new DbContextOptionsBuilder&lt;PlantryDbContext&gt;()
 ///         .UseNpgsql(db.ConnectionString)
 ///         .AddInterceptors(counter)
 ///         .Options);

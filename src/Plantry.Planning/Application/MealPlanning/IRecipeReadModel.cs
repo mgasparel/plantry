@@ -5,7 +5,7 @@ namespace Plantry.Planning.Application;
 /// <summary>
 /// Anti-corruption read port onto the Recipes context for the MealPlanning context.
 /// Supplies the minimal facts needed to display and validate a recipe dish.
-/// Implemented in Plantry.Web over RecipesDbContext.
+/// Implemented in Plantry.Web over PlantryDbContext.
 /// </summary>
 public interface IRecipeReadModel
 {

@@ -262,7 +262,7 @@ public sealed class CookRecipe(
 
         // Blessed multi-aggregate co-commit (plantry-kw52, ADR-010): when the just-in-time yield
         // resolution above called recipe.SetYield(...) (:182/:216), that Recipe-aggregate mutation is
-        // still tracked, unsaved, on this same scoped RecipesDbContext (recipes/cookEvents share one
+        // still tracked, unsaved, on this same scoped PlantryDbContext (recipes/cookEvents share one
         // context, ctor above). The SaveChangesAsync below therefore flushes BOTH the Recipe (SetYield)
         // and this CookEvent anchor in ONE transaction. This is intentional, not an oversight: it is
         // part of the sanctioned cook-orchestration fan-out ADR-010 names, not the "each downstream call

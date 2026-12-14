@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -75,7 +76,7 @@ public sealed class UploadFragmentFactory : WebApplicationFactory<Program>
             services.AddScoped<ICatalogHintProvider, FakeCatalogHintProvider>();
 
             // The Upload GET now composes the "This month" card, which calls the Inventory count queries.
-            // Those hit PantryDbContext/Catalog (Postgres) — absent in this DB-free harness — so swap in a
+            // Those hit PlantryDbContext/Catalog (Postgres) — absent in this DB-free harness — so swap in a
             // stub that returns fixed counts. Zero here so the page renders the empty-month/no-stock state;
             // the counts themselves are asserted at the model layer (UploadModelStatsTests).
             services.RemoveAll<InventoryQueryService>();

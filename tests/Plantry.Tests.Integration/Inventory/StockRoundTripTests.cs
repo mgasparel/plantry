@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Pantry.Domain;
@@ -234,7 +235,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         var otherHousehold = HouseholdId.New();
         var sharedProductId = Guid.CreateVersion7(); // same product id "coincidentally" stocked by another household
 
-        await using (var seedDb = new PantryDbContext(InventoryOptions()))
+        await using (var seedDb = new PlantryDbContext(InventoryOptions()))
         {
             seedDb.SetHouseholdId(otherHousehold.Value);
             var stock = ProductStock.Start(otherHousehold, sharedProductId, SystemClock.Instance);
@@ -273,7 +274,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
             await seedDb.SaveChangesAsync();
         }
 
-        await using (var foreignDb = new PantryDbContext(InventoryOptions()))
+        await using (var foreignDb = new PlantryDbContext(InventoryOptions()))
         {
             foreignDb.SetHouseholdId(otherHousehold.Value);
             var foreign = ProductStock.Start(otherHousehold, foreignProductId, SystemClock.Instance);
@@ -301,12 +302,12 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         public Result<decimal> Convert(decimal amount, Guid fromUnitId, Guid toUnitId) => amount;
     }
 
-    private DbContextOptions<PantryDbContext> InventoryOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> InventoryOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewInventoryDb()
+    private PlantryDbContext NewInventoryDb()
     {
-        var ctx = new PantryDbContext(InventoryOptions());
+        var ctx = new PlantryDbContext(InventoryOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

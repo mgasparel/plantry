@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Identity.Domain;
 using Plantry.Identity.Infrastructure;
@@ -30,7 +31,7 @@ public sealed class HouseholdExpiryDefaultsSentinelTests(PostgresFixture db) : I
     public async Task Household_Inserted_With_Zero_Zero_Persists_As_Zero_Zero()
     {
         HouseholdId householdId;
-        await using (var writeDb = new PlantryIdentityDbContext(Options()))
+        await using (var writeDb = new PlantryDbContext(Options()))
         {
             var household = Household.Create("Household hw39-sentinel", SystemClock.Instance);
             household.SetDefaultDueDaysAfterFreezing(0);
@@ -40,7 +41,7 @@ public sealed class HouseholdExpiryDefaultsSentinelTests(PostgresFixture db) : I
             householdId = household.Id;
         }
 
-        await using var readDb = new PlantryIdentityDbContext(Options());
+        await using var readDb = new PlantryDbContext(Options());
         readDb.SetHouseholdId(householdId.Value);
         var persisted = await readDb.Households.SingleAsync(h => h.Id == householdId);
 
@@ -52,7 +53,7 @@ public sealed class HouseholdExpiryDefaultsSentinelTests(PostgresFixture db) : I
     public async Task Household_Inserted_Without_Explicit_Call_Still_Defaults_NinetyThree()
     {
         HouseholdId householdId;
-        await using (var writeDb = new PlantryIdentityDbContext(Options()))
+        await using (var writeDb = new PlantryDbContext(Options()))
         {
             var household = Household.Create("Household hw39-default", SystemClock.Instance);
             await writeDb.Households.AddAsync(household);
@@ -60,7 +61,7 @@ public sealed class HouseholdExpiryDefaultsSentinelTests(PostgresFixture db) : I
             householdId = household.Id;
         }
 
-        await using var readDb = new PlantryIdentityDbContext(Options());
+        await using var readDb = new PlantryDbContext(Options());
         readDb.SetHouseholdId(householdId.Value);
         var persisted = await readDb.Households.SingleAsync(h => h.Id == householdId);
 
@@ -68,6 +69,6 @@ public sealed class HouseholdExpiryDefaultsSentinelTests(PostgresFixture db) : I
         Assert.Equal(3, persisted.DefaultDueDaysAfterThawing);
     }
 
-    private DbContextOptions<PlantryIdentityDbContext> Options() =>
-        new DbContextOptionsBuilder<PlantryIdentityDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> Options() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 }

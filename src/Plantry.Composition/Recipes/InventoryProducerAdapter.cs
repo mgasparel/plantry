@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Application;
@@ -31,7 +32,7 @@ namespace Plantry.Web.Recipes;
 /// records the line Failed).</para>
 /// </summary>
 public sealed class InventoryProducerAdapter(
-    IProductStockRepository stocks,
+    [FromKeyedServices(typeof(CookLineDriver))] IProductStockRepository stocks,
     ICatalogReadFacade catalog,
     ILocationRepository locations,
     IHouseholdDefaultLocationReader householdDefaultLocation,

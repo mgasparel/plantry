@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -490,26 +491,26 @@ public sealed class InventoryProducerAdapterTests(PostgresFixture db) : IAsyncLi
         return recipe.Id;
     }
 
-    private PantryDbContext NewInventoryDb(HouseholdId household)
+    private PlantryDbContext NewInventoryDb(HouseholdId household)
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
 
-    private PantryDbContext NewCatalogDb(HouseholdId household)
+    private PlantryDbContext NewCatalogDb(HouseholdId household)
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
 
-    private RecipesDbContext NewRecipesDb(HouseholdId household)
+    private PlantryDbContext NewRecipesDb(HouseholdId household)
     {
-        var ctx = new RecipesDbContext(
-            new DbContextOptionsBuilder<RecipesDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -261,7 +262,7 @@ public sealed class CookConsumeLineRepositoryTests(PostgresFixture db) : IAsyncL
         tenant.Set(_household.Value);
         var opts = BuildRecipesOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
 
-        await using var appCtx = new RecipesDbContext(opts);
+        await using var appCtx = new PlantryDbContext(opts);
         // IgnoreQueryFilters so the test exercises RLS alone (not the EF filter double).
         var lines = await appCtx.CookConsumeLines.IgnoreQueryFilters().ToListAsync();
 
@@ -271,20 +272,20 @@ public sealed class CookConsumeLineRepositoryTests(PostgresFixture db) : IAsyncL
 
     // ── Helpers ──────────────────────────────────────────────────────────────────
 
-    private RecipesDbContext NewContext(HouseholdId household)
+    private PlantryDbContext NewContext(HouseholdId household)
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new RecipesDbContext(opts);
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
 
-    private static DbContextOptions<RecipesDbContext> BuildRecipesOptions(
+    private static DbContextOptions<PlantryDbContext> BuildRecipesOptions(
         string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<RecipesDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }

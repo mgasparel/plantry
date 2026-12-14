@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Npgsql;
 using Plantry.Tests.Integration.Infrastructure;
 using Xunit;
@@ -9,9 +10,9 @@ namespace Plantry.Tests.Integration.Planning;
 /// tenancy FKs, the superseded single-column shopping FK drop, the domain CHECK constraints, the
 /// contribution-source column default, and the twelve per-table RLS policies that
 /// <c>Migrations/Planning/20260808180000_InitialPlanningSchema.cs</c> re-homes as raw SQL. All of
-/// these are deliberately absent from <see cref="Plantry.Planning.Infrastructure.PlanningDbContext"/>'s
-/// fluent model and from <c>PlanningDbContextModelSnapshot</c> (they were never part of the EF model in
-/// the pre-squash MealPlanningDbContext/ShoppingDbContext pair either), which means nothing else in the
+/// these are deliberately absent from <see cref="PlantryDbContext"/>'s
+/// fluent model and from <c>PlantryDbContextModelSnapshot</c> (they were never part of the EF model in
+/// the pre-squash MealPlantryDbContext/ShoppingDbContext pair either), which means nothing else in the
 /// solution notices if the raw-SQL re-homing silently regresses — the same gap plantry-g3da.10's pass 1
 /// shipped for Pantry, closed in its pass 2 by the sibling
 /// <c>tests/Plantry.Tests.Integration/Pantry/PantryBaselineSchemaConstraintTests.cs</c> this file

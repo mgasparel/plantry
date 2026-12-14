@@ -1,3 +1,5 @@
+using Plantry.Planning.Infrastructure;
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Application;
 using Plantry.Planning.Domain;
@@ -17,7 +19,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 /// paths reading a recipe's <b>EXPANDED</b> view (recipe-composition.md §7, D4 — plantry-ckzc).
 ///
 /// A parent recipe with NO direct ingredients that includes a sub-recipe is expanded through the real
-/// <see cref="RecipeExpansionService"/> over a Postgres-backed <see cref="RecipesDbContext"/>, so a dish
+/// <see cref="RecipeExpansionService"/> over a Postgres-backed <see cref="PlantryDbContext"/>, so a dish
 /// that draws its ingredients entirely from an inclusion rolls up the sub's product cost/fulfillment/shortfall
 /// — the same expanded figures the Details page (J5) shows. A FLAT computation over the parent's own (empty)
 /// ingredient list would report 100% fulfillment, no cost, and no shortfall, so each assertion below fails
@@ -342,11 +344,11 @@ public sealed class RecipeReadModelAdapterExpandedTests(PostgresFixture db) : IA
     }
 
     private RecipeReadModelAdapter BuildAdapter(
-        RecipesDbContext ctx, FakeCatalog catalog, FakeStock stock, FakePrices prices,
+        PlantryDbContext ctx, FakeCatalog catalog, FakeStock stock, FakePrices prices,
         ISubstitutionReader? substitutions = null)
     {
         // The expansion service reads through a repository over the SAME context the adapter queries,
-        // mirroring the single scoped RecipesDbContext of a real request.
+        // mirroring the single scoped PlantryDbContext of a real request.
         var expansion = new RecipeExpansionService(new RecipeRepository(ctx));
         var fulfillment = new FulfillmentService(
             stock, catalog, new IdentityConverter(), new FixedHorizon(7), substitutions ?? new FakeSubstitutions());
@@ -354,12 +356,12 @@ public sealed class RecipeReadModelAdapterExpandedTests(PostgresFixture db) : IA
         return new RecipeReadModelAdapter(ctx, expansion, fulfillment, costing, Clock, new RecipeRatingRepository(ctx), catalog);
     }
 
-    private RecipesDbContext NewContext()
+    private PlantryDbContext NewContext()
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new RecipesDbContext(opts);
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

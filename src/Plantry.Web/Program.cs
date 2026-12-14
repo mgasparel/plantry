@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -54,7 +55,7 @@ builder.AddServiceDefaults();
 // database, so one probe gives the full DB-connectivity signal at 1x probe cost (not 8x).
 // Container healthcheck stays on /alive (liveness) — a DB blip must not trigger restarts.
 builder.Services.AddHealthChecks()
-    .AddDbContextCheck<PlantryIdentityDbContext>("db", tags: ["ready"]);
+    .AddDbContextCheck<PlantryDbContext>("db", tags: ["ready"]);
 
 // Persist the DataProtection key ring to a fixed path mounted as a named Docker volume.
 // Without explicit PersistKeysToFileSystem, ASP.NET Core falls back to the home-relative
@@ -142,21 +143,13 @@ var appUserConnStr = new NpgsqlConnectionStringBuilder(ownerConnStr)
 }.ConnectionString;
 
 // Ambient, request-scoped tenant + the interceptor that arms RLS (SET app.household_id) on the
-// live connection for both DbContexts. Together with the EF query filters this gives
+// live connection for the unified context. Together with the EF query filters this gives
 // defense-in-depth: app-layer filter AND database-enforced row-level security.
 builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<HouseholdRlsConnectionInterceptor>();
-
-builder.Services.AddDbContext<PlantryIdentityDbContext>((sp, opts) =>
-    opts.UseNpgsql(appUserConnStr,
-            npgsql => npgsql.MigrationsAssembly("Plantry.Identity.Infrastructure"))
-        .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
-
-// Pantry context (Catalog + Inventory, unified into one DbContext — ADR-024 / plantry-g3da.10).
-builder.Services.AddDbContext<PantryDbContext>((sp, opts) =>
-    opts.UseNpgsql(appUserConnStr,
-            npgsql => npgsql.MigrationsAssembly("Plantry.Pantry.Infrastructure"))
+builder.Services.AddDbContext<PlantryDbContext>((sp, opts) =>
+    opts.UseNpgsql(appUserConnStr)
         .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
 
 builder.Services.AddIdentity<AppUser, IdentityRole>(opts =>
@@ -168,7 +161,7 @@ builder.Services.AddIdentity<AppUser, IdentityRole>(opts =>
         opts.Password.RequiredLength = 8;
         opts.SignIn.RequireConfirmedAccount = false;
     })
-    .AddEntityFrameworkStores<PlantryIdentityDbContext>()
+    .AddEntityFrameworkStores<PlantryDbContext>()
     .AddDefaultTokenProviders();
 
 builder.Services.ConfigureApplicationCookie(opts =>
@@ -235,13 +228,9 @@ builder.Services.AddScoped<HouseholdInviteService>();
 // on the shared identity DbContext. Extracted from the Join page so it no longer orchestrates the saga.
 builder.Services.AddScoped<JoinHouseholdCommand>();
 
-// plantry-m1u: cross-context ACL adapters + the domain-event dispatch machinery (dispatcher +
-// interceptor pair + transactional buffer) are wired from the dedicated Plantry.Composition assembly
-// (CompositionServiceCollectionExtensions) — "how bounded contexts are wired together" lives outside
-// this web/UI host. The DbContext .AddInterceptors(...) calls below resolve the interceptors this
-// registers. Two composition bindings deliberately stay in this host: the Identity read-port impl
-// (just below — ASP.NET-coupled, must not enter Composition) and the feature-flagged IFlyerSource seam.
-builder.Services.AddCrossContextAdapters();
+// Composition stays transport-free. EF-backed planning readers and the independently
+// committed inventory leg of cooking live in Infrastructure.
+builder.Services.AddCrossContextAdapters().AddPlanningReaders().AddCookStockWrites();
 // Identity read-port implementation backing the moved MealPlanning HouseholdMemberReaderAdapter.
 // HouseholdDirectory is ASP.NET-Identity-coupled (UserManager<AppUser>), so it stays in the host and
 // Plantry.Composition depends only on the Plantry.Identity.Application IHouseholdDirectory port.
@@ -295,12 +284,6 @@ builder.Services.AddScoped<IProductConversionProvider, CatalogConversionProvider
 builder.Services.AddScoped<ICatalogReadFacade, CatalogReadFacade>();
 // ITakeStockReader/ITakeStockCatalogWriter adapters → Plantry.Composition (AddCrossContextAdapters).
 
-// Market context (Pricing + Deals, unified into one DbContext — ADR-024 / plantry-g3da.7).
-builder.Services.AddDbContext<MarketDbContext>((sp, opts) =>
-    opts.UseNpgsql(appUserConnStr,
-            npgsql => npgsql.MigrationsAssembly("Plantry.Market.Infrastructure"))
-        .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
-
 // Pricing context
 builder.Services.AddScoped<IPriceObservationRepository, PriceObservationRepository>();
 // IUnitPriceCalculator adapter → Plantry.Composition (AddCrossContextAdapters).
@@ -314,12 +297,6 @@ builder.Services.AddScoped<PricingQueries>();
 builder.Services.AddScoped<PurchaseStoreBackfill>();
 builder.Services.AddSingleton<PurchaseStoreBackfillCycle>();
 
-// Intake context (hero AI receipt flow — ADR-007/ADR-010). The AI parser and the four cross-context
-// port adapters are the seams ParseSessionCommand / CommitSessionCommand are constructed over.
-builder.Services.AddDbContext<IntakeDbContext>((sp, opts) =>
-    opts.UseNpgsql(appUserConnStr,
-            npgsql => npgsql.MigrationsAssembly("Plantry.Intake.Infrastructure"))
-        .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
 builder.Services.AddScoped<IImportSessionRepository, ImportSessionRepository>();
 builder.Services.AddScoped<PendingReviewQuery>();
 // Today stats widget (plantry-h9z9) — composes IWasteJournalReader + MealPlanStreakQuery, both
@@ -342,12 +319,6 @@ builder.Services.AddSingleton<ReceiptUploadRateLimiter>();
 // stored image size with no OCR loss. Stateless (Magick.NET native codec) → singleton.
 builder.Services.AddSingleton<IReceiptImagePreprocessor, ReceiptImagePreprocessor>();
 
-// Recipes context (Phase 2). P2-1 adds domain behaviour, EF child-collection mapping, and the
-// IRecipeRepository; P2-3a adds ICookEventRepository; later P2 steps add application services.
-builder.Services.AddDbContext<RecipesDbContext>((sp, opts) =>
-    opts.UseNpgsql(appUserConnStr,
-            npgsql => npgsql.MigrationsAssembly("Plantry.Recipes.Infrastructure"))
-        .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
 builder.Services.AddScoped<IRecipeRepository, RecipeRepository>();
 builder.Services.AddScoped<ICookEventRepository, CookEventRepository>();
 builder.Services.AddScoped<ITagRepository, TagRepository>();
@@ -360,16 +331,6 @@ builder.Services.AddScoped<RecipesReferenceDataSeeder>();
 builder.Services.AddScoped<IReferenceDataSeeder>(sp => sp.GetRequiredService<RecipesReferenceDataSeeder>());
 builder.Services.AddSingleton<RecipesReferenceDataRollout>();
 
-// Planning context (Meal Planning + Shopping, ADR-024). A single PlanningDbContext spans both the
-// shopping and meal_planning schemas (unified plantry-g3da.8) — the schemas themselves did not move
-// or merge. PlanningDbContext MUST be wired into RlsMiddleware (see Tenancy/RlsMiddleware.cs) — the
-// known P2-0/P3-0 gotcha: omit it and every Planning query filter returns nothing while writes
-// silently succeed.
-builder.Services.AddDbContext<PlanningDbContext>((sp, opts) =>
-    opts.UseNpgsql(appUserConnStr,
-            npgsql => npgsql.MigrationsAssembly("Plantry.Planning.Infrastructure"))
-        .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
-
 // Shopping half. Mutable working-state context (P2-S) — items edited in place and hard-deleted
 // on clear (shopping.md resolved call 2). ShoppingReferenceDataSeeder seeds one list per household.
 builder.Services.AddScoped<IShoppingListRepository, ShoppingListRepository>();
@@ -380,14 +341,7 @@ builder.Services.AddScoped<IReferenceDataSeeder, ShoppingReferenceDataSeeder>();
 builder.Services.AddScoped<IMealSlotConfigRepository, MealSlotConfigRepository>();
 builder.Services.AddScoped<IUserPreferenceRepository, UserPreferenceRepository>();
 
-// Deals context (Phase 5 / P5-0). Store subscriptions + §7e management (P5-2). MarketDbContext (shared
-// with Pricing above) MUST be wired into RlsMiddleware (see Tenancy/RlsMiddleware.cs) — the known
-// P2-0/P3-0 gotcha: omit it and every Market query filter returns nothing while writes silently succeed.
-
-// Deals — P5-2 store subscriptions + §7e (DJ1). IStoreSubscriptionRepository is the first Deals repo.
-// ICatalogStoreReader/Writer are ACL ports onto Catalog's store reference data (DM-16) — the Web adapters
-// implement them over Catalog's IStoreRepository / EnsureStoreCommand so Deals never touches PantryDbContext
-// (ADR-010/DM-3).
+// Deals store subscriptions
 builder.Services.AddScoped<IStoreSubscriptionRepository, StoreSubscriptionRepository>();
 // ICatalogStoreReader/ICatalogStoreWriter adapters → Plantry.Composition (AddCrossContextAdapters).
 
@@ -465,21 +419,6 @@ builder.Services.AddHostedService<FlyerIngestionWorker>();
 builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
 builder.Services.AddHostedService<QueuedHostedService>();
 
-// Housekeeping ("Tidy Up", tidy-up.md) — ADR-024 Phase A dissolved the Housekeeping bounded context;
-// its 7 read-only detectors are now ADR-021 cross-schema read models living directly in Plantry.Web
-// (the composition root). Dismissal — the only state Housekeeping ever owned — moved with them at
-// first, then moved again (plantry-g3da.9, ADR-024 ratified option B) into
-// Plantry.Composition.Infrastructure, the read layer's standing persistence home. Findings are
-// computed live from other contexts' schemas via IStockFactsReadModel/IRecipeFactsReadModel (T4) and
-// are never persisted — the DbContext + schema below back only the Dismissal tombstone (T5/T9).
-// HousekeepingDbContext MUST be wired into RlsMiddleware (see Tenancy/RlsMiddleware.cs) — the known
-// P2-0/P3-0 gotcha. No domain-event dispatch interceptors: Dismissal never raises domain events.
-// MigrationsAssembly is "Plantry.Composition.Infrastructure" — the migrations live in that project's
-// Migrations/ folder alongside HousekeepingDbContext (schema/table unchanged).
-builder.Services.AddDbContext<HousekeepingDbContext>((sp, opts) =>
-    opts.UseNpgsql(appUserConnStr,
-            npgsql => npgsql.MigrationsAssembly("Plantry.Composition.Infrastructure"))
-        .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
 builder.Services.AddScoped<IDismissalRepository, DismissalRepository>();
 builder.Services.AddScoped<GetTidyUpPageQuery>();
 builder.Services.AddScoped<DismissFindingCommand>();
@@ -580,7 +519,7 @@ builder.Services.AddScoped<SetPreferences>();
 // MealConstraintResolver is a stateless domain service; AssignMealService / MoveMealService
 // are the application-layer orchestrators for the two write paths.
 builder.Services.AddScoped<IMealPlanRepository, MealPlanRepository>();
-// IRecipeReadModel + IMealPlanCatalogProductReader adapters → Plantry.Composition (AddCrossContextAdapters).
+// Infrastructure registers the persistence-backed planning readers via AddPlanningReaders.
 builder.Services.AddScoped<MealConstraintResolver>();
 builder.Services.AddScoped<AssignMealService>();
 builder.Services.AddScoped<MoveMealService>();
@@ -798,7 +737,6 @@ builder.Services.AddScoped<AddMissingToShoppingList>();
 builder.Services.AddScoped<AddIngredientsToShoppingList>();
 
 builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.SectionName));
-
 
 // The real Gemini parser is the production default. Three deterministic alternatives replace it:
 //  • AI:UseSampleParser=true → SampleReceiptParser, a real scanned receipt for local UI iteration (dev only);

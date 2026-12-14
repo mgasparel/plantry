@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Pantry.Domain;
@@ -197,18 +198,18 @@ public sealed class PurchaseStoreBackfillTests(PostgresFixture db) : IAsyncLifet
         return observation.Id;
     }
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private MarketDbContext NewPricingDb()
+    private PlantryDbContext NewPricingDb()
     {
-        var ctx = new MarketDbContext(
-            new DbContextOptionsBuilder<MarketDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

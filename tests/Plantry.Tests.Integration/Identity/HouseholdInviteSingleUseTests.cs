@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,7 +35,7 @@ public sealed class HouseholdInviteSingleUseTests(PostgresFixture db) : IAsyncLi
         await db.ResetAsync();
 
         var clock = new FixedClock(Now);
-        await using var identityDb = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var identityDb = new PlantryDbContext(BuildOptions(db.ConnectionString));
         var household = Household.Create("Concurrency Household", clock);
         _household = household.Id;
         await identityDb.Households.AddAsync(household);
@@ -51,9 +52,9 @@ public sealed class HouseholdInviteSingleUseTests(PostgresFixture db) : IAsyncLi
         var loser = Guid.CreateVersion7();
 
         // Two independent connections (two "requests"), each with NO tenant armed — the accept path.
-        await using var ctx1 = new PlantryIdentityDbContext(
+        await using var ctx1 = new PlantryDbContext(
             BuildOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(new TenantContext())));
-        await using var ctx2 = new PlantryIdentityDbContext(
+        await using var ctx2 = new PlantryDbContext(
             BuildOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(new TenantContext())));
 
         var repo1 = new HouseholdInviteRepository(ctx1);
@@ -78,7 +79,7 @@ public sealed class HouseholdInviteSingleUseTests(PostgresFixture db) : IAsyncLi
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => repo2.SaveChangesAsync());
 
         // The invite is accepted exactly once, stamped with the winner.
-        await using var verify = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var verify = new PlantryDbContext(BuildOptions(db.ConnectionString));
         verify.SetHouseholdId(_household.Value);
         var persisted = await verify.HouseholdInvites.SingleAsync(i => i.Token == token);
         Assert.Equal(InviteStatus.Accepted, persisted.Status);
@@ -110,7 +111,7 @@ public sealed class HouseholdInviteSingleUseTests(PostgresFixture db) : IAsyncLi
         var winner = results.Single(r => r.Outcome == JoinOutcome.Succeeded).User!;
 
         // The household has exactly ONE member — the loser's user INSERT vanished with its transaction.
-        await using var verify = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var verify = new PlantryDbContext(BuildOptions(db.ConnectionString));
         var members = await verify.Users.Where(u => u.HouseholdId == _household.Value).ToListAsync();
         Assert.Single(members);
         Assert.Equal(winner.Id, members[0].Id);
@@ -128,13 +129,13 @@ public sealed class HouseholdInviteSingleUseTests(PostgresFixture db) : IAsyncLi
     {
         var invite = HouseholdInvite.Issue(household, email, Guid.CreateVersion7(), new FixedClock(Now));
         // Owner connection (RLS bypassed) so the seed is not subject to the policy under test.
-        await using var identityDb = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var identityDb = new PlantryDbContext(BuildOptions(db.ConnectionString));
         await identityDb.HouseholdInvites.AddAsync(invite);
         await identityDb.SaveChangesAsync();
         return invite.Token;
     }
 
-    // A minimal DI graph mirroring Program.cs's Identity wiring: the shared PlantryIdentityDbContext (so
+    // A minimal DI graph mirroring Program.cs's Identity wiring: the shared PlantryDbContext (so
     // UserManager and the invite repository share a scoped connection — the load-bearing fact behind the
     // single transaction), ASP.NET Identity core with the app's relaxed password rules, and the join command.
     private static ServiceProvider BuildJoinServices(string appUserConnStr, DateTimeOffset now)
@@ -145,7 +146,7 @@ public sealed class HouseholdInviteSingleUseTests(PostgresFixture db) : IAsyncLi
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
         services.AddScoped<HouseholdRlsConnectionInterceptor>();
-        services.AddDbContext<PlantryIdentityDbContext>((sp, o) =>
+        services.AddDbContext<PlantryDbContext>((sp, o) =>
             o.UseNpgsql(appUserConnStr)
                 .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
         services.AddIdentityCore<AppUser>(opts =>
@@ -156,17 +157,17 @@ public sealed class HouseholdInviteSingleUseTests(PostgresFixture db) : IAsyncLi
                 opts.Password.RequireUppercase = false;
                 opts.Password.RequiredLength = 8;
             })
-            .AddEntityFrameworkStores<PlantryIdentityDbContext>();
+            .AddEntityFrameworkStores<PlantryDbContext>();
         services.AddScoped<IHouseholdInviteRepository, HouseholdInviteRepository>();
         services.AddScoped<HouseholdInviteService>();
         services.AddScoped<JoinHouseholdCommand>();
         return services.BuildServiceProvider();
     }
 
-    private static DbContextOptions<PlantryIdentityDbContext> BuildOptions(
+    private static DbContextOptions<PlantryDbContext> BuildOptions(
         string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<PlantryIdentityDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }

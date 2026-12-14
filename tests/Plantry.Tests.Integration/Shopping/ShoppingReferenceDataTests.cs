@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Infrastructure;
 using Plantry.SharedKernel;
@@ -83,12 +84,12 @@ public sealed class ShoppingReferenceDataTests(PostgresFixture db) : IAsyncLifet
         Assert.Equal(2, count);
     }
 
-    private DbContextOptions<PlanningDbContext> ShoppingOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> ShoppingOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PlanningDbContext NewShoppingDb(HouseholdId household)
+    private PlantryDbContext NewShoppingDb(HouseholdId household)
     {
-        var ctx = new PlanningDbContext(ShoppingOptions());
+        var ctx = new PlantryDbContext(ShoppingOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -626,21 +627,21 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         public DateTimeOffset UtcNow { get; } = now;
     }
 
-    private IntakeDbContext NewIntakeDb(ISaveChangesInterceptor? interceptor = null)
+    private PlantryDbContext NewIntakeDb(ISaveChangesInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<IntakeDbContext>().UseNpgsql(db.ConnectionString);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString);
         if (interceptor is not null)
             builder.AddInterceptors(interceptor);
 
-        var ctx = new IntakeDbContext(builder.Options);
+        var ctx = new PlantryDbContext(builder.Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private IntakeDbContext NewIntakeDbFor(HouseholdId household)
+    private PlantryDbContext NewIntakeDbFor(HouseholdId household)
     {
-        var ctx = new IntakeDbContext(
-            new DbContextOptionsBuilder<IntakeDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

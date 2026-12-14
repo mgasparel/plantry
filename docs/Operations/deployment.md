@@ -61,6 +61,8 @@ repository secrets / environments — never in the repo.
 
 ## Deploy procedure
 
+For the first upgrade from seven contexts, follow the [ADR-026 procedure](#one-time-migration-reconciliation-for-adr-026) instead.
+
 What CD does on a merge to `main` (and the exact manual equivalent):
 
 ```bash
@@ -216,158 +218,141 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
 
 ---
 
-## One-time migration reconciliations
+## One-time migration reconciliation for ADR-026
 
-Most schema changes are ordinary forward migrations the migrator applies automatically
-(step 3 of the deploy procedure). A few land as a **squashed baseline** instead — a new
-migration-owning DbContext replacing older ones and collapsing their migration history
-into one file — which an already-deployed database cannot apply via the normal `migrator`
-run (its `Up()` tries to `CREATE TABLE` objects that already exist). Those need a one-time
-manual reconciliation, run once against the target database **before** the deploy that
-ships the new build. Each one is listed here as it ships; none of these repeat.
+Use this procedure **instead of the normal deployment and restore scripts** for the
+first upgrade from seven contexts. Fresh installs can use the normal Migrator.
+An existing database must be current on the last seven-context release, including
+all 44 migrations in `public."__EFMigrationsHistory"`. If there are manual schema
+changes, compare with a disposable database created by that release first. Stop on
+drift. The reconciliation checks table names and migration IDs, and assumes the
+release migrations ran without out-of-band edits.
 
-### plantry-g3da.7 — Market DbContext unification (Pricing + Deals)
+### Prepare the upgrade
 
-**What changed:** `PricingDbContext` and `DealsDbContext` (two DbContexts sharing
-`Plantry.Market.Infrastructure`, each with its own migration history in its own schema)
-are unified into one `MarketDbContext` with a single squashed baseline migration —
-`Migrations/Market/20260804030207_InitialMarketSchema.cs`. The `pricing.*` and `deals.*`
-schemas and their data are **untouched** (ADR-024 §"Physical schemas do not move on day
-one") — only the EF migrations bookkeeping changes: MarketDbContext's history table lives
-in `pricing.__EFMigrationsHistory` (its EF default schema); `deals.__EFMigrationsHistory`
-is retired.
+Run from the production Compose directory in Bash. Keep the existing PostgreSQL
+cluster, owner, `app_user` role, credentials, certificates and keys intact. Pause
+automatic deploys, stop other writers and close public traffic for the maintenance
+window. The rollback restores the backup point, so keep traffic closed until smoke
+checks pass. Allow disk space for the backup and a second copy of the database.
 
-**Run once, with owner credentials, before deploying a build that ships MarketDbContext:**
-
-```bash
-cd ~/plantry
-
-# 0. Take a backup first (see "Pre-migration backup" above) — this touches the
-#    migrations bookkeeping table directly, outside the migrator's normal path.
-POSTGRES_USER=plantry_owner POSTGRES_PASSWORD=<secret> ./deploy/backup.sh
-
-# 1. Apply the reconciliation script (guarded — aborts loudly if the database is not at the tip
-#    of both former histories; a no-op once already reconciled)
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 \
-  < deploy/reconcile-market-dbcontext.sql
-
-# 2. Verify: exactly one row in pricing.__EFMigrationsHistory for the new baseline,
-#    and deals.__EFMigrationsHistory is gone.
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT \"MigrationId\" FROM pricing.\"__EFMigrationsHistory\";"
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT to_regclass('deals.\"__EFMigrationsHistory\"');"  # expect NULL
-
-# 3. Proceed with the normal deploy procedure (step 3, `migrator`, is then a no-op
-#    for the Market baseline — it sees the row from step 1 as already applied).
-```
-
-If the reconciliation script has not been run and the migrator runs anyway, it fails
-loud on the `CREATE TABLE ... already exists` error (ADR-017's fail-loud contract) — the
-old web container keeps serving, no data is at risk. Re-run the reconciliation script and
-retry the migrator.
-
-### plantry-g3da.10 — Pantry DbContext unification (Catalog + Inventory)
-
-**What changed:** `CatalogDbContext` and `InventoryDbContext` (two DbContexts sharing
-`Plantry.Pantry.Infrastructure`, each with its own migration history in its own schema)
-are unified into one `PantryDbContext` with a single squashed baseline migration —
-`Migrations/Pantry/20260808165152_InitialPantrySchema.cs`. The `catalog.*` and
-`inventory.*` schemas and their data are **untouched** (ADR-024 §"Physical schemas do not
-move on day one") — only the EF migrations bookkeeping changes: PantryDbContext's history
-table lives in `catalog.__EFMigrationsHistory` (its EF default schema);
-`inventory.__EFMigrationsHistory` is retired.
-
-**Run once, with owner credentials, before deploying a build that ships PantryDbContext:**
+Set `OLD_WEB`, `OLD_MIGRATOR`, `NEW_WEB` and `NEW_MIGRATOR` to immutable image
+references (prefer digests) for the previous and new release pairs. Record those
+four values and the backup path outside this session. Keep the previous images
+available locally. Use the same shell for the commands below.
 
 ```bash
-cd ~/plantry
-
-# 0. Take a backup first (see "Pre-migration backup" above) — this touches the
-#    migrations bookkeeping table directly, outside the migrator's normal path.
-POSTGRES_USER=plantry_owner POSTGRES_PASSWORD=<secret> ./deploy/backup.sh
-
-# 1. Apply the reconciliation script (guarded — aborts loudly if the database is not at the tip
-#    of both former histories; a no-op once already reconciled)
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 \
-  < deploy/reconcile-pantry-dbcontext.sql
-
-# 2. Verify: exactly one row in catalog.__EFMigrationsHistory for the new baseline,
-#    and inventory.__EFMigrationsHistory is gone.
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT \"MigrationId\" FROM catalog.\"__EFMigrationsHistory\";"
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT to_regclass('inventory.\"__EFMigrationsHistory\"');"  # expect NULL
-
-# 3. Proceed with the normal deploy procedure (step 3, `migrator`, is then a no-op
-#    for the Pantry baseline — it sees the row from step 1 as already applied).
+set -euo pipefail
+umask 077
+: "${OLD_WEB:?}" "${OLD_MIGRATOR:?}" "${NEW_WEB:?}" "${NEW_MIGRATOR:?}"
+compose() { docker compose -f docker-compose.prod.yml "$@"; }
+pg() { compose exec -T postgres sh -ec 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec "$@"' sh "$@"; }
+owner=$(pg printenv POSTGRES_USER)
+sql() { pg psql -X -U "$owner" -v ON_ERROR_STOP=1 "$@"; }
+export PLANTRY_WEB_IMAGE="$OLD_WEB" MIGRATOR_IMAGE="$OLD_MIGRATOR"
+docker image inspect "$OLD_WEB" "$OLD_MIGRATOR" >/dev/null
+docker pull "$NEW_WEB"
+docker pull "$NEW_MIGRATOR"
+compose stop plantry-web backup
+mkdir -p ./backups
+archive="./backups/plantry-before-adr026-$(date -u +%Y%m%dT%H%M%SZ).dump"
+echo "$archive"
+pg pg_dump -U "$owner" -Fc -d plantrydb > "$archive"
+pg pg_restore --list < "$archive" > "$archive.list"
+sql -d plantrydb <<'SQL'
+SELECT schemaname FROM pg_tables WHERE tablename = '__EFMigrationsHistory';
+SELECT * FROM public."__EFMigrationsHistory" ORDER BY "MigrationId";
+SQL
 ```
 
-If the reconciliation script has not been run and the migrator runs anyway, it fails
-loud on the `CREATE TABLE ... already exists` error (ADR-017's fail-loud contract) — the
-old web container keeps serving, no data is at risk. Re-run the reconciliation script and
-retry the migrator.
+Keep the archive private and copy it off-host. Verify the history and archive
+listing, including ACL entries. The backup retains application grants.
 
-### plantry-g3da.8 — Planning DbContext unification (Meal Planning + Shopping)
-
-**What changed:** `ShoppingDbContext` and `MealPlanningDbContext` (two DbContexts sharing
-`Plantry.Planning.Infrastructure`, each with its own migration history in its own schema)
-are unified into one `PlanningDbContext` with a single squashed baseline migration —
-`Migrations/Planning/20260808180000_InitialPlanningSchema.cs`. The `shopping.*` and
-`meal_planning.*` schemas and their data are **untouched** (ADR-024 §"Physical schemas do
-not move on day one") — only the EF migrations bookkeeping changes: PlanningDbContext's
-history table lives in `shopping.__EFMigrationsHistory` (its EF default schema);
-`meal_planning.__EFMigrationsHistory` is retired.
-
-**Run once, with owner credentials, before deploying a build that ships PlanningDbContext:**
+### Upgrade
 
 ```bash
-cd ~/plantry
-
-# 0. Take a backup first (see "Pre-migration backup" above) — this touches the
-#    migrations bookkeeping table directly, outside the migrator's normal path.
-POSTGRES_USER=plantry_owner POSTGRES_PASSWORD=<secret> ./deploy/backup.sh
-
-# 1. Apply the reconciliation script (guarded — aborts loudly if the database is not at the tip
-#    of both former histories; a no-op once already reconciled)
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 \
-  < deploy/reconcile-planning-dbcontext.sql
-
-# 2. Verify: exactly one row in shopping.__EFMigrationsHistory for the new baseline,
-#    and meal_planning.__EFMigrationsHistory is gone.
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT \"MigrationId\" FROM shopping.\"__EFMigrationsHistory\";"
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT to_regclass('meal_planning.\"__EFMigrationsHistory\"');"  # expect NULL
-
-# 3. Proceed with the normal deploy procedure (step 3, `migrator`, is then a no-op
-#    for the Planning baseline — it sees the row from step 1 as already applied).
+sql -d plantrydb < deploy/reconcile-unified-dbcontext.sql
+sql -d plantrydb -c 'SELECT * FROM public."__EFMigrationsHistory";'
 ```
 
-If the reconciliation script has not been run and the migrator runs anyway, it fails
-loud on the `CREATE TABLE ... already exists` error (ADR-017's fail-loud contract) — the
-old web container keeps serving, no data is at risk. Re-run the reconciliation script and
-retry the migrator.
+The only row should be `20261214231838_UnifiedBaseline`. An immediate retry is
+safe. On validation failure the transaction rolls back. Investigate with the old
+release before proceeding. Never stamp the baseline manually. Do not repeat
+reconciliation after later migrations.
 
----
+```bash
+export PLANTRY_WEB_IMAGE="$NEW_WEB" MIGRATOR_IMAGE="$NEW_MIGRATOR"
+compose run --rm --no-deps -T migrator
+compose up -d --no-deps plantry-web
+```
+
+Verify readiness and login using the checks below. If the upgrade succeeds, skip
+the rollback section.
+
+### Roll back the first upgrade
+
+Keep public traffic and automation paused. Use the **previous** release pair,
+the pre-upgrade archive and the same running PostgreSQL cluster. The database
+archive does not create cluster roles. Stop if the original roles are missing.
+If resuming in a new shell, re-establish the shell options, functions, owner and
+saved values above without creating another backup.
+
+Restore serially with ownership and ACLs into a fresh database. The generic
+`restore.sh` path cannot be used here because the archive comes through stdin
+and `app_user` grants must survive. Use unused names for `plantry_recovery`
+and `plantry_adr026_hold`. If a step fails, stop and inspect both databases.
+
+```bash
+export PLANTRY_WEB_IMAGE="${OLD_WEB:?}" MIGRATOR_IMAGE="${OLD_MIGRATOR:?}"
+compose stop plantry-web backup
+sql -d postgres -c "SELECT 'app_user'::regrole;"
+pg createdb -U "$owner" -T template0 plantry_recovery
+pg pg_restore -U "$owner" --exit-on-error --single-transaction \
+  -d plantry_recovery < "${archive:?}"
+sql -d plantry_recovery <<'SQL'
+SELECT count(*) FROM public."__EFMigrationsHistory";
+SELECT has_table_privilege('app_user', 'inventory.low_stock_rule', 'SELECT');
+SQL
+```
+
+Expect 44 rows and `t`. Disconnect remaining database clients before swapping
+names. Retain the upgraded database for investigation. The transaction below
+leaves the original names intact if either rename fails.
+
+```bash
+sql -d postgres <<'SQL'
+BEGIN;
+ALTER DATABASE plantrydb RENAME TO plantry_adr026_hold;
+ALTER DATABASE plantry_recovery RENAME TO plantrydb;
+COMMIT;
+SQL
+compose run --rm --no-deps -T migrator
+sql -d plantrydb -c 'SELECT count(*) FROM public."__EFMigrationsHistory";'
+compose up -d --no-deps plantry-web
+```
+
+The old Migrator should leave all 44 history rows intact. Keep both commands
+pinned to the prior release. `--no-deps` prevents Compose from starting another
+Migrator automatically. Do not run a bare `compose up`.
+
+### Verify the selected release
+
+Check `/alive` and `/ready` at the configured HTTPS origin. Sign in with a known
+household and verify its pantry. For a direct database check, enter the configured
+app password at the prompt. Choose a populated household ID you are authorized
+to inspect. The first count should be zero and the second should match only that
+household's units.
+
+```bash
+compose exec postgres psql -X -h 127.0.0.1 -W -U app_user -d plantrydb \
+  -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM catalog.units;
+    SET app.household_id = '${HOUSEHOLD_UUID:?}';
+    SELECT household_id, count(*) FROM catalog.units GROUP BY household_id;"
+compose start backup
+```
+
+Persist the selected `PLANTRY_WEB_IMAGE` and `MIGRATOR_IMAGE` pair in the
+deployment configuration before reopening traffic and resuming automation.
 
 ## Restore procedure
 

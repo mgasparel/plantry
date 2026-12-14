@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Market.Application;
@@ -324,21 +325,21 @@ public sealed class IngestFlyerAtomicMaterializeTests(PostgresFixture db) : IAsy
     }
 
     /// <summary>
-    /// Builds a MarketDbContext armed for <paramref name="household"/> exactly as the worker does: an app_user
+    /// Builds a PlantryDbContext armed for <paramref name="household"/> exactly as the worker does: an app_user
     /// connection (so RLS applies), the RLS connection interceptor bound to a fresh <see cref="ITenantContext"/>,
     /// and the EF query filter via <c>SetHouseholdId</c>.
     /// </summary>
-    private MarketDbContext ArmedContext(HouseholdId household, out ITenantContext tenant)
+    private PlantryDbContext ArmedContext(HouseholdId household, out ITenantContext tenant)
     {
         var armed = new ArmedTenantContext();
         armed.Set(household.Value);
         tenant = armed;
 
-        var options = new DbContextOptionsBuilder<MarketDbContext>()
+        var options = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.AppUserConnectionString)
             .AddInterceptors(new HouseholdRlsConnectionInterceptor(armed))
             .Options;
-        var ctx = new MarketDbContext(options);
+        var ctx = new PlantryDbContext(options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
@@ -87,17 +88,17 @@ public sealed class UnitCodesAccessorQueryCountTests(PostgresFixture db) : IAsyn
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private CatalogReadFacade NewCatalogReadFacade(PantryDbContext catalogDb) =>
+    private CatalogReadFacade NewCatalogReadFacade(PlantryDbContext catalogDb) =>
         new(
             new ProductRepository(catalogDb), new UnitCodesAccessor(new UnitRepository(catalogDb)),
             new CategoryRepository(catalogDb), new LocationRepository(catalogDb),
             new FakeHouseholdExpiryDefaultsReader());
 
-    private PantryDbContext NewCatalogDb(QueryCountingInterceptor? counter = null)
+    private PlantryDbContext NewCatalogDb(QueryCountingInterceptor? counter = null)
     {
-        var builder = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString);
         if (counter is not null) builder.AddInterceptors(counter);
-        var ctx = new PantryDbContext(builder.Options);
+        var ctx = new PlantryDbContext(builder.Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

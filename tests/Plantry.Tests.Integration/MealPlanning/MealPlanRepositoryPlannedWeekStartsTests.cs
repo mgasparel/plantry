@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Domain;
 using Plantry.Planning.Infrastructure;
@@ -13,7 +14,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 /// — the single scalar-only query <see cref="Plantry.Planning.Application.MealPlanStreakQuery"/> uses
 /// instead of one full-aggregate load per week. Proves, against a real Postgres schema, that it: returns
 /// only weeks with at least one planned meal, excludes weeks after the cutoff, orders descending, respects
-/// the <c>maxWeeks</c> cap, and is scoped to the signed-in household by the <c>PlanningDbContext</c>
+/// the <c>maxWeeks</c> cap, and is scoped to the signed-in household by the <c>PlantryDbContext</c>
 /// RLS query filter.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
@@ -35,12 +36,12 @@ public sealed class MealPlanRepositoryPlannedWeekStartsTests(PostgresFixture db)
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private DbContextOptions<PlanningDbContext> Options() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> Options() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PlanningDbContext NewDb(HouseholdId household)
+    private PlantryDbContext NewDb(HouseholdId household)
     {
-        var ctx = new PlanningDbContext(Options());
+        var ctx = new PlantryDbContext(Options());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
@@ -48,7 +49,7 @@ public sealed class MealPlanRepositoryPlannedWeekStartsTests(PostgresFixture db)
     private async Task SeedSlotConfigAsync(HouseholdId household, MealSlotId slotId)
     {
         var configId = Guid.NewGuid();
-        await using var seedDb = new PlanningDbContext(Options());
+        await using var seedDb = new PlantryDbContext(Options());
         await seedDb.Database.ExecuteSqlRawAsync(@"
             INSERT INTO meal_planning.meal_slot_config (meal_slot_config_id, household_id, created_at, updated_at)
             VALUES ({0}, {1}, NOW(), NOW());

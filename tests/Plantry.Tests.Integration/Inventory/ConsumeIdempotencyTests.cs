@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Infrastructure;
 using Plantry.Pantry.Application;
@@ -250,24 +251,24 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
         Assert.True(result.IsSuccess, $"Consume failed: {result.Error?.Description}");
     }
 
-    private Task<InventoryProductStock> LoadWithHistoryAsync(PantryDbContext ctx) =>
+    private Task<InventoryProductStock> LoadWithHistoryAsync(PlantryDbContext ctx) =>
         ctx.ProductStocks
             .Include(p => p.Entries)
             .Include(p => p.Journal)
             .SingleAsync(p => p.HouseholdId == _household && p.ProductId == _productId);
 
-    private PantryDbContext NewInventoryDb()
+    private PlantryDbContext NewInventoryDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

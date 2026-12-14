@@ -1,3 +1,5 @@
+using Plantry.Planning.Infrastructure;
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Application;
 using Plantry.Recipes.Application;
@@ -16,7 +18,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 /// the batched rating lookup <see cref="Plantry.Planning.Application.GeneratePlanService"/> uses to
 /// enrich <see cref="Plantry.Planning.Domain.CandidateRecipe"/> with household/attendee rating signal.
 /// Exercises the real EF query + <see cref="RecipeRatingRepository"/> against a Postgres-backed
-/// <see cref="RecipesDbContext"/> (mirrors <see cref="RecipeReadModelAdapterBatchTests"/>'s rationale for
+/// <see cref="PlantryDbContext"/> (mirrors <see cref="RecipeReadModelAdapterBatchTests"/>'s rationale for
 /// this same adapter's other batched member — a pure-fake-backed unit test proves nothing about the
 /// GroupBy/HasQueryFilter interaction).
 /// </summary>
@@ -132,7 +134,7 @@ public sealed class RecipeReadModelAdapterRatingSummaryTests(PostgresFixture db)
         Assert.Empty(result);
     }
 
-    private RecipeReadModelAdapter BuildAdapter(RecipesDbContext ctx)
+    private RecipeReadModelAdapter BuildAdapter(PlantryDbContext ctx)
     {
         // GetRatingSummariesAsync never touches expansion/fulfillment/costing, but the adapter's
         // constructor requires them — construct with the shared (unused) port fakes over the same
@@ -144,12 +146,12 @@ public sealed class RecipeReadModelAdapterRatingSummaryTests(PostgresFixture db)
         return new RecipeReadModelAdapter(ctx, expansion, fulfillment, costing, Clock, new RecipeRatingRepository(ctx), catalog);
     }
 
-    private RecipesDbContext NewContext()
+    private PlantryDbContext NewContext()
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new RecipesDbContext(opts);
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

@@ -1,3 +1,5 @@
+using Plantry.Planning.Infrastructure;
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Application;
 using Plantry.Planning.Domain;
@@ -16,7 +18,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 /// L3 integration tests for <see cref="RecipeReadModelAdapter.GetByIdsAsync"/> and the
 /// <see cref="RecipeReadModel.CookTimeMinutes"/> projection on <see cref="RecipeReadModelAdapter.GetByIdAsync"/>
 /// (plantry-r2yf) — the batched recipe-dish resolution Today's planned-meals band uses to eliminate
-/// its per-dish N+1. Exercises the real EF query against a Postgres-backed <see cref="RecipesDbContext"/>:
+/// its per-dish N+1. Exercises the real EF query against a Postgres-backed <see cref="PlantryDbContext"/>:
 /// the <c>HashSet&lt;RecipeId&gt;.Contains(r.Id)</c> predicate shape must actually translate against
 /// this context's <c>HouseholdId</c>-based <c>HasQueryFilter</c> — a pure-fake-backed unit test proves
 /// nothing about that translation (mirrors the house pattern established for this same adapter's
@@ -200,7 +202,7 @@ public sealed class RecipeReadModelAdapterBatchTests(PostgresFixture db) : IAsyn
             RecipeDiversityFacet.Protein));
     }
 
-    private RecipeReadModelAdapter BuildAdapter(RecipesDbContext ctx, FakeCatalog? catalog = null)
+    private RecipeReadModelAdapter BuildAdapter(PlantryDbContext ctx, FakeCatalog? catalog = null)
     {
         // GetByIdsAsync/GetByIdAsync never touch expansion/fulfillment/costing, but the adapter's
         // constructor requires them — construct with the shared (unused) port fakes over the same
@@ -213,12 +215,12 @@ public sealed class RecipeReadModelAdapterBatchTests(PostgresFixture db) : IAsyn
         return new RecipeReadModelAdapter(ctx, expansion, fulfillment, costing, Clock, new RecipeRatingRepository(ctx), catalog);
     }
 
-    private RecipesDbContext NewContext()
+    private PlantryDbContext NewContext()
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new RecipesDbContext(opts);
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

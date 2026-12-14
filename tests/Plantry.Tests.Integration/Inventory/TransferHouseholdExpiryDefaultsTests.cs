@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Pantry.Domain;
@@ -61,8 +62,8 @@ public sealed class TransferHouseholdExpiryDefaultsTests(PostgresFixture db) : I
     {
         await db.ResetAsync();
 
-        await using (var identityDb = new PlantryIdentityDbContext(IdentityOptions()))
-        await using (var catalogDb = new PantryDbContext(CatalogOptions()))
+        await using (var identityDb = new PlantryDbContext(IdentityOptions()))
+        await using (var catalogDb = new PlantryDbContext(CatalogOptions()))
         {
             // Household.Create mints its own id — capture it into _household once created, then use
             // that for every subsequent query filter (catalogDb.SetHouseholdId, etc.).
@@ -142,7 +143,7 @@ public sealed class TransferHouseholdExpiryDefaultsTests(PostgresFixture db) : I
         // InitializeAsync) so a passing assertion proves the LIVE write, not a coincidental default.
         const int newAfterFreezing = 120;
 
-        await using (var identityDb = new PlantryIdentityDbContext(IdentityOptions()))
+        await using (var identityDb = new PlantryDbContext(IdentityOptions()))
         {
             identityDb.SetHouseholdId(_household.Value);
             var tenant = new FixedTenantContext(_household.Value);
@@ -167,7 +168,7 @@ public sealed class TransferHouseholdExpiryDefaultsTests(PostgresFixture db) : I
     private async Task<Result<TransferOutcome>> Transfer(Guid fromLocationId, Guid toLocationId)
     {
         await using var catalogDb = NewCatalogDb();
-        await using var identityDb = new PlantryIdentityDbContext(IdentityOptions());
+        await using var identityDb = new PlantryDbContext(IdentityOptions());
         identityDb.SetHouseholdId(_household.Value);
         await using var inventoryDb = NewInventoryDb();
 
@@ -189,25 +190,25 @@ public sealed class TransferHouseholdExpiryDefaultsTests(PostgresFixture db) : I
         return await command.ExecuteAsync();
     }
 
-    private DbContextOptions<PantryDbContext> CatalogOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> CatalogOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private DbContextOptions<PlantryIdentityDbContext> IdentityOptions() =>
-        new DbContextOptionsBuilder<PlantryIdentityDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> IdentityOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private DbContextOptions<PantryDbContext> InventoryOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> InventoryOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(CatalogOptions());
+        var ctx = new PlantryDbContext(CatalogOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private PantryDbContext NewInventoryDb()
+    private PlantryDbContext NewInventoryDb()
     {
-        var ctx = new PantryDbContext(InventoryOptions());
+        var ctx = new PlantryDbContext(InventoryOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

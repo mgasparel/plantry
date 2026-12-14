@@ -19,7 +19,7 @@ namespace Plantry.Composition;
 /// <summary>
 /// Composition-root wiring for the cross-context ACL adapters (plantry-m1u). This is the "how bounded
 /// contexts are wired together" seam, lifted out of the web/UI host: <see cref="AddCrossContextAdapters"/>
-/// binds every context-application ACL port to its adapter implementation. Called once from
+/// binds the transport-free adapters. EF-backed planning readers are registered by Infrastructure. Called once from
 /// Plantry.Web's Program.cs.
 /// <para>
 /// Intentionally NOT registered here (they stay in the host): the feature-flagged
@@ -86,8 +86,6 @@ public static class CompositionServiceCollectionExtensions
         services.AddScoped<ITagReader, TagReaderAdapter>();
         services.AddScoped<Plantry.Planning.Application.IHouseholdMemberReader,
             Plantry.Web.MealPlanning.HouseholdMemberReaderAdapter>();
-        services.AddScoped<IRecipeReadModel, RecipeReadModelAdapter>();
-        services.AddScoped<IMealPlanCatalogProductReader, MealPlanCatalogProductReaderAdapter>();
         services.AddScoped<IMealPlanStockReader, MealPlanStockReaderAdapter>();
         services.AddScoped<IMealPlanPriceReader, MealPlanPriceReaderAdapter>();
         // Product-dish costing unit conversion (plantry-9n7l): converts a price observation's unit
@@ -101,9 +99,6 @@ public static class CompositionServiceCollectionExtensions
         // Cook-status read port (plantry-0eut): joins Recipes CookEvent + Inventory journal — neither
         // context depends on the other or on MealPlanning (Gate 2); this is the composition-root join.
         services.AddScoped<IMealPlanCookStatusReader, MealPlanCookStatusReaderAdapter>();
-        // Shared retained-history snapshot (plan + cook join): generation and repetition insights read
-        // the same Planning-owned semantics without persisting a second history copy.
-        services.AddScoped<IRecentMealHistoryReader, RecentMealHistoryReaderAdapter>();
         // Product-dish Eat/Undo write port (plantry-zcbx): consumes/compensates via Inventory's
         // single consumption primitive, stamped SourceType.Eat + SourceRef = plannedDishId — the
         // journal rows IMealPlanCookStatusReader nets to derive the eaten state above.

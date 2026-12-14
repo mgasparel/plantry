@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Recipes.Application;
 using Plantry.SharedKernel;
@@ -205,10 +206,10 @@ public sealed class ShoppingListWriterAdapterTests(PostgresFixture db) : IAsyncL
         return new ShoppingListWriterAdapter(repo, NullShoppingCatalogReader.Instance, Clock, tenant);
     }
 
-    private PlanningDbContext NewShoppingDb()
+    private PlantryDbContext NewShoppingDb()
     {
-        var ctx = new PlanningDbContext(
-            new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

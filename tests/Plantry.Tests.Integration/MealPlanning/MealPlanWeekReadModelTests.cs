@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Pantry.Domain;
@@ -697,34 +698,34 @@ public sealed class MealPlanWeekReadModelTests(PostgresFixture db) : IAsyncLifet
         return new MealPlanWeekReadModel(db.ConnectionString, tenant, clock);
     }
 
-    private PantryDbContext NewCatalogDb(HouseholdId household)
+    private PlantryDbContext NewCatalogDb(HouseholdId household)
     {
-        var opts = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
-        var ctx = new PantryDbContext(opts);
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
 
-    private RecipesDbContext NewRecipesDb()
+    private PlantryDbContext NewRecipesDb()
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>().UseNpgsql(db.ConnectionString).Options;
-        var ctx = new RecipesDbContext(opts);
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private PantryDbContext NewInventoryDb()
+    private PlantryDbContext NewInventoryDb()
     {
-        var opts = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
-        var ctx = new PantryDbContext(opts);
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private MarketDbContext NewPricingDb()
+    private PlantryDbContext NewPricingDb()
     {
-        var opts = new DbContextOptionsBuilder<MarketDbContext>().UseNpgsql(db.ConnectionString).Options;
-        var ctx = new MarketDbContext(opts);
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
@@ -793,7 +794,7 @@ public sealed class MealPlanWeekReadModelTests(PostgresFixture db) : IAsyncLifet
     /// Seeds a row into recipes.recipe_photo for the given recipe (plantry-tyvg) — pins the true
     /// branch of the <c>EXISTS (SELECT 1 FROM recipes.recipe_photo ...)</c> subquery in
     /// LoadRecipesAsync against the real schema. Mirrors the RecipePhoto entity's column set
-    /// (RecipesDbContext.cs): recipe_id (PK/FK), household_id, content, content_type, sha256
+    /// (PlantryDbContext.cs): recipe_id (PK/FK), household_id, content, content_type, sha256
     /// (nullable), created_at, updated_at.
     /// </summary>
     private async Task SeedRecipePhotoAsync(Guid recipeId)

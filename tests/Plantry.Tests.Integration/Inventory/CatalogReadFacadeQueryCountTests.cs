@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
@@ -132,12 +133,12 @@ public sealed class CatalogReadFacadeQueryCountTests(PostgresFixture db) : IAsyn
         Assert.Equal(single, many[variantId]);
     }
 
-    private PantryDbContext NewCatalogDb(QueryCountingInterceptor? counter = null)
+    private PlantryDbContext NewCatalogDb(QueryCountingInterceptor? counter = null)
     {
-        var builder = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString);
         if (counter is not null) builder.AddInterceptors(counter);
 
-        var context = new PantryDbContext(builder.Options);
+        var context = new PlantryDbContext(builder.Options);
         context.SetHouseholdId(_household.Value);
         return context;
     }

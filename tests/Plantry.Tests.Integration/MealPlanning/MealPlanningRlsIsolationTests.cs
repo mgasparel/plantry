@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -90,7 +91,7 @@ public sealed class MealPlanningRlsIsolationTests(PostgresFixture db) : IAsyncLi
         tenant.Set(_householdA.Value);
 
         var opts = BuildMealPlanningOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var mpDb = new PlanningDbContext(opts);
+        await using var mpDb = new PlantryDbContext(opts);
 
         var slots = await mpDb.MealSlots.IgnoreQueryFilters().ToListAsync();
 
@@ -105,7 +106,7 @@ public sealed class MealPlanningRlsIsolationTests(PostgresFixture db) : IAsyncLi
         var tenant = new TenantContext(); // never set
 
         var opts = BuildMealPlanningOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var mpDb = new PlanningDbContext(opts);
+        await using var mpDb = new PlantryDbContext(opts);
 
         var slots = await mpDb.MealSlots.IgnoreQueryFilters().ToListAsync();
 
@@ -128,19 +129,19 @@ public sealed class MealPlanningRlsIsolationTests(PostgresFixture db) : IAsyncLi
         Assert.DoesNotContain(seenIds, id => id == forbiddenHouseholdId);
     }
 
-    private DbContextOptions<PlanningDbContext> MealPlanningOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> MealPlanningOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private static DbContextOptions<PlanningDbContext> BuildMealPlanningOptions(string connStr, IInterceptor? interceptor = null)
+    private static DbContextOptions<PlantryDbContext> BuildMealPlanningOptions(string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
 
-    private PlanningDbContext NewMealPlanningDb(HouseholdId household)
+    private PlantryDbContext NewMealPlanningDb(HouseholdId household)
     {
-        var ctx = new PlanningDbContext(MealPlanningOptions());
+        var ctx = new PlantryDbContext(MealPlanningOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

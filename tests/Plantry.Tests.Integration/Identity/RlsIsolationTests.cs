@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -39,8 +40,8 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         var catalogOpts  = BuildCatalogOptions();
 
         // Create household A
-        await using (var identityDb = new PlantryIdentityDbContext(identityOpts))
-        await using (var catalogDb  = new PantryDbContext(catalogOpts))
+        await using (var identityDb = new PlantryDbContext(identityOpts))
+        await using (var catalogDb  = new PlantryDbContext(catalogOpts))
         {
             var householdA = Household.Create("Household A", clock);
             _householdA = householdA.Id;
@@ -52,8 +53,8 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         }
 
         // Create household B
-        await using (var identityDb = new PlantryIdentityDbContext(identityOpts))
-        await using (var catalogDb  = new PantryDbContext(catalogOpts))
+        await using (var identityDb = new PlantryDbContext(identityOpts))
+        await using (var catalogDb  = new PlantryDbContext(catalogOpts))
         {
             var householdB = Household.Create("Household B", clock);
             _householdB = householdB.Id;
@@ -71,7 +72,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
     public async Task EfFilter_HouseholdA_Cannot_Read_HouseholdB_Units()
     {
         var opts = BuildCatalogOptions();
-        await using var catalogDb = new PantryDbContext(opts);
+        await using var catalogDb = new PlantryDbContext(opts);
 
         // Activate as household A
         catalogDb.SetHouseholdId(_householdA.Value);
@@ -86,7 +87,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
     public async Task EfFilter_HouseholdB_Cannot_Read_HouseholdA_Categories()
     {
         var opts = BuildCatalogOptions();
-        await using var catalogDb = new PantryDbContext(opts);
+        await using var catalogDb = new PlantryDbContext(opts);
 
         catalogDb.SetHouseholdId(_householdB.Value);
 
@@ -132,11 +133,11 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
     {
         var opts = BuildCatalogOptions();
 
-        await using var dbA = new PantryDbContext(opts);
+        await using var dbA = new PlantryDbContext(opts);
         dbA.SetHouseholdId(_householdA.Value);
         var unitsA = await dbA.Units.Select(u => u.Id).ToListAsync();
 
-        await using var dbB = new PantryDbContext(opts);
+        await using var dbB = new PlantryDbContext(opts);
         dbB.SetHouseholdId(_householdB.Value);
         var unitsB = await dbB.Units.Select(u => u.Id).ToListAsync();
 
@@ -159,7 +160,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         tenant.Set(_householdA.Value);
 
         var opts = BuildCatalogOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var catalogDb = new PantryDbContext(opts);
+        await using var catalogDb = new PlantryDbContext(opts);
 
         var locations = await catalogDb.Locations.IgnoreQueryFilters().ToListAsync();
 
@@ -174,7 +175,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         var tenant = new TenantContext(); // never set
 
         var opts = BuildCatalogOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var catalogDb = new PantryDbContext(opts);
+        await using var catalogDb = new PlantryDbContext(opts);
 
         var locations = await catalogDb.Locations.IgnoreQueryFilters().ToListAsync();
 
@@ -185,7 +186,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
     public async Task IdentityUsers_CarveOut_PermitsAuthLookups_AndIsolatesWhenScoped()
     {
         // Seed one user per household via the owner connection (superuser bypasses RLS).
-        await using (var ownerDb = new PlantryIdentityDbContext(BuildIdentityOptions()))
+        await using (var ownerDb = new PlantryDbContext(BuildIdentityOptions()))
         {
             ownerDb.Users.Add(NewUser("a@plantry.test", _householdA.Value));
             ownerDb.Users.Add(NewUser("b@plantry.test", _householdB.Value));
@@ -195,7 +196,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         // No tenant context — the login / cookie-revalidation path. The carve-out makes every
         // user visible so the framework can find a user before its household is known.
         var noTenant = new TenantContext();
-        await using (var authDb = new PlantryIdentityDbContext(
+        await using (var authDb = new PlantryDbContext(
             BuildIdentityOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(noTenant))))
         {
             Assert.Equal(2, await authDb.Users.CountAsync());
@@ -204,7 +205,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         // Household A active — only A's user is visible, proving isolation once scoped.
         var tenantA = new TenantContext();
         tenantA.Set(_householdA.Value);
-        await using (var scopedDb = new PlantryIdentityDbContext(
+        await using (var scopedDb = new PlantryDbContext(
             BuildIdentityOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenantA))))
         {
             var scoped = await scopedDb.Users.ToListAsync();
@@ -217,7 +218,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
     public async Task EfFilter_IdentityContext_HouseholdA_Cannot_Read_HouseholdB_Household()
     {
         // Owner connection (RLS bypassed) so this isolates the app-layer EF query filter alone.
-        await using var identityDb = new PlantryIdentityDbContext(BuildIdentityOptions());
+        await using var identityDb = new PlantryDbContext(BuildIdentityOptions());
         identityDb.SetHouseholdId(_householdA.Value);
 
         var households = await identityDb.Households.ToListAsync();
@@ -236,7 +237,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         // No tenant context — the path RegisterHouseholdCommand inserts the household row under.
         // The carve-out keeps every row visible so that contextless insert/read works.
         var noTenant = new TenantContext();
-        await using (var authDb = new PlantryIdentityDbContext(
+        await using (var authDb = new PlantryDbContext(
             BuildIdentityOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(noTenant))))
         {
             Assert.Equal(2, await authDb.Households.IgnoreQueryFilters().CountAsync());
@@ -245,7 +246,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         // Household A active — RLS alone returns only A's own row, proving isolation once scoped.
         var tenantA = new TenantContext();
         tenantA.Set(_householdA.Value);
-        await using (var scopedDb = new PlantryIdentityDbContext(
+        await using (var scopedDb = new PlantryDbContext(
             BuildIdentityOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenantA))))
         {
             var scoped = await scopedDb.Households.IgnoreQueryFilters().ToListAsync();
@@ -260,7 +261,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         // The ingestion worker's cross-tenant sweep runs with NO tenant armed → the households carve-out
         // exposes all rows and ListAllIdsAsync (IgnoreQueryFilters) returns every household id.
         var noTenant = new TenantContext();
-        await using (var db1 = new PlantryIdentityDbContext(
+        await using (var db1 = new PlantryDbContext(
             BuildIdentityOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(noTenant))))
         {
             var all = await new HouseholdRepository(db1).ListAllIdsAsync();
@@ -272,7 +273,7 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         // stray tenant-scoped call can never leak the full directory.
         var tenantA = new TenantContext();
         tenantA.Set(_householdA.Value);
-        await using (var db2 = new PlantryIdentityDbContext(
+        await using (var db2 = new PlantryDbContext(
             BuildIdentityOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenantA))))
         {
             var scoped = await new HouseholdRepository(db2).ListAllIdsAsync();
@@ -295,24 +296,24 @@ public sealed class RlsIsolationTests(PostgresFixture db) : IAsyncLifetime
         DisplayName = "Test",
     };
 
-    private DbContextOptions<PlantryIdentityDbContext> BuildIdentityOptions() =>
+    private DbContextOptions<PlantryDbContext> BuildIdentityOptions() =>
         BuildIdentityOptions(db.ConnectionString);
 
-    private static DbContextOptions<PlantryIdentityDbContext> BuildIdentityOptions(
+    private static DbContextOptions<PlantryDbContext> BuildIdentityOptions(
         string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<PlantryIdentityDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
 
-    private DbContextOptions<PantryDbContext> BuildCatalogOptions() =>
+    private DbContextOptions<PlantryDbContext> BuildCatalogOptions() =>
         BuildCatalogOptions(db.ConnectionString);
 
-    private static DbContextOptions<PantryDbContext> BuildCatalogOptions(
+    private static DbContextOptions<PlantryDbContext> BuildCatalogOptions(
         string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }

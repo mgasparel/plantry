@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Pantry.Domain;
@@ -209,12 +210,12 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private DbContextOptions<PantryDbContext> Options() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> Options() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewInventoryDb(HouseholdId household)
+    private PlantryDbContext NewInventoryDb(HouseholdId household)
     {
-        var ctx = new PantryDbContext(Options());
+        var ctx = new PlantryDbContext(Options());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

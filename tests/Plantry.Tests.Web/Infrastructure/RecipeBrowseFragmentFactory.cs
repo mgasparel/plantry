@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -117,7 +118,7 @@ public class RecipeBrowseFragmentFactory : WebApplicationFactory<Program>
             services.AddSingleton<ISubstitutionReader>(new FakeBrowseSubstitutionReader());
 
             // Recipe rating repository (plantry-zlwp.1): BrowseRecipesQuery now batch-loads ratings per
-            // row; the real RecipeRatingRepository needs a live RecipesDbContext/Postgres connection,
+            // row; the real RecipeRatingRepository needs a live PlantryDbContext/Postgres connection,
             // so it is replaced here like every other Postgres-backed seam above. Empty by default (see
             // Ratings) — no fixture recipe has been rated, so MyStars/HouseholdAvg/RatedCount are null/0
             // on every row. A derived factory seeds Ratings to exercise the rating pill render paths.

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -90,7 +91,7 @@ public sealed class DismissalRlsIsolationTests(PostgresFixture db) : IAsyncLifet
         tenant.Set(_householdA.Value);
 
         var opts = BuildHousekeepingOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var housekeepingDb = new HousekeepingDbContext(opts);
+        await using var housekeepingDb = new PlantryDbContext(opts);
 
         var dismissals = await housekeepingDb.Dismissals.IgnoreQueryFilters().ToListAsync();
 
@@ -105,26 +106,26 @@ public sealed class DismissalRlsIsolationTests(PostgresFixture db) : IAsyncLifet
         var tenant = new TenantContext(); // never set
 
         var opts = BuildHousekeepingOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var housekeepingDb = new HousekeepingDbContext(opts);
+        await using var housekeepingDb = new PlantryDbContext(opts);
 
         var dismissals = await housekeepingDb.Dismissals.IgnoreQueryFilters().ToListAsync();
 
         Assert.Empty(dismissals);
     }
 
-    private DbContextOptions<HousekeepingDbContext> HousekeepingOptions() =>
-        new DbContextOptionsBuilder<HousekeepingDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> HousekeepingOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private static DbContextOptions<HousekeepingDbContext> BuildHousekeepingOptions(string connStr, IInterceptor? interceptor = null)
+    private static DbContextOptions<PlantryDbContext> BuildHousekeepingOptions(string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<HousekeepingDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
 
-    private HousekeepingDbContext NewHousekeepingDb(HouseholdId household)
+    private PlantryDbContext NewHousekeepingDb(HouseholdId household)
     {
-        var ctx = new HousekeepingDbContext(HousekeepingOptions());
+        var ctx = new PlantryDbContext(HousekeepingOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

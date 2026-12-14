@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Planning.Application;
@@ -363,7 +364,7 @@ public sealed class ShopForWeekIntegrationTests(PostgresFixture db) : IAsyncLife
 
     private async Task SeedSlotConfigAsync()
     {
-        await using var ctx = new PlanningDbContext(MealPlanningOptions());
+        await using var ctx = new PlantryDbContext(MealPlanningOptions());
         var configId = Guid.NewGuid();
         // Insert via raw SQL to bypass query filter (EF filter requires household to be set,
         // but seed operations use the superuser connection which bypasses RLS).
@@ -378,22 +379,22 @@ public sealed class ShopForWeekIntegrationTests(PostgresFixture db) : IAsyncLife
             configId, _household.Value, _slotId.Value);
     }
 
-    private DbContextOptions<PlanningDbContext> MealPlanningOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> MealPlanningOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PlanningDbContext NewMealPlanningDb()
+    private PlantryDbContext NewMealPlanningDb()
     {
-        var ctx = new PlanningDbContext(MealPlanningOptions());
+        var ctx = new PlantryDbContext(MealPlanningOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private DbContextOptions<PlanningDbContext> ShoppingOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> ShoppingOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PlanningDbContext NewShoppingDb()
+    private PlantryDbContext NewShoppingDb()
     {
-        var ctx = new PlanningDbContext(ShoppingOptions());
+        var ctx = new PlantryDbContext(ShoppingOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

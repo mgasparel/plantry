@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -14,7 +15,7 @@ namespace Plantry.Tests.Web;
 /// against the full Kestrel/Razor pipeline via WebApplicationFactory.
 ///
 /// Unhealthy state is exercised by pointing the DbContext connection string at an unreachable
-/// host — the real <c>AddDbContextCheck&lt;PlantryIdentityDbContext&gt;</c> from Program.cs
+/// host — the real <c>AddDbContextCheck&lt;PlantryDbContext&gt;</c> from Program.cs
 /// then returns Unhealthy, exercising the production code path end-to-end with no mocking.
 ///
 /// The healthy state (200 "Healthy" when a real Postgres is up) is covered by the E2E suite
@@ -81,7 +82,7 @@ public sealed class ReadinessEndpointTests
 
 /// <summary>
 /// WebApplicationFactory that points the identity DbContext at a guaranteed-unreachable host,
-/// exercising the real <c>AddDbContextCheck&lt;PlantryIdentityDbContext&gt;</c> failure path
+/// exercising the real <c>AddDbContextCheck&lt;PlantryDbContext&gt;</c> failure path
 /// end-to-end. No service mocking required — the production health check code runs as-is.
 ///
 /// The connection is redirected via a <see cref="ConfigureServices"/> re-registration of the
@@ -89,7 +90,7 @@ public sealed class ReadinessEndpointTests
 /// from <c>GetConnectionString("plantrydb")</c> in top-level code during host construction,
 /// which runs <em>before</em> any <c>WebApplicationFactory</c> config merge — so neither
 /// <c>ConfigureAppConfiguration</c> nor <c>UseSetting</c> can reach it. Swapping the resolved
-/// <c>DbContextOptions&lt;PlantryIdentityDbContext&gt;</c> to the dead host is the only override
+/// <c>DbContextOptions&lt;PlantryDbContext&gt;</c> to the dead host is the only override
 /// that takes effect, and it keeps the real check intact.
 /// </summary>
 file sealed class DeadDbFactory : WebApplicationFactory<Program>
@@ -119,11 +120,11 @@ file sealed class DeadDbFactory : WebApplicationFactory<Program>
         builder.ConfigureServices(services =>
         {
             var options = services.Single(d =>
-                d.ServiceType == typeof(DbContextOptions<PlantryIdentityDbContext>));
+                d.ServiceType == typeof(DbContextOptions<PlantryDbContext>));
             services.Remove(options);
-            services.AddDbContext<PlantryIdentityDbContext>((sp, opts) =>
+            services.AddDbContext<PlantryDbContext>((sp, opts) =>
                 opts.UseNpgsql(DeadConnStr,
-                        npgsql => npgsql.MigrationsAssembly("Plantry.Identity.Infrastructure"))
+                        npgsql => npgsql.MigrationsAssembly("Plantry.Infrastructure"))
                     .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
         });
     }

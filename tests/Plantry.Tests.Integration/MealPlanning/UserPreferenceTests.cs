@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Planning.Domain;
@@ -201,12 +202,12 @@ public sealed class UserPreferenceTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal("23503", ex.SqlState);
     }
 
-    private DbContextOptions<PlanningDbContext> MealPlanningOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> MealPlanningOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PlanningDbContext NewMealPlanningDb(HouseholdId household)
+    private PlantryDbContext NewMealPlanningDb(HouseholdId household)
     {
-        var ctx = new PlanningDbContext(MealPlanningOptions());
+        var ctx = new PlantryDbContext(MealPlanningOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
