@@ -10,7 +10,6 @@
   padding-inline: var(--space-2);
 }
 .stack,
-.columns,
 .grid,
 .review,
 .metrics {
@@ -27,9 +26,6 @@
 }
 .grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
-}
-.columns {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .review {
   grid-template-columns: minmax(270px, 2fr) minmax(0, 3fr);
@@ -107,38 +103,6 @@
   font-size: var(--font-size-xl);
   font-weight: 700;
   overflow-wrap: anywhere;
-}
-.drop,
-.scanning {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-3);
-  text-align: center;
-}
-.drop {
-  padding: clamp(18px, 6vw, 56px);
-  border: 2px dashed var(--color-border-strong);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.drop input {
-  max-width: 100%;
-}
-.drop strong {
-  font-size: var(--font-size-xl);
-  color: var(--color-accent);
-}
-.scanning {
-  position: fixed;
-  inset: 0;
-  align-content: center;
-  z-index: 100;
-  background: var(--color-surface);
-  font-size: var(--font-size-xl);
-}
-.scanning progress {
-  accent-color: var(--color-accent);
 }
 .tableWrap {
   overflow-x: auto;
@@ -237,7 +201,6 @@
   will-change: transform;
 }
 @media (max-width: 900px) {
-  .columns,
   .review {
     grid-template-columns: minmax(0, 1fr);
   }

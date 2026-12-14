@@ -111,9 +111,9 @@ describe('Intake', () => {
       averageReviewTimeDisplay: '—',
     });
     display(<IntakeUploadPage />);
-    expect(await screen.findByText('Receipt scanning is unavailable')).toBeVisible();
+    expect(await screen.findByText("Receipt scanning isn't set up")).toBeVisible();
     expect(screen.queryByLabelText('Receipt photo')).toBeNull();
-    expect(screen.getByText('Enter your purchase manually')).toHaveAttribute(
+    expect(screen.getByText('No receipt? Enter it manually')).toHaveAttribute(
       'href',
       '/intake/manual',
     );
