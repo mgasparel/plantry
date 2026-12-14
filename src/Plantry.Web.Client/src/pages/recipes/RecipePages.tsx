@@ -23,6 +23,7 @@ import {
   secondary,
   useDebounced,
 } from './RecipeShared';
+import { TagFilters } from './RecipeTags';
 import { RecipeResults, sortColumns } from './RecipeResults';
 import css from './Recipes.module.css';
 
@@ -37,6 +38,8 @@ export function RecipesPage() {
     else next.delete(field);
     setParams(next, { replace: true });
   };
+  const tagId = params.get('tagId') ?? '';
+  const selectTag = (id: string) => set('tagId', id);
   const scope = params.get('scope')?.toLowerCase() === 'all' ? 'all' : 'plated';
   const soon = params.get('soon')?.toLowerCase() === 'true';
   const search = params.toString();
@@ -89,10 +92,10 @@ export function RecipesPage() {
           onChange={(e) => set('q', e.target.value)}
         />
         <select
-          className={ui.select}
+          className={ui.select + ' ' + css.tagSelect}
           aria-label="Filter by tag"
-          value={params.get('tagId') ?? ''}
-          onChange={(e) => set('tagId', e.target.value)}
+          value={tagId}
+          onChange={(e) => selectTag(e.target.value)}
         >
           <option value="">All tags</option>
           <Options options={data?.tags ?? []} />
@@ -150,6 +153,7 @@ export function RecipesPage() {
           }}
         />
       </div>
+      <TagFilters tags={data?.tags ?? []} selected={tagId} onChange={selectTag} />
       <ErrorMessage error={error} />
       {!error && (!data || (updating && !data.rows.length)) && (
         <p role="status">Loading recipes…</p>
@@ -170,7 +174,7 @@ export function RecipesPage() {
           sort={sort}
           descending={desc}
           onSort={changeSort}
-          onTag={(id) => set('tagId', id)}
+          onTag={selectTag}
         />
       )}
     </>

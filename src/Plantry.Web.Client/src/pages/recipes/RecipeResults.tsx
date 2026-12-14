@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { recipeApi, type Schema } from '../../api/slice7';
 import { Badge, uiStyles as ui } from '../../components/ui/Primitives';
+import { TagLabel } from './RecipeTags';
 import { RatingSummary, price } from './RecipeShared';
 import css from './Recipes.module.css';
 
@@ -35,27 +36,38 @@ export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: P
   const tags = new Map(data.tags.map((tag) => [tag.id, tag.name]));
   const results = data.rows.map((row) => {
     const photo = row.hasPhoto && (
-      <img className={css.photo} src={recipeApi.photo(row.recipeId)} alt="" loading="lazy" />
+      <img
+        className={css.photo}
+        src={recipeApi.photo(row.recipeId)}
+        alt=""
+        loading="lazy"
+        onError={(e) => {
+          e.currentTarget.hidden = true;
+        }}
+      />
     );
-    const identity = (
-      <div className={css.identity}>
-        <Link className={css.title} to={'/recipes/' + row.recipeId}>
-          {row.name}
-        </Link>
-        <div className={css.labels}>
-          {row.fullyCookable && <Badge tone="success">Cook tonight</Badge>}
-          {row.hasIngredientExpiringSoon && <Badge tone="warning">Use soon</Badge>}
-          {!row.isPlated && <Badge>Component</Badge>}
-          {row.tagIds.map(
-            (id) =>
-              tags.has(id) && (
-                <button key={id} type="button" className={css.tag} onClick={() => onTag(id)}>
-                  {tags.get(id)}
-                </button>
-              ),
-          )}
-        </div>
-      </div>
+
+    const title = (
+      <Link className={css.title} to={'/recipes/' + row.recipeId}>
+        {row.name}
+      </Link>
+    );
+    const labels = row.tagIds.map((id) => {
+      const name = tags.get(id);
+      return (
+        name && (
+          <button type="button" className={css.tag} key={id} onClick={() => onTag(id)}>
+            <TagLabel name={name} />
+          </button>
+        )
+      );
+    });
+    const badges = (
+      <>
+        {row.fullyCookable && <Badge tone="success">Cook tonight</Badge>}
+        {row.hasIngredientExpiringSoon && <Badge tone="warning">Use soon</Badge>}
+        {!row.isPlated && <Badge>Component</Badge>}
+      </>
     );
     const match = (
       <div className={css.match}>
@@ -80,14 +92,26 @@ export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: P
       return (
         <article key={row.recipeId} className={css.tile}>
           {photo}
+          <div className={css.tileTop}>
+            <div className={css.labels}>{labels}</div>
+            <div className={css.status}>{badges}</div>
+          </div>
           <div className={css.tileBody}>
-            {identity}
-            {match}
-            <span className={ui.hint}>
-              {row.defaultServings} servings{time && ' · ' + time}
-              {cost && ' · ' + cost + '/serving'}
-            </span>
-            {rating}
+            <div className={css.ratings}>{rating}</div>
+            {title}
+            <div className={css.facts}>
+              <strong>{row.fulfillmentPct}% match</strong>
+              <span>{time || 'Time —'}</span>
+              <span>{cost ? cost + '/serving' : 'Cost —'}</span>
+            </div>
+            <div className={css.portions}>
+              <span>
+                {row.inStockCount} of {row.totalIngredientCount} in stock
+              </span>
+              <span>
+                {row.defaultServings} {Number(row.defaultServings) === 1 ? 'serving' : 'servings'}
+              </span>
+            </div>
           </div>
         </article>
       );
@@ -98,7 +122,13 @@ export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: P
         <th scope="row">
           <div className={css.name}>
             {photo}
-            {identity}
+            <div className={css.identity}>
+              {title}
+              <div className={css.labels}>
+                {badges}
+                {labels}
+              </div>
+            </div>
           </div>
         </th>
         <Field label="Pantry match">{match}</Field>

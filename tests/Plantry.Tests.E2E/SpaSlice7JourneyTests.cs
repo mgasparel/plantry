@@ -100,6 +100,16 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         // Hit the empty card edge and the far end of a table row, away from the title.
         await page.GotoAsync($"{appHost.BaseUrl}/recipes?scope=all");
         var card = page.GetByRole(AriaRole.Article).Filter(new() { Has = Link("Tomato sauce") });
+        var tagFilters = page.GetByRole(AriaRole.Group, new() { Name = "Recipe tags" });
+        var tagPicker = page.GetByLabel("Filter by tag");
+        await Expect(tagFilters).ToBeVisibleAsync();
+        await Expect(tagPicker).ToBeHiddenAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await Expect(tagFilters).ToBeHiddenAsync();
+        await Expect(tagPicker).ToBeVisibleAsync();
+        await page.SetViewportSizeAsync(1280, 900);
+        await card.Locator("summary").ClickAsync();
+        await Expect(card.GetByText("You · 4")).ToBeVisibleAsync();
         await card.ClickAsync(new() { Position = new() { X = 6, Y = 6 } });
         await Expect(page).ToHaveURLAsync(sauce);
         await page.GoBackAsync();

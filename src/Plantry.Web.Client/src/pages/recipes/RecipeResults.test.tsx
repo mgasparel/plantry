@@ -200,7 +200,11 @@ it('keeps data aligned and tag and rating actions independent in both layouts', 
   browse();
   await screen.findByText('Soup');
   expect(screen.getAllByRole('article')).toHaveLength(2);
-  fireEvent.click(screen.getByRole('button', { name: 'Red' }));
+  fireEvent.click(
+    within(screen.getAllByRole('article')[0]!).getByRole('button', {
+      name: 'Red',
+    }),
+  );
   expect(screen.getByLabelText('Filter by tag')).toHaveValue('red');
   fireEvent.click(screen.getByRole('radio', { name: 'Grid' }));
   expect(localStorage.getItem('recipeView')).toBe('grid');
@@ -232,4 +236,57 @@ it('keeps data aligned and tag and rating actions independent in both layouts', 
   fireEvent.click(screen.getByRole('radio', { name: 'Gallery' }));
   expect(localStorage.getItem('recipeView')).toBe('gallery');
   expect(screen.getByRole('link', { name: 'Stew' })).toBeVisible();
+});
+
+it('keeps desktop tag choices, card actions and the mobile picker in sync', async () => {
+  const api = browse();
+  const filters = within(await screen.findByRole('group', { name: 'Recipe tags' }));
+  const reset = filters.getByRole('button', { name: 'All tags' });
+  const tag = filters.getByRole('button', { name: 'Red' });
+  const picker = screen.getByLabelText('Filter by tag');
+  expect(reset).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(tag);
+  expect(tag).toHaveAttribute('aria-pressed', 'true');
+  expect(picker).toHaveValue('red');
+  await waitFor(() => expect(api).toHaveBeenLastCalledWith('scope=all&soon=true&tagId=red'));
+  fireEvent.click(reset);
+  expect(picker).toHaveValue('');
+  fireEvent.change(picker, { target: { value: 'red' } });
+  expect(tag).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(tag);
+  expect(reset).toHaveAttribute('aria-pressed', 'true');
+  expect(picker).toHaveValue('');
+  expect(screen.getByRole('status')).toHaveTextContent('scope=all&soon=true');
+});
+
+it('keeps gallery metadata for a single serving, a missing photo, and a failed photo', async () => {
+  vi.spyOn(recipeApi, 'browse').mockResolvedValue({
+    ...empty,
+    rows: [
+      { ...soup, defaultServings: '1' },
+      {
+        ...soup,
+        name: 'Stew',
+        recipeId: 'stew',
+        hasPhoto: true,
+        cookTimeMinutes: 30,
+        costPerServing: 2,
+        costCompleteness: 1,
+      },
+    ],
+  });
+  renderBrowse('');
+  const [first, second] = await screen.findAllByRole('article');
+  expect(within(first!).getByText('1 serving')).toBeVisible();
+  expect(first).toHaveTextContent('Time —');
+  expect(first).toHaveTextContent('Cost —');
+  expect(first!.querySelector('img')).toBeNull();
+  expect(second).toHaveTextContent('4 servings');
+  expect(second).toHaveTextContent('30 min');
+  expect(second).toHaveTextContent('≥ ');
+  const photo = second!.querySelector('img')!;
+  expect(photo).toHaveAttribute('src', '/api/v1/recipes/stew/photo');
+  fireEvent.error(photo);
+  expect(photo).not.toBeVisible();
+  expect(within(second!).getByRole('link')).toHaveAttribute('href', '/recipes/stew');
 });
