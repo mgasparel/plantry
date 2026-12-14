@@ -464,7 +464,7 @@ export function PantryProductDetailPage() {
                                 🧾 {row.provenance.label}
                               </Link>
                             ) : row.provenance ? (
-                              <a href={`/Recipes/Details/${row.provenance.targetId}`}>🍲 {row.provenance.label}</a>
+                              <Link to={`/recipes/${row.provenance.targetId}`}>🍲 {row.provenance.label}</Link>
                             ) : (
                               <span className={uiStyles.hint}>{row.sourceType ?? '—'}</span>
                             )}
@@ -501,9 +501,9 @@ export function PantryProductDetailPage() {
           <ul className={uiStyles.rowList}>
             {product.recipes.map((r) => (
               <li key={r.recipeId} className={uiStyles.rowItem}>
-                <a href={`/Recipes/Details/${r.recipeId}`} className={uiStyles.rowPrimary}>
+                <Link to={`/recipes/${r.recipeId}`} className={uiStyles.rowPrimary}>
                   {r.name} →
-                </a>
+                </Link>
                 <Badge tone={r.isProducer && !r.isConsumer ? 'success' : 'info'}>
                   {r.isConsumer && r.isProducer
                     ? 'Used in · Made by'

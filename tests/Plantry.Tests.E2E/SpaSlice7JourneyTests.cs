@@ -1,0 +1,112 @@
+using Microsoft.Playwright;
+using Plantry.Tests.E2E.Infrastructure;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace Plantry.Tests.E2E;
+
+[Trait("Category", "E2E")]
+[Collection(nameof(AppHostCollection))]
+public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
+{
+    [Fact]
+    public async Task Author_edit_rate_and_shop_then_cook_a_nested_recipe_with_leftovers()
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using var context = await browser.NewContextAsync(new() { IgnoreHTTPSErrors = true });
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        await page.GotoAsync($"{appHost.BaseUrl}/app/register");
+        await page.GetByLabel("Household name").FillAsync($"Recipes {suffix}");
+        await page.GetByLabel("Your name").FillAsync("Taylor");
+        await page.GetByLabel("Email").FillAsync($"recipe-{suffix}@test.local");
+        await page.GetByLabel("Password (at least 8 characters)").FillAsync("testpass1");
+        await Button("Create household").ClickAsync();
+        await page.WaitForURLAsync("**/app/today");
+
+
+        await page.GotoAsync($"{appHost.BaseUrl}/app/recipes");
+        await Link("New recipe").ClickAsync();
+        await page.GetByLabel("Recipe name").FillAsync("Tomato sauce");
+        await page.GetByLabel("Servings", new() { Exact = true }).FillAsync("2");
+        await Button("Create product").ClickAsync();
+        await page.GetByLabel("Product name").FillAsync("Tomato");
+        await SelectAsync("Stock unit", "ea");
+        await Button("Save recipe").ClickAsync();
+        await Expect(Link("Edit recipe")).ToBeVisibleAsync();
+        var sauce = page.Url;
+        await Link("Edit recipe").ClickAsync();
+        await page.GetByLabel("Source", new() { Exact = true }).FillAsync("Family cookbook");
+        await Button("Save recipe").ClickAsync();
+        await Expect(page.GetByText("Family cookbook")).ToBeVisibleAsync();
+        await Button("Rate 4 stars").ClickAsync();
+        await Expect(Button("Clear rating")).ToBeVisibleAsync();
+        await Button("Add all").ClickAsync();
+        await Expect(Button("Added").First).ToBeDisabledAsync();
+
+        await page.GotoAsync($"{appHost.BaseUrl}/app/recipes/new");
+        await page.GetByLabel("Recipe name").FillAsync("Soup");
+        await Button("Include recipe").ClickAsync();
+        await page.GetByLabel("Search recipes").FillAsync("Tomato");
+        await Button("Tomato sauce · 2 servings").ClickAsync();
+        await Button("Save recipe").ClickAsync();
+        await Expect(Link("Cook")).ToBeVisibleAsync();
+        var soup = page.Url;
+        await page.Locator("summary", new() { HasTextString = "Tomato sauce" }).ClickAsync();
+        await Expect(Link("View Tomato sauce")).ToBeVisibleAsync();
+        await Link("Cook").ClickAsync();
+        await Button("Skip group").ClickAsync();
+        await Expect(page.GetByText("0 tracked ingredients")).ToBeVisibleAsync();
+        await Button("Undo skip").ClickAsync();
+        await Expect(page.GetByText("1 tracked ingredients")).ToBeVisibleAsync();
+        await Button("Skip").ClickAsync();
+        await page.GetByLabel("Quantity to store").FillAsync("1");
+        await Button("Confirm cook").ClickAsync();
+        await page.WaitForURLAsync(soup);
+        await page.GotoAsync($"{appHost.BaseUrl}/app/pantry");
+        await Expect(page.GetByText("Soup", new() { Exact = false }).First).ToBeVisibleAsync();
+
+        // Moving an inclusion into the filling must persist its new heading and shared ordinal.
+        await page.GotoAsync(soup + "/edit");
+        await page.GetByLabel("Section", new() { Exact = true }).FillAsync("Sauce");
+        await Button("Create product").ClickAsync();
+        await page.GetByLabel("Product name").FillAsync("Carrot");
+        await SelectAsync("Stock unit", "ea");
+        var sections = page.GetByLabel("Section", new() { Exact = true });
+        await sections.First.FillAsync("Filling");
+        var ingredient = page.GetByRole(AriaRole.Region, new() { Name = "Recipe row 1" });
+        var inclusion = page.GetByRole(AriaRole.Region, new() { Name = "Recipe row 2" });
+        await inclusion.Locator("[draggable=true]").DragToAsync(ingredient.Locator("[draggable=true]"));
+        await Expect(ingredient.GetByLabel("Included servings")).ToBeVisibleAsync();
+        await Expect(sections.First).ToHaveValueAsync("Filling");
+        await Button("Save recipe").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Filling" })).ToBeVisibleAsync();
+        await Link("Edit recipe").ClickAsync();
+        await page.ReloadAsync();
+        await Expect(ingredient.GetByLabel("Included servings")).ToBeVisibleAsync();
+        await Expect(sections.First).ToHaveValueAsync("Filling");
+        await Expect(sections.Last).ToHaveValueAsync("Filling");
+
+        await page.GotoAsync(sauce);
+        await Expect(Button("Rate 4 stars")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Button("Archive recipe").ClickAsync();
+        await Button("Archive").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Soup");
+        Assert.Empty(errors);
+
+        ILocator Link(string name) => page.GetByRole(AriaRole.Link, new() { Name = name, Exact = true });
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+
+        async Task SelectAsync(string label, string option)
+        {
+            var select = page.GetByRole(AriaRole.Combobox, new() { Name = label, Exact = true });
+            await Expect(select).ToBeVisibleAsync();
+            Assert.Contains(option, await select.InnerTextAsync());
+            var value = await select.Locator("option", new() { HasTextString = option }).First.GetAttributeAsync("value");
+            await select.SelectOptionAsync(value!);
+        }
+    }
+}

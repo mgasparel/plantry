@@ -283,9 +283,8 @@ public sealed class FakeDataSeeder(
     /// parent's direct lines and the sub's lines — plantry-4037's documented duplicate-product case (both
     /// rows show the aggregate verdict on the (ProductId, UnitId) grain) — so that scenario has seeded
     /// coverage too. Both recipes are added to (not saved by) the caller's <c>recipes</c> list; the
-    /// sub-recipe's <see cref="RecipeId"/> is minted in-memory by <see cref="Recipe.Create"/>, and
-    /// <c>recipe_inclusion.sub_recipe_id</c> is a bare soft-reference (no FK, RecipesDbContext), so the
-    /// two can be inserted in either order within the same SaveChanges.
+    /// sub-recipe's <see cref="RecipeId"/> is minted in-memory by <see cref="Recipe.Create"/>, and the
+    /// referenced recipe must exist before its inclusion is inserted.
     /// </summary>
     private List<Recipe> BuildInclusionScenario(
         HouseholdId householdId,
@@ -974,6 +973,8 @@ public sealed class FakeDataSeeder(
                 // Recipes (their ingredients soft-reference catalog products by Guid). Cook events
                 // first — they FK → recipe; the recipe cascade then clears ingredients/tags/photo.
                 await recipesDb.CookEvents.ExecuteDeleteAsync(ct);
+                // A sub-recipe is referenced with RESTRICT even when both recipes are being removed.
+                await recipesDb.Inclusions.ExecuteDeleteAsync(ct);
                 await recipesDb.Recipes.ExecuteDeleteAsync(ct);
                 await recipesDb.Tags.ExecuteDeleteAsync(ct);
 

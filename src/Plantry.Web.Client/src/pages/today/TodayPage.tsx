@@ -61,7 +61,7 @@ function MealSlotRow({ slot }: { slot: TodayMealSlotDto }) {
 
         <div className={uiStyles.rowPrimary}>
           {slot.recipeId ? (
-            <a href={`/Recipes/Details/${slot.recipeId}`}>{primaryTitle}</a>
+            <Link to={`/recipes/${slot.recipeId}`}>{primaryTitle}</Link>
           ) : (
             <span>{primaryTitle}</span>
           )}
@@ -116,12 +116,12 @@ function MealSlotRow({ slot }: { slot: TodayMealSlotDto }) {
         {slot.isCooked ? (
           <Badge tone="success">Done</Badge>
         ) : slot.recipeId ? (
-          <a
-            href={`/Recipes/${slot.recipeId}/Cook`}
+          <Link
+            to={`/recipes/${slot.recipeId}/cook`}
             className={`${uiStyles.btn} ${uiStyles.btnPrimary} ${uiStyles.btnSm}`}
           >
             Cook
-          </a>
+          </Link>
         ) : (
           <a
             href="/MealPlan"
@@ -194,13 +194,13 @@ export function TodayPage() {
                 Walk through your kitchen with Take Stock or add items directly in Pantry.
               </span>
             </Link>
-            <a href="/Recipes" className={uiStyles.hubCard}>
+            <Link to="/recipes" className={uiStyles.hubCard}>
               <span className={uiStyles.eyebrow}>Step 2</span>
               <span className={uiStyles.hubCardTitle}>Browse recipes</span>
               <span className={uiStyles.hubCardDesc}>
                 Add your household favourites and see what you can cook with what you have.
               </span>
-            </a>
+            </Link>
             <a href="/MealPlan" className={uiStyles.hubCard}>
               <span className={uiStyles.eyebrow}>Step 3</span>
               <span className={uiStyles.hubCardTitle}>Plan your week</span>
@@ -330,12 +330,12 @@ export function TodayPage() {
                 flush
                 footer={
                   <div className={uiStyles.rowTrailing} style={{ justifyContent: 'space-between' }}>
-                    <a
-                      href="/Recipes?soon=true"
+                    <Link
+                      to="/recipes?soon=true"
                       className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
                     >
                       Use these up
-                    </a>
+                    </Link>
                     <Link
                       to="/pantry"
                       className={`${uiStyles.btn} ${uiStyles.btnGhost} ${uiStyles.btnSm}`}
