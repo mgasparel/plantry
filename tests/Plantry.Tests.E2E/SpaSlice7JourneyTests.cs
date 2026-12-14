@@ -72,12 +72,24 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await Button("Decrease servings").ClickAsync();
         await page.SetViewportSizeAsync(1280, 900);
         await Link("Cook").ClickAsync();
-        await Button("Skip group").ClickAsync();
-        await Expect(page.GetByText("0 tracked ingredients")).ToBeVisibleAsync();
-        await Button("Undo skip").ClickAsync();
-        await Expect(page.GetByText("1 tracked ingredients")).ToBeVisibleAsync();
+        var totals = page.GetByRole(AriaRole.Status, new() { Name = "Recipe totals" });
+        await Button("Skip all").ClickAsync();
+        await Expect(totals.GetByText("0", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(Button("Skip")).ToBeDisabledAsync();
+        await Button("Undo").ClickAsync();
+        await Expect(totals.GetByText("1", new() { Exact = true })).ToBeVisibleAsync();
         await Button("Skip").ClickAsync();
-        await page.GetByLabel("Quantity to store").FillAsync("1");
+        await Expect(totals).ToContainTextAsync("skipped");
+        await page.GetByLabel("Storing leftovers of Soup").FillAsync("1");
+        await Button("3 days").ClickAsync();
+        await Expect(page.GetByLabel("Use by (optional)")).Not.ToHaveValueAsync("");
+        foreach (var width in new[] { 320, 390, 1280 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            await Button("Confirm cook").ScrollIntoViewIfNeededAsync();
+            await Expect(Button("Confirm cook")).ToBeInViewportAsync();
+            Assert.Equal(width, await page.EvaluateAsync<int>("document.documentElement.scrollWidth"));
+        }
         await Button("Confirm cook").ClickAsync();
         await page.WaitForURLAsync(soup);
         await page.GotoAsync($"{appHost.BaseUrl}/pantry");
