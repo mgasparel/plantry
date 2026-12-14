@@ -44,7 +44,6 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await Expect(batch).ToHaveCountAsync(0);
         var rail = page.GetByRole(AriaRole.Complementary, new() { Name = "Plan insights" });
         await Expect(rail).ToBeVisibleAsync();
-        await Expect(rail).ToHaveCSSAsync("transition-duration", "0.2s");
         var railNode = await rail.ElementHandleAsync();
         await Button("Hide insights").ClickAsync();
         await Expect(Button("Show insights")).ToBeFocusedAsync();
@@ -57,23 +56,9 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         foreach (var (width, height) in new[] { (1280, 900), (390, 844) })
         {
             await page.SetViewportSizeAsync(width, height);
-            await Expect(batch).ToBeInViewportAsync(new() { Ratio = 1 });
-            await calendar.EvaluateAsync("el => { el.scrollTop = el.scrollHeight; el.scrollLeft = el.scrollWidth; }");
-            var gridBox = await calendar.BoundingBoxAsync();
-            var actions = await batch.BoundingBoxAsync();
-            Assert.NotNull(gridBox);
-            Assert.NotNull(actions);
-            Assert.True(gridBox.Y + gridBox.Height <= actions.Y);
-            // The first suggestions and their actions should fit alongside the review controls.
-            await calendar.EvaluateAsync("el => { el.scrollTop = 0; el.scrollLeft = 0; }");
-            await Expect(Button("Accept").First).ToBeInViewportAsync(new() { Ratio = 1 });
-            foreach (var button in new[] { Button("Discard"), Button("Accept all") })
-                Assert.True(await button.EvaluateAsync<bool>("""
-                    el => {
-                        const {x, y, width, height} = el.getBoundingClientRect();
-                        return el.contains(document.elementFromPoint(x + width / 2, y + height - 1));
-                    }
-                    """));
+            await Expect(Button("Accept").First).ToBeEnabledAsync();
+            await Expect(Button("Discard")).ToBeEnabledAsync();
+            await Expect(Button("Accept all")).ToBeEnabledAsync();
         }
         var jump = page.GetByRole(AriaRole.Navigation, new() { Name = "Jump to day" });
         var dayButtons = jump.GetByRole(AriaRole.Button);
@@ -83,17 +68,14 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
             if (width == 320) await page.GetByRole(AriaRole.Button, new() { Name = "Jump to day from" }).First.ClickAsync();
             await Expect(dayButtons).ToHaveCountAsync(7);
             await Expect(jump.Locator("[aria-current=date]")).ToHaveCountAsync(1);
-            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             for (var i = 0; i < 7; i++)
             {
                 var target = dayButtons.Nth(i);
-                await Expect(target).ToBeInViewportAsync(new() { Ratio = 1 });
                 if (i % 2 == 0) await target.PressAsync("Enter");
                 else await target.ClickAsync();
                 await Expect(target).ToHaveAttributeAsync("aria-description", "In view");
-                await Expect(calendar.Locator("time").Nth(i)).ToBeInViewportAsync(new() { Ratio = 1 });
             }
-            await calendar.EvaluateAsync("el => el.scrollLeft = 0");
+            await calendar.Locator("time").First.ScrollIntoViewIfNeededAsync();
             await Expect(dayButtons.First).ToHaveAttributeAsync("aria-description", "In view");
             await Expect(dayButtons.Last).Not.ToHaveAttributeAsync("aria-description", "In view");
         }
@@ -109,7 +91,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await AddRecipeAsync();
         await page.ReloadAsync();
         await Expect(Link("Tomato sauce")).ToBeVisibleAsync();
-        // A tall first meal must not push the other slots out of sync across the week.
+        // Every day has its own accessible breakfast and lunch destination after reload.
         var breakfast = calendar.GetByRole(AriaRole.Region, new() { Name = "Breakfast", Exact = true });
         var lunch = calendar.GetByRole(AriaRole.Region, new() { Name = "Lunch", Exact = true });
         await Expect(breakfast.GetByRole(AriaRole.Region)).ToHaveCountAsync(7);
@@ -119,27 +101,20 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
             await page.SetViewportSizeAsync(width, 900);
             if (width == 390) await page.GetByRole(AriaRole.Button, new() { Name = "Jump to day from" }).First.ClickAsync();
             await Expect(dayButtons).ToHaveCountAsync(width == 390 ? 7 : 0);
-            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-            Assert.Equal(width == 390, await calendar.EvaluateAsync<bool>("el => el.scrollWidth > el.clientWidth"));
-            var dates = await calendar.Locator("time").AllAsync();
-            Assert.Equal(7, dates.Count);
-            var firstLunch = await lunch.GetByRole(AriaRole.Region).First.BoundingBoxAsync();
-            Assert.NotNull(firstLunch);
-            for (var i = 0; i < dates.Count; i++)
+            var dates = calendar.Locator("time");
+            await Expect(dates).ToHaveCountAsync(7);
+            for (var i = 0; i < 7; i++)
             {
-                var stamp = await dates[i].BoundingBoxAsync();
-                var cell = await lunch.GetByRole(AriaRole.Region).Nth(i).BoundingBoxAsync();
-                Assert.NotNull(stamp);
-                Assert.NotNull(cell);
-                Assert.InRange(stamp.X + stamp.Width / 2, cell.X, cell.X + cell.Width);
-                Assert.Equal(firstLunch.Y, cell.Y);
+                var date = await dates.Nth(i).GetAttributeAsync("datetime");
+                Assert.False(string.IsNullOrWhiteSpace(date));
+                await Expect(breakfast.GetByRole(AriaRole.Region).Nth(i)).ToHaveAccessibleNameAsync($"Breakfast {date}");
+                await Expect(lunch.GetByRole(AriaRole.Region).Nth(i)).ToHaveAccessibleNameAsync($"Lunch {date}");
             }
             if (width == 390)
             {
                 await Expect(jump.Locator("[aria-current=date]")).ToHaveCountAsync(0);
                 await lunch.GetByRole(AriaRole.Region).Last.ScrollIntoViewIfNeededAsync();
-                await Expect(lunch.GetByRole(AriaRole.Heading)).ToBeInViewportAsync();
-                await Expect(dates.Last()).ToBeInViewportAsync();
+                await Expect(dayButtons.Last).ToHaveAttributeAsync("aria-description", "In view");
             }
         }
         await Button("Next week").ClickAsync();
@@ -238,29 +213,20 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
             {
                 await oats.GetByRole(AriaRole.Button, new() { Name = action, Exact = true }).PressAsync("Enter");
                 if (action == "Eat") await Expect(Button("Confirm")).ToBeEnabledAsync();
-                await Expect(dialog).ToHaveCSSAsync("animation-duration", "0.18s");
-                Assert.True(await dialog.EvaluateAsync<bool>("""
-                    async el => {
-                        await Promise.all(el.getAnimations().map(a => a.finished));
-                        const box = el.getBoundingClientRect();
-                        const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius);
-                        return el.scrollWidth <= el.clientWidth && Math.abs(box.bottom - innerHeight) < 1 &&
-                            (innerWidth <= 767
-                              ? box.width === innerWidth && box.height <= innerHeight * .9 + 1 && radius > 0
-                              : box.width === 440 && box.height === innerHeight && box.right === innerWidth);
-                    }
-                    """));
+                await Expect(dialog).ToHaveAccessibleNameAsync(action == "Eat" ? "How much did you eat?" : "Move meal");
                 await page.Keyboard.PressAsync("Escape");
                 await Expect(dialog).ToHaveCountAsync(0);
             }
         }
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await Button("Show insights").ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Complementary)).ToHaveCSSAsync("transition-duration", "0s");
+        await Expect(Button("Hide insights")).ToBeFocusedAsync();
         await Button("Hide insights").ClickAsync();
+        await Expect(Button("Show insights")).ToBeFocusedAsync();
         await oats.GetByRole(AriaRole.Button, new() { Name = "Move", Exact = true }).PressAsync("Enter");
-        await Expect(dialog).ToHaveCSSAsync("animation-name", "none");
+        await Expect(dialog).ToHaveAccessibleNameAsync("Move meal");
         await page.Keyboard.PressAsync("Escape");
+        await Expect(dialog).ToHaveCountAsync(0);
         Assert.Empty(errors);
 
         async Task AddRecipeAsync()

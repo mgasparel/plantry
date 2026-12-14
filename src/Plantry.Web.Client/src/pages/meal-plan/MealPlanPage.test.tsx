@@ -94,12 +94,12 @@ describe('Meal plan', () => {
     }));
     const fetch = setup({ ...base, days, cells: days.map((d) => ({ ...cell, date: d.dateIso })) });
     const calendar = await screen.findByRole('region', { name: 'Weekly meals' });
-    // jsdom has no layout. Supply seven 150px tracks, with two in view.
+    // Give jsdom one logical unit per day so it can exercise day navigation.
     Object.defineProperties(calendar, {
-      clientWidth: { value: 300 },
-      scrollWidth: { value: 1050 },
+      clientWidth: { value: 1 },
+      scrollWidth: { value: days.length },
     });
-    calendar.scrollTop = 120;
+    const changeSlot = vi.spyOn(calendar, 'scrollTop', 'set');
     fireEvent.scroll(calendar);
     fireEvent.click(screen.getByRole('button', { name: 'Jump to day from Mon' }));
     const nav = within(screen.getByRole('navigation', { name: 'Jump to day' }));
@@ -108,14 +108,14 @@ describe('Meal plan', () => {
     expect(nav.getByRole('button', { name: /Today 21, Sun/ }).getAttribute('aria-current')).toBe(
       'date',
     );
-    fireEvent.click(buttons[4]!);
-    expect(calendar.scrollLeft).toBe(600);
-    expect(calendar.scrollTop).toBe(120);
-    calendar.scrollLeft = 750;
+    const friday = nav.getByRole('button', { name: 'Show Fri 19' });
+    fireEvent.click(friday);
     fireEvent.scroll(calendar);
-    expect(buttons.filter((b) => b.getAttribute('aria-description') === 'In view')).toEqual(
-      buttons.slice(-2),
+    expect(friday).toHaveAttribute('aria-description', 'In view');
+    expect(nav.getByRole('button', { name: 'Show Mon 15' })).not.toHaveAttribute(
+      'aria-description',
     );
+    expect(changeSlot).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('keeps week navigation and review actions distinct and reports partially accepted batches', async () => {

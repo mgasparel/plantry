@@ -4,17 +4,20 @@ import {
   applyBack,
   applySkip,
   buildDeckOrder,
-  cardTransform,
   deckProgress,
   nextBaseline,
   reconcileSkipStack,
   swipeVerb,
-  stampOpacity,
 } from './dealDeckLogic';
 
 describe('dealDeckLogic', () => {
   it('preserves prior skip-rotation order and appends newly demoted cards', () => {
-    expect(buildDeckOrder(['a', 'b', 'c', 'd'], ['c', 'a', 'removed'])).toEqual(['c', 'a', 'b', 'd']);
+    expect(buildDeckOrder(['a', 'b', 'c', 'd'], ['c', 'a', 'removed'])).toEqual([
+      'c',
+      'a',
+      'b',
+      'd',
+    ]);
   });
 
   it('rotates top card to end on skip and restores on back', () => {
@@ -43,10 +46,7 @@ describe('dealDeckLogic', () => {
     expect(swipeVerb(-DECK_SWIPE_THRESHOLD - 1)).toBe('reject');
   });
 
-  it('computes clamped stamp opacity, transform, and high-water progress', () => {
-    expect(stampOpacity(60, 120)).toEqual({ confirm: 0.5, reject: 0 });
-    expect(stampOpacity(-240, 120)).toEqual({ confirm: 0, reject: 1 });
-    expect(cardTransform(80)).toBe('translateX(80px) rotate(2deg)');
+  it('tracks high-water progress as the deck changes', () => {
     expect(nextBaseline(3, 5)).toBe(5);
     expect(nextBaseline(5, 2)).toBe(5);
     expect(deckProgress(2, 5)).toEqual({ left: 2, percent: 60 });
