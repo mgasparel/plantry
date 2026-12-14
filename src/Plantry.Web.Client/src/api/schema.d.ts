@@ -5736,6 +5736,7 @@ export interface components {
             rating: components["schemas"]["RecipeRatingView"];
             missingButton: null | components["schemas"]["AddButtonView"];
             allButton: null | components["schemas"]["AddButtonView"];
+            pantry: components["schemas"]["RecipePantrySummary"];
         };
         RecipeEditInput: {
             name?: null | string;
@@ -5795,6 +5796,16 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        RecipePantrySummary: {
+            /** Format: int32 */
+            inStock: number | string;
+            /** Format: int32 */
+            tracked: number | string;
+            /** Format: int32 */
+            expiringSoon: number | string;
+            /** Format: int32 */
+            expired: number | string;
         };
         RecipeRatingBreakdownRow: {
             /** Format: uuid */

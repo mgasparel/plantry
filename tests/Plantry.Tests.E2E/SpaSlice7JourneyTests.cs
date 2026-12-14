@@ -57,6 +57,20 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         var soup = page.Url;
         await page.Locator("summary", new() { HasTextString = "Tomato sauce" }).ClickAsync();
         await Expect(Link("View Tomato sauce")).ToBeVisibleAsync();
+        var pantry = page.GetByRole(AriaRole.Region, new() { Name = "Pantry match" });
+        foreach (var width in new[] { 320, 390 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            await Expect(pantry.GetByRole(AriaRole.Progressbar)).ToHaveAttributeAsync("max", "1");
+            await page.EvaluateAsync("window.scrollTo(0, 0)");
+            await Expect(Link("Cook")).ToBeInViewportAsync();
+            Assert.Equal(width, await page.EvaluateAsync<int>("document.documentElement.scrollWidth"));
+        }
+        await Button("Increase servings").ClickAsync();
+        await Expect(pantry.GetByRole(AriaRole.Progressbar)).ToBeVisibleAsync();
+        await Expect(Link("View Tomato sauce")).ToBeVisibleAsync();
+        await Button("Decrease servings").ClickAsync();
+        await page.SetViewportSizeAsync(1280, 900);
         await Link("Cook").ClickAsync();
         await Button("Skip group").ClickAsync();
         await Expect(page.GetByText("0 tracked ingredients")).ToBeVisibleAsync();

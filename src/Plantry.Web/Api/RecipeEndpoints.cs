@@ -90,7 +90,7 @@ internal static class RecipeEndpoints
         return TypedResults.Ok(new RecipeDetailResponse(recipe.Id, recipe.Name, recipe.DefaultServings,
             recipe.CookTimeMinutes, recipe.Source, recipe.HasPhoto, recipe.Tags, groups, recipe.DirectionBlocks,
             recipe.Fulfillment.Overall, recipe.Cost, recipe.MissingPriceIngredients, service.DisplayCurrency,
-            service.Rating, card.MissingButton, card.AllButton));
+            service.Rating, card.MissingButton, card.AllButton, RecipePantrySummary.From(recipe.Fulfillment)));
     }
 
     private static async Task<IResult> PhotoAsync(
@@ -247,7 +247,20 @@ public sealed record RecipeRow(IngredientItemView? Ingredient, InclusionRowView?
 public sealed record RecipeDetailResponse(Guid Id, string Name, int DefaultServings, int? CookTimeMinutes, string? Source,
     bool HasPhoto, IReadOnlyList<TagView> Tags, IReadOnlyList<RecipeGroup> Groups, IReadOnlyList<DirectionBlock> Directions,
     FulfillmentOverall Overall, CostPerServing Cost, IReadOnlyList<MissingPriceIngredientView> MissingPriceIngredients,
-    string Currency, RecipeRatingView Rating, AddButtonView? MissingButton, AddButtonView? AllButton);
+    string Currency, RecipeRatingView Rating, AddButtonView? MissingButton, AddButtonView? AllButton,
+    RecipePantrySummary Pantry);
+
+public sealed record RecipePantrySummary(int InStock, int Tracked, int ExpiringSoon, int Expired)
+{
+    // Several displayed rows can share an aggregated product (including nested recipes).
+    // Count fulfillment lines once, regardless of how they are grouped for display.
+    public static RecipePantrySummary From(ExpandedFulfillmentResult result) => new(
+        result.Lines.Count(l => l.Status is IngredientStatus.InStock or IngredientStatus.InStockViaSubstitute),
+        result.Lines.Count(l => l.Status != IngredientStatus.Untracked),
+        result.Lines.Count(l => l.ExpiresWithinDays is >= 0),
+        result.Lines.Count(l => l.ExpiresWithinDays is < 0));
+}
+
 public sealed record RecipeEditorResponse(RecipeEditInput Input, int OriginalServings, bool HasPhoto,
     bool TagSuggestionEligible, IReadOnlyList<string> IncludedByNames, Guid? ServingUnitId, IReadOnlyList<RecipeOption> Units,
     IReadOnlyList<RecipeOption> Tags, IReadOnlyList<RecipeOption> Locations, IReadOnlyList<RecipeOption> Categories,

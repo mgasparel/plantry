@@ -221,16 +221,11 @@
   color: var(--color-text);
 }
 .photo,
-.hero,
 .thumb {
   display: block;
   object-fit: cover;
   width: 100%;
   aspect-ratio: 16/9;
-}
-.hero {
-  border-radius: 1rem;
-  max-height: 22rem;
 }
 .thumb {
   width: 6rem;
@@ -432,14 +427,6 @@
   cursor: pointer;
   text-decoration: none;
 }
-.star {
-  font-size: 1.55rem;
-  background: none;
-  color: var(--color-star, var(--color-accent));
-  cursor: pointer;
-  padding: 0.1rem;
-  border: 0;
-}
 .rating summary {
   cursor: pointer;
   color: var(--color-text-muted);
@@ -461,10 +448,6 @@
   cursor: grab;
   user-select: none;
   color: var(--color-text-muted);
-}
-.step {
-  white-space: pre-line;
-  line-height: 1.6;
 }
 .sticky {
   position: sticky;

@@ -47,12 +47,28 @@ public sealed class Slice7ApiTests
         Assert.NotNull(reduced);
         Assert.Equal("Tomato Pasta", normal.Name);
         Assert.Equal(4, normal.DefaultServings);
+        // Salt is untracked. Reducing portions makes the tomato line fully available.
+        Assert.Equal(new RecipePantrySummary(1, 3, 0, 0), normal.Pantry);
+        Assert.Equal(new RecipePantrySummary(2, 3, 0, 0), reduced.Pantry);
         Assert.Equal(1, normal.Overall.LowCount);
         Assert.Equal(0, reduced.Overall.LowCount);
         Assert.Contains(reduced.Groups.SelectMany(g => g.Items), row =>
             row.Ingredient is { Status: IngredientStatus.InStock, Quantity: 500m } ingredient &&
             ingredient.ProductId == RecipeDetailFixture.TomatoId);
         Assert.Contains(RecipeDetailFixture.GarlicId, reduced.Cost.MissingPriceProductIds);
+    }
+
+    [Fact]
+    public void Pantry_summary_counts_substitutes_as_covered_and_separates_expired_stock()
+    {
+        var result = new ExpandedFulfillmentResult(new(true, 0, 0),
+        [
+            new(Guid.NewGuid(), null, IngredientStatus.InStockViaSubstitute, 0, 2m),
+            new(Guid.NewGuid(), null, IngredientStatus.InStock, -1, 1m),
+            new(Guid.NewGuid(), null, IngredientStatus.Untracked, null, null),
+        ]);
+
+        Assert.Equal(new RecipePantrySummary(2, 2, 1, 1), RecipePantrySummary.From(result));
     }
 
     [Fact]

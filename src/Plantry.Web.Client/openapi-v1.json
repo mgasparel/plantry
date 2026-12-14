@@ -15171,7 +15171,8 @@
           "currency",
           "rating",
           "missingButton",
-          "allButton"
+          "allButton",
+          "pantry"
         ],
         "type": "object",
         "properties": {
@@ -15263,6 +15264,9 @@
                 "$ref": "#/components/schemas/AddButtonView"
               }
             ]
+          },
+          "pantry": {
+            "$ref": "#/components/schemas/RecipePantrySummary"
           }
         }
       },
@@ -15541,6 +15545,49 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "RecipePantrySummary": {
+        "required": [
+          "inStock",
+          "tracked",
+          "expiringSoon",
+          "expired"
+        ],
+        "type": "object",
+        "properties": {
+          "inStock": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tracked": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expiringSoon": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
