@@ -9,7 +9,7 @@ namespace Plantry.Identity.Infrastructure;
 /// ASP.NET-Identity-backed implementation of <see cref="IHouseholdDirectory"/> (plantry-m1u). Reads the
 /// current household's users over <see cref="UserManager{AppUser}"/>, filtered by the request-scoped
 /// <see cref="ITenantContext"/>. This is the sole home for the ASP.NET Identity dependency behind the port
-/// — the query moved here verbatim from the former Plantry.Web HouseholdMemberReaderAdapter, so tenancy
+/// — the query moved here verbatim from the former Plantry.Web HouseholdMemberReader, so tenancy
 /// behaviour is unchanged (returns [] when there is no tenant household).
 /// </summary>
 public sealed class HouseholdDirectory(

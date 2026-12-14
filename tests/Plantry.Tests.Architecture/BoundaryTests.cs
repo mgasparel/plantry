@@ -26,7 +26,7 @@ public sealed class BoundaryTests
     [Fact]
     public void Core_has_no_persistence_or_transport_dependencies()
     {
-        Assert.NotEmpty(ArchitectureProjects.Core);
+        Assert.Contains("Plantry.Core", ArchitectureProjects.Core);
         foreach (var project in ArchitectureProjects.Core)
         {
             var assembly = Assembly.Load(project);
@@ -37,12 +37,7 @@ public sealed class BoundaryTests
                 .Select(e => ((string?)e.Attribute("Include") ?? "").Replace('\\', '/').Split('/').Last())
                 .Select(name => name.Replace(".csproj", ""));
 
-            // Only the legacy SharedKernel owns the RLS interceptor. This exception must
-            // disappear with that assembly, never follow the interceptor into Core.
-            var shared = project == "Plantry.SharedKernel";
-            var violations = references.Concat(declared).Where(IsForbidden)
-                .Where(name => !shared || name is not ("Microsoft.EntityFrameworkCore.Relational" or "Microsoft.EntityFrameworkCore"))
-                .ToArray();
+            var violations = references.Concat(declared).Where(IsForbidden).ToArray();
             Assert.True(violations.Length == 0, $"{project} references: {string.Join(", ", violations)}");
 
             Assert.Empty(ForbiddenTypeDependencies(assembly));
@@ -54,9 +49,7 @@ public sealed class BoundaryTests
     private static IEnumerable<string> ForbiddenTypeDependencies(Assembly assembly)
     {
         var result = Types.InAssembly(assembly).Should().NotHaveDependencyOnAny(Forbidden).GetResult();
-        return (result.FailingTypeNames ?? []).Where(name =>
-            assembly.GetName().Name != "Plantry.SharedKernel"
-            || name != "Plantry.SharedKernel.Tenancy.HouseholdRlsConnectionInterceptor");
+        return result.FailingTypeNames ?? [];
     }
 
     [Fact]
@@ -130,7 +123,7 @@ internal static class ArchitectureProjects
 
     internal static IEnumerable<string> Core => All.Where(name =>
         !name.EndsWith(".Infrastructure", StringComparison.Ordinal)
-        && name is not ("Plantry.Web" or "Plantry.Composition"));
+        && name != "Plantry.Web");
 
     private static string RepoRoot()
     {

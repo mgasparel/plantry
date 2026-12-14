@@ -1,4 +1,4 @@
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 using Plantry.SharedKernel;
 using Xunit;
 

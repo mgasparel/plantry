@@ -43,7 +43,9 @@ Application & query services  (Plantry.Core / Plantry.Infrastructure)
   └── Unified persistence  (PlantryDbContext → PostgreSQL, cross-schema joins)
 ```
 
-*ADR-026 phase 3 is in place. The six domain projects, SharedKernel and Plantry.Composition remain until the Plantry.Core consolidation in phase 4.*
+`Plantry.Core` holds the six features, shared primitives and the Housekeeping dismissal aggregate. Feature namespaces remain stable across the project move. Core has no EF Core, ASP.NET Core or PostgreSQL dependency. `Plantry.Infrastructure` owns the unified EF model, RLS interceptor, repositories, database projections and external adapters. The Web host combines scoped application services (`AddCoreServices`) with Infrastructure and host-specific integrations.
+
+Recipes and Planning share price, unit conversion and household member services. Shopping reads recipe names directly from the recipe repository. Keep unit codes, display currency and expiry defaults scoped to a single request. Cook stock saves still use the keyed `CookLineDriver` repository so a save cannot flush pending cook changes. Intake commits still support line-level retries. The project move requires no new migration or history reconciliation on a database already using the unified baseline.
 
 The [SPA decision](ADRs/ADR-025.md) governs UI migration. Domain invariants stay on the server.
 
@@ -87,14 +89,14 @@ graph TD
 
 **Key relationships:**
 
-- **Pantry** (Catalog + Inventory merged per ADR-024, 2026-08-04 — two schemas retained) is the universal upstream supplier and the ground truth for stock. All other contexts reference its catalog entities by ID only (`ProductId`, `UnitId`, `LocationId`); nothing downstream mutates the catalog half. It receives stock commands (purchase, consume, transfer) from Intake and from Recipes' cook flow, and supplies fulfillment data to Recipes and Planning. The former Inventory→Catalog take-stock ACL (`ITakeStockCatalogWriter`/`ITakeStockReader`) is now an intra-context call — both halves live in Plantry.Pantry.
+- **Pantry** (Catalog + Inventory merged per ADR-024, 2026-08-04 — two schemas retained) is the universal upstream supplier and the ground truth for stock. All other contexts reference its catalog entities by ID only (`ProductId`, `UnitId`, `LocationId`); nothing downstream mutates the catalog half. It receives stock commands (purchase, consume, transfer) from Intake and from Recipes' cook flow, and supplies fulfillment data to Recipes and Planning. The former Inventory→Catalog take-stock ACL (`ITakeStockCatalogWriter`/`ITakeStockReader`) is now an intra-context call — both halves live in `Plantry.Core/Pantry`.
 - **Market** (Pricing + Deals merged per ADR-024, 2026-08-03 — two schemas retained) is fed by two writers (Intake for purchase prices, its own flyer ingestion ACL for deal prices) and read by Recipes and Planning for cost-per-serving/deal data. Its Deals half wraps an untrusted external source (flyer data) behind an Anticorruption Layer — raw input lands in a proposal/staging aggregate and only crosses into the confirmed `Deal`/price_observation after user confirmation, exactly like Intake's AI parse.
-- **Planning** (Meal Planning + Shopping merged per ADR-024, 2026-08-03 — two schemas retained) is fed by Pantry, Market, and Recipes, and is Recipes' only downstream (the meal plan's "shop for the week" flow writes to the shopping list — an intra-context call now that both halves live in Plantry.Planning). Meal Planning's AI plan-generation half follows the same untrusted-input staging pattern as Intake and Market's Deals half.
+- **Planning** (Meal Planning + Shopping merged per ADR-024, 2026-08-03 — two schemas retained) is fed by Pantry, Market, and Recipes, and is Recipes' only downstream (the meal plan's "shop for the week" flow writes to the shopping list — an intra-context call now that both halves live in `Plantry.Core/Planning`). Meal Planning's AI plan-generation half follows the same untrusted-input staging pattern as Intake and Market's Deals half.
 - **Intake** wraps an untrusted external source (AI model) behind an Anticorruption Layer — raw input lands in a proposal/staging aggregate and only crosses into core contexts after user confirmation.
 
 ### Integration & transactions
 
-Modules communicate via **direct in-process C# calls** and **native cross-schema EF Core/SQL queries** ([ADR-026](ADRs/ADR-026.md)). Cross-domain writes (e.g. `CookRecipe` recording `CookEvent` and invoking `ProductStock.Consume`, or `Intake` committing confirmed lines) may run in a **single PostgreSQL ACID transaction**. Eventual consistency and staging aggregates are used only at external/untrusted boundaries (AI receipt parsing, AI meal-plan generation, Flipp flyer ingestion).
+Modules communicate via **direct in-process C# calls** and **native cross-schema EF Core/SQL queries** ([ADR-026](ADRs/ADR-026.md)). Cross-domain writes (e.g. `CookRecipe` recording `CookEvent` and invoking `ProductStock.Consume`, or `Intake` committing confirmed lines) may run in a **single PostgreSQL ACID transaction**. Staging aggregates protect external or untrusted boundaries (AI receipt parsing, AI meal-plan generation, Flipp flyer ingestion).
 
 ---
 
@@ -202,7 +204,7 @@ Plantry runs as a **self-contained Docker stack**: the .NET web app + PostgreSQL
 - **AI model / provider selection** — per-task model (parse, match, plan) undecided.
 - ~~**Auth mechanism specifics**~~ — *resolved:* delegated to ASP.NET Core Identity (auth, sessions, password hashing, lockout); we own only `household`/`household_settings`/`household_invite` (ADR-008 amended; DATA-MODEL DM-6).
 - **Per-member roles / permissions** — deferred; v1 is flat.
-- ~~**Physical module layout**~~ — *resolved ([ADR-026](ADRs/ADR-026.md)):* consolidating from per-context project pairs + `Plantry.Composition` into a lean 2-project core (`Plantry.Core` + `Plantry.Infrastructure`) organized by feature folders, with `Plantry.Web` and `Plantry.Migrator` above them.
+- ~~**Physical module layout**~~ — *resolved ([ADR-026](ADRs/ADR-026.md)):* `Plantry.Core` and `Plantry.Infrastructure` share feature-oriented folders, with `Plantry.Web` and `Plantry.Migrator` above them.
 - ~~**Domain-event dispatcher**~~ — *resolved (plantry-g3da.4, ADR-024):* deleted. The EF Core interceptor/buffer/dispatcher machinery and every concrete `IDomainEvent` implementation had zero real subscribers (the sole registered handler was a no-op logger) — carrying it unused was pure agent-misuse surface (ADR-018). `AggregateRoot`'s generic raise/buffer mechanism stays, ready for a concrete event + dispatcher to be reintroduced once a genuine cross-context subscriber is needed.
 - **Deals ACL specifics** — tied to Flipp access question.
 - ~~**Concrete PostgreSQL schema**~~ — *resolved:* all Phase-1 contexts decided — Pricing and Shopping schemas finalized in `DomainDesign/DataModels/pricing.md` and `DomainDesign/DataModels/shopping.md`. ADR-010 gives table groupings and FK discipline.

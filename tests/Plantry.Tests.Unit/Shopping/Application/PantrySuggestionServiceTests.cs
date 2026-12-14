@@ -290,7 +290,7 @@ public sealed class PantrySuggestionServiceTests
     // ── Parent id flow (plantry-oh27.3) ───────────────────────────────────────
     // PantrySuggestionService itself is id-agnostic — a parent id from the pantry port flows through
     // tiering, dedup, and on-list exclusion exactly like a leaf id, since the fold to "one row per
-    // parent" already happened upstream in ShoppingPantryReaderAdapter. These tests pin that a parent
+    // parent" already happened upstream in ShoppingPantryReader. These tests pin that a parent
     // id gets no special (and no missing) treatment here.
 
     [Fact(DisplayName = "GetSuggestions — a parent product id (IsParent) surfaces as a single suggestion like any other id")]

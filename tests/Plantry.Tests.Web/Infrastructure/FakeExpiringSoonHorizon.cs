@@ -7,7 +7,7 @@ namespace Plantry.Tests.Web.Infrastructure;
 
 /// <summary>
 /// Test-host registration for the per-household "expiring soon" horizon (plantry-5yhd). The real
-/// <c>IExpiringSoonHorizon</c>/<c>IExpiringSoonHorizonReader</c> read the setting from Inventory's
+/// <c>IExpiringSoonHorizon</c>/<c>IExpiringSoonHorizon</c> read the setting from Inventory's
 /// database; L4 factories that render the Today, Recipe, or Meal-Plan pages with faked Inventory
 /// ports have no database, so they must stub the horizon too. Returns the Inventory default (7),
 /// preserving the behaviour those pages had before the setting existed.
@@ -18,8 +18,8 @@ public static class FakeExpiringSoonHorizonRegistration
     {
         services.RemoveAll<IExpiringSoonHorizon>();
         services.AddSingleton<IExpiringSoonHorizon>(new FakeHorizon(days));
-        services.RemoveAll<IExpiringSoonHorizonReader>();
-        services.AddSingleton<IExpiringSoonHorizonReader>(new FakeHorizonReader(days));
+        services.RemoveAll<IExpiringSoonHorizon>();
+        services.AddSingleton<IExpiringSoonHorizon>(new FakeHorizonReader(days));
         return services;
     }
 
@@ -28,7 +28,7 @@ public static class FakeExpiringSoonHorizonRegistration
         public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(days);
     }
 
-    private sealed class FakeHorizonReader(int days) : IExpiringSoonHorizonReader
+    private sealed class FakeHorizonReader(int days) : IExpiringSoonHorizon
     {
         public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(days);
     }

@@ -36,8 +36,8 @@ public sealed class GetRecipeRatingBreakdownQueryTests
     {
         var (query, ratings, members) = Build();
         ratings.Items.Add(RecipeRating.Create(Household, Recipe, UserA, 4, Clock));
-        members.Items.Add(new HouseholdMember(UserA, "Zara", "Z"));
-        members.Items.Add(new HouseholdMember(UserB, "Amir", "A")); // never rated
+        members.Items.Add(new Plantry.Identity.Application.HouseholdMember(UserA, "Zara", "Z"));
+        members.Items.Add(new Plantry.Identity.Application.HouseholdMember(UserB, "Amir", "A")); // never rated
 
         var rows = await query.ExecuteAsync(Recipe, currentUserId: UserA);
 
@@ -54,8 +54,8 @@ public sealed class GetRecipeRatingBreakdownQueryTests
         var (query, ratings, members) = Build();
         ratings.Items.Add(RecipeRating.Create(Household, Recipe, UserA, 4, Clock));
         ratings.Items.Add(RecipeRating.Create(Household, Recipe, UserB, 5, Clock));
-        members.Items.Add(new HouseholdMember(UserA, "Zara", "Z"));
-        members.Items.Add(new HouseholdMember(UserB, "Amir", "A"));
+        members.Items.Add(new Plantry.Identity.Application.HouseholdMember(UserA, "Zara", "Z"));
+        members.Items.Add(new Plantry.Identity.Application.HouseholdMember(UserB, "Amir", "A"));
 
         var rows = await query.ExecuteAsync(Recipe, currentUserId: UserA);
 

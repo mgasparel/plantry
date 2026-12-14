@@ -11,7 +11,7 @@ namespace Plantry.Tests.Unit.Inventory.Application;
 /// L1 tests for <see cref="HouseholdDefaultLocationService"/> and the
 /// <see cref="HouseholdInventorySettings.DefaultLocationId"/> aggregate field — the storage +
 /// read-or-default seam behind the household's default storage location (plantry-iypo), the middle
-/// rung in <c>InventoryProducerAdapter.ProduceAsync</c>'s yield-placement fallback chain. Mirrors
+/// rung in <c>InventoryProducer.ProduceAsync</c>'s yield-placement fallback chain. Mirrors
 /// <see cref="ExpiringSoonSettingsServiceTests"/>'s shape for the sibling setting on the same aggregate.
 /// </summary>
 public sealed class HouseholdDefaultLocationServiceTests

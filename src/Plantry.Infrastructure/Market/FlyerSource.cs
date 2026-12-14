@@ -14,7 +14,7 @@ namespace Plantry.Market.Infrastructure;
 /// The real <see cref="IFlyerSource"/> over Flipp's unofficial, unauthenticated flyers API (D1 — the one
 /// fragile external seam). <b>All Flipp-shape knowledge is contained here</b>; the domain only ever sees
 /// <see cref="RawDeal"/> / <see cref="DirectoryMerchant"/>. Swapped in for the P5-2
-/// <c>StubFlyerSourceAdapter</c> in production; the interface it implements is <b>owned by P5-2</b> and is
+/// <c>StubFlyerSource</c> in production; the interface it implements is <b>owned by P5-2</b> and is
 /// not redefined here.
 /// <para>
 /// Follows the Intake untrusted-source pattern (<c>GeminiReceiptParser</c>) exactly:

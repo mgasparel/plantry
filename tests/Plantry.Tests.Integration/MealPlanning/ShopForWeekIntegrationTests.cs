@@ -165,7 +165,7 @@ public sealed class ShopForWeekIntegrationTests(PostgresFixture db) : IAsyncLife
 
         var (mealPlanRepo, shopRepo, tenant) = BuildAdapters();
         var recipeReader = new FakeMissingReader(_recipeId, []); // no recipe dishes
-        // ZeroStockReader simulates the fixed MealPlanStockReaderAdapter behaviour:
+        // ZeroStockReader simulates the fixed MealPlanStockReader behaviour:
         // returns 0 available + the real DefaultUnitId (was null before fix, causing Guid.Empty drop).
         var stockReader = new ZeroStockReader(_productId, _unitId);
 
@@ -434,7 +434,7 @@ internal sealed class NullMealPlanStockReader : IMealPlanStockReader
 }
 
 /// <summary>
-/// Simulates the fixed <c>MealPlanStockReaderAdapter</c> behaviour for a never-stocked product:
+/// Simulates the fixed <c>MealPlanStockReader</c> behaviour for a never-stocked product:
 /// returns a zero-quantity snapshot with the product's catalog DefaultUnitId (not null, not Guid.Empty).
 /// Before the fix, the adapter returned null → Guid.Empty → ShopForWeekService silently dropped the dish.
 /// </summary>

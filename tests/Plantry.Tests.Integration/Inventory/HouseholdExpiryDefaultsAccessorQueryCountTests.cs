@@ -1,3 +1,4 @@
+using Plantry.Pantry.Services;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,7 +12,6 @@ using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Integration.Infrastructure;
 using Plantry.Pantry.Application;
-using Plantry.Web.Inventory;
 using Xunit;
 
 namespace Plantry.Tests.Integration.Inventory;
@@ -20,12 +20,12 @@ namespace Plantry.Tests.Integration.Inventory;
 /// L3 pin for the CatalogReadFacade N+1 fix (plantry-hw39, absorbing plantry-rsy1): before
 /// <see cref="HouseholdExpiryDefaultsAccessor"/> existed, <c>CatalogReadFacade.FindProductAsync</c>
 /// resolved the household's freeze/thaw defaults via <see cref="IHouseholdExpiryDefaultsReader"/> on
-/// every call, and <c>InventoryStockReaderAdapter</c> already calls <c>FindProductAsync</c> in a
+/// every call, and <c>InventoryStockReader</c> already calls <c>FindProductAsync</c> in a
 /// per-product loop — so a recipe/meal-plan fulfilment read multiplied <c>households</c> reads by
 /// product count. This test reproduces that exact shape (N <c>FindProductAsync</c> calls against a real
 /// Postgres <c>identity.households</c> table) and asserts exactly ONE <c>households</c> query is issued
 /// for the whole batch, against a real EF-backed <see cref="HouseholdExpiryDefaultsService"/> — not a
-/// test double standing in for it — mirroring <c>MealPlanCatalogProductReaderAdapterTests</c>'s
+/// test double standing in for it — mirroring <c>MealPlanRecipeCatalogProductReaderTests</c>'s
 /// per-instance/per-scope memoisation pattern.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
@@ -74,7 +74,7 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
 
         var facade = NewCatalogReadFacade(identityDb, catalogDb);
 
-        // Mirrors InventoryStockReaderAdapter's per-product FindProductAsync loop (the amplification
+        // Mirrors InventoryStockReader's per-product FindProductAsync loop (the amplification
         // point named in the original finding) — all three calls share the one request-scoped facade.
         foreach (var productId in _productIds)
         {
@@ -117,11 +117,10 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
         var expiryService = new HouseholdExpiryDefaultsService(
             new HouseholdRepository(identityDb), tenant, NullLogger<HouseholdExpiryDefaultsService>.Instance);
         var accessor = new HouseholdExpiryDefaultsAccessor(expiryService);
-        var readerAdapter = new HouseholdExpiryDefaultsReaderAdapter(accessor);
 
         return new CatalogReadFacade(
             new ProductRepository(catalogDb), new UnitCodesAccessor(new UnitRepository(catalogDb)),
-            new CategoryRepository(catalogDb), new LocationRepository(catalogDb), readerAdapter);
+            new CategoryRepository(catalogDb), new LocationRepository(catalogDb), accessor);
     }
 
     private DbContextOptions<PlantryDbContext> IdentityOptions(QueryCountingInterceptor? counter = null)

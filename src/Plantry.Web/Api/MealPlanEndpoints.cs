@@ -263,7 +263,7 @@ public sealed record PlannerWeekCell(DateOnly Date, Guid SlotId, IReadOnlyList<M
     PlannerSuggestion? Proposal, bool HardConflict, bool Unfulfillable, string? MissingTag);
 public sealed record PlannerWeek(
     DateOnly WeekStart, DateOnly PrevWeekStart, DateOnly NextWeekStart, DateOnly ThisWeekStart, string WeekLabel,
-    IReadOnlyList<DayColumn> Days, IReadOnlyList<PlannerSlot> Slots, IReadOnlyList<HouseholdMember> Members,
+    IReadOnlyList<DayColumn> Days, IReadOnlyList<PlannerSlot> Slots, IReadOnlyList<Plantry.Identity.Application.HouseholdMember> Members,
     IReadOnlyList<PlannerWeekCell> Cells, bool HasEmptyCells, bool CanShop, bool IsHistoricalWeek,
     string Currency, decimal? ConfirmedCost, bool ConfirmedPartial, decimal? ProjectedCost, bool ProjectedPartial,
     decimal? Budget, string? BudgetCurrency, PlanningWeights Weights, bool HasWeightsOverride,

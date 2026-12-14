@@ -341,11 +341,11 @@ public static class RecipeDetailFixture
     ];
 
     /// <summary>The three-member household directory backing the rating fixtures above.</summary>
-    public static IReadOnlyList<HouseholdMember> ThreeMemberHousehold() =>
+    public static IReadOnlyList<Plantry.Identity.Application.HouseholdMember> ThreeMemberHousehold() =>
     [
-        new HouseholdMember(CurrentUserId, "Michael", "M"),
-        new HouseholdMember(AlexId, "Alex", "A"),
-        new HouseholdMember(SamId, "Sam", "S"),
+        new Plantry.Identity.Application.HouseholdMember(CurrentUserId, "Michael", "M"),
+        new Plantry.Identity.Application.HouseholdMember(AlexId, "Alex", "A"),
+        new Plantry.Identity.Application.HouseholdMember(SamId, "Sam", "S"),
     ];
 }
 

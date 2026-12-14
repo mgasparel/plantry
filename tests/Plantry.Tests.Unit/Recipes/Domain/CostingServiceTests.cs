@@ -184,7 +184,7 @@ public sealed class CostingServiceTests
         var productId = Guid.CreateVersion7();
 
         // UnitPrice is on a DIFFERENT basis (price per BASE unit of the dimension, per
-        // UnitPriceCalculatorAdapter) than pricePoint.UnitId — deliberately set to a wildly wrong
+        // UnitPriceCalculator) than pricePoint.UnitId — deliberately set to a wildly wrong
         // value here to prove CostingService never reads it. $1.00 for 200g → $0.005/g is the
         // correct per-pricePoint.UnitId price, derived from Price / Quantity (plantry-1oca).
         h.Prices.Add(productId, price: 1.00m, quantity: 200m, unitId: unit, unitPrice: 999m);
@@ -499,7 +499,7 @@ public sealed class CostingServiceTests
     public async Task Full_Cross_Unit_Conversion_With_Populated_UnitPrice_Uses_Correct_Basis()
     {
         // Regression test for plantry-1oca: pricePoint.UnitPrice is Pricing's price PER BASE UNIT of
-        // the dimension (price / (quantity × unit.FactorToBase) — UnitPriceCalculatorAdapter), not per
+        // the dimension (price / (quantity × unit.FactorToBase) — UnitPriceCalculator), not per
         // pricePoint.UnitId. Dividing it by the pricePoint.UnitId → line-unit conversion ratio (as the
         // pre-fix code did) understated the line by the price unit's FactorToBase (~1000x for kg).
         // Mirrors the reported "Ground Beef and Broccoli" repro: $23.74 for 1.5 kg (true ≈ $15.83/kg ≈
@@ -511,7 +511,7 @@ public sealed class CostingServiceTests
         var beefId = Guid.CreateVersion7();
 
         h.Catalog.RegisterLeaf(beefId, kg);
-        // UnitPrice as UnitPriceCalculatorAdapter would compute it: 23.74 / (1.5 × 1000) — a per-GRAM
+        // UnitPrice as UnitPriceCalculator would compute it: 23.74 / (1.5 × 1000) — a per-GRAM
         // figure. Populated to prove CostingService does not use it directly for the conversion math.
         h.Prices.Add(beefId, price: 23.74m, quantity: 1.5m, unitId: kg, unitPrice: 0.0158266666666667m);
         h.Converter.AddPath(beefId, kg, lb, 2.2046226218487757m); // 1 kg → lb

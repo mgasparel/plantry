@@ -1,3 +1,4 @@
+using Plantry.Infrastructure.Housekeeping;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Plantry.SharedKernel;
 using Plantry.Tests.Web.Infrastructure;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 using Plantry.Web.Housekeeping;
 
 namespace Plantry.Tests.Web.Housekeeping;

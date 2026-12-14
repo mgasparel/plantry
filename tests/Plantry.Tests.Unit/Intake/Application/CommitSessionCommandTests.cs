@@ -688,7 +688,7 @@ public sealed class CommitSessionCommandTests
     [Fact]
     public async Task Stamps_The_Committing_Lines_Own_Id_As_The_Stock_Add_Source_Ref()
     {
-        // receipt-intake-history.md H1: the forward fix — AddStockAdapter now passes sourceRef = the
+        // receipt-intake-history.md H1: the forward fix — IntakeAddStockService now passes sourceRef = the
         // committing ImportLine's own id, so a pantry history row can resolve straight back to the
         // receipt line without a reverse lookup.
         var session = ReadySession();

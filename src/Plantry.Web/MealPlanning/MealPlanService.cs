@@ -1,3 +1,4 @@
+using Plantry.Identity.Services;
 using System.Globalization;
 using Microsoft.AspNetCore.Identity;
 using Plantry.Identity.Application;
@@ -39,14 +40,14 @@ public sealed class MealPlanService(
     Plantry.Recipes.Domain.FulfillmentService recipesFulfillmentService,
     Plantry.Recipes.Domain.CostingService recipesCostingService,
     Plantry.Recipes.Application.RecipeExpansionService recipesExpansionService,
-    Plantry.Recipes.Application.IExpiringSoonHorizonReader expiringSoonHorizon,
+    Plantry.Pantry.Application.IExpiringSoonHorizon expiringSoonHorizon,
     DisplayCurrencyAccessor displayCurrency,
     ITenantContext tenant,
     UserManager<AppUser> userManager,
     IClock clock,
     ILogger<MealPlanService> logger,
     ILoggerFactory loggerFactory,
-    IMealPlanUnitConverter? unitConverter = null)
+    Plantry.Recipes.Application.IUnitConverter? unitConverter = null)
 {
     public DateOnly WeekStart { get; private set; }
     public DateOnly PrevWeekStart { get; private set; }
@@ -919,7 +920,7 @@ public sealed class MealPlanService(
                         else if (dish.ProductId.HasValue)
                         {
                             // Product dishes: fulfillment via existing MealPlanStockReader path;
-                            // cost via existing MealPlanPriceReader path. These are rare —
+                            // cost via existing RecipePriceReader path. These are rare —
                             // not on the high-fan-out recipe path — so port calls are acceptable.
                             var singleDishMeal = MakeSingleDishMeal(householdId, meal.Date, meal.MealSlotId, dish);
                             if (singleDishMeal is not null)

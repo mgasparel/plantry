@@ -35,7 +35,7 @@ public sealed class RecipeEditorService(
     DietTagNudgeService dietTagNudge,
     RecipeExpansionService recipeExpansion,
     ManageTagsService manageTags,
-    IAiAssistanceGateReader aiGate,
+    Plantry.Identity.Application.IAiAssistanceGate aiGate,
     RecipeConversionSeedTrigger conversionSeedTrigger,
     ITenantContext tenant,
     ILogger<RecipeEditorService> logger)

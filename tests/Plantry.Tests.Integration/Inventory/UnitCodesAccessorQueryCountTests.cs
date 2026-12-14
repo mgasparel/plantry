@@ -13,8 +13,8 @@ namespace Plantry.Tests.Integration.Inventory;
 /// <summary>
 /// L3 pin for the CatalogReadFacade units N+1 fix (plantry-47tc, plantry-hw39 code review):
 /// before <see cref="UnitCodesAccessor"/> existed, <c>CatalogReadFacade.FindProductAsync</c> loaded
-/// the whole <c>catalog.units</c> table on every call, and <c>InventoryStockReaderAdapter</c>
-/// (Plantry.Composition/Recipes) already calls <c>FindProductAsync</c> in a per-product loop — so a
+/// the whole <c>catalog.units</c> table on every call, and <c>InventoryStockReader</c>
+/// (Plantry.Core/Recipes) already calls <c>FindProductAsync</c> in a per-product loop — so a
 /// recipe/meal-plan fulfilment read multiplied <c>units</c> reads by product count. This test
 /// reproduces that exact shape (N <c>FindProductAsync</c> calls against a real Postgres
 /// <c>catalog.units</c> table) and asserts exactly ONE <c>units</c> query is issued for the whole
@@ -55,7 +55,7 @@ public sealed class UnitCodesAccessorQueryCountTests(PostgresFixture db) : IAsyn
 
         var facade = NewCatalogReadFacade(catalogDb);
 
-        // Mirrors InventoryStockReaderAdapter's per-product FindProductAsync loop (the amplification
+        // Mirrors InventoryStockReader's per-product FindProductAsync loop (the amplification
         // point named in the original finding) — all three calls share the one request-scoped facade.
         foreach (var productId in _productIds)
         {

@@ -248,8 +248,8 @@ internal static class TodayMealPlanningStubs
         services.RemoveAll<IMealPlanStockReader>();
         services.AddSingleton<IMealPlanStockReader>(new NullTodayMealPlanStockReader());
 
-        services.RemoveAll<Plantry.Planning.Application.IHouseholdMemberReader>();
-        services.AddSingleton<Plantry.Planning.Application.IHouseholdMemberReader>(new NullTodayMemberReader());
+        services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
+        services.AddSingleton<Plantry.Identity.Application.IHouseholdMemberReader>(new NullTodayMemberReader());
 
         // Product-dish name/unit resolution port (plantry-nlg4) — these factories seed no product
         // dishes, so the batched pre-pass never calls it, but IndexModel still requires an instance.
@@ -303,10 +303,10 @@ internal static class TodayMealPlanningStubs
             => Task.FromResult<MealPlanProductStock?>(null);
     }
 
-    private sealed class NullTodayMemberReader : Plantry.Planning.Application.IHouseholdMemberReader
+    private sealed class NullTodayMemberReader : Plantry.Identity.Application.IHouseholdMemberReader
     {
-        public Task<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>>([]);
+        public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>([]);
     }
 
     private sealed class NullTodayCatalogProductReader : IMealPlanCatalogProductReader

@@ -160,7 +160,7 @@ public sealed class ManageSlotsServiceTests
     public async Task ListMembersAsync_Delegates_To_Reader()
     {
         var repo = new FakeMealSlotConfigRepository(null);
-        var member = new HouseholdMember(Guid.NewGuid(), "Alice", "A");
+        var member = new Plantry.Identity.Application.HouseholdMember(Guid.NewGuid(), "Alice", "A");
         var reader = new FakeSlotsMemberReader(member);
         var svc = BuildService(repo, reader);
 
@@ -194,8 +194,8 @@ public sealed class FakeMealSlotConfigRepository(MealSlotConfig? initial) : IMea
     }
 }
 
-public sealed class FakeSlotsMemberReader(params HouseholdMember[] members) : IHouseholdMemberReader
+public sealed class FakeSlotsMemberReader(params Plantry.Identity.Application.HouseholdMember[] members) : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public Task<IReadOnlyList<HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<HouseholdMember>>(members);
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>(members);
 }

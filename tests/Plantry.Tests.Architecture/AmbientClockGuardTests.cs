@@ -20,11 +20,11 @@ namespace Plantry.Tests.Architecture;
 /// <para>This test reads the C# and Razor (<c>*.cshtml</c>) source of the domain/application bounded contexts
 /// under <c>src/Plantry.*</c>, <b>derived</b> at scan time via <see cref="DiscoverScannedProjects"/> rather than
 /// hardcoded, minus <see cref="ExcludedProjects"/> — the same domain-purity boundary <see cref="BoundaryTests"/>
-/// already enforces for <c>*.Infrastructure</c> projects. <c>Plantry.Web</c> and <c>Plantry.Composition</c>
+/// already enforces for <c>*.Infrastructure</c> projects. <c>Plantry.Web</c> and <c>Plantry.Core</c>
 /// (missing-seam:iclock-web, plantry-4tb4) are scanned too — the type-qualified/member-name patterns are
 /// equally precise in Razor code, and the display paths where this guard's exact bug class recurred
 /// (<c>ToLocalTime()</c> in a page model, ambient <c>DateTime.UtcNow</c> "today" reads) live in Web and
-/// Composition, not the excluded infra layer. The sole Web exemption is <c>Program.cs</c> (see
+/// Core. The sole Web exemption is <c>Program.cs</c> (see
 /// <see cref="IsCompositionRootFile"/>), which legitimately binds the ambient <c>TimeProvider.System</c> singleton
 /// at the composition root. <c>Plantry.AppHost</c>,
 /// <c>Plantry.Migrator</c>, and <c>Plantry.ServiceDefaults</c> stay excluded — all three are currently clean of
@@ -73,21 +73,15 @@ public sealed class AmbientClockGuardTests
     /// (<see cref="DiscoverScannedProjects"/>) remains the source of truth — a NEW context is still
     /// covered automatically — but a known one silently dropping out (renamed, moved, or newly
     /// matching an exclusion rule) fails loudly instead of shrinking the guard's reach in silence.
-    /// On an intentional rename, update this list in the same commit. <c>Plantry.Web</c> and
-    /// <c>Plantry.Composition</c> were admitted 2026-07-30 (plantry-4tb4) — the guard widening that closed
-    /// the unpoliced reintroduction path for this bug class in display code.</summary>
+    /// On an intentional rename, update this list in the same commit.</summary>
     private static readonly string[] RequiredProjects =
     [
-        // "Plantry.Housekeeping" removed (ADR-024 Phase A, plantry-g3da.2): the project was deleted when
-        // the bounded context dissolved; its code now lives under Plantry.Web, already required below.
-        "Plantry.Composition", "Plantry.Identity",
-        "Plantry.Intake", "Plantry.Market", "Plantry.Pantry", "Plantry.Planning",
-        "Plantry.Recipes", "Plantry.SharedKernel", "Plantry.Web",
+        "Plantry.Core", "Plantry.Web",
     ];
 
     /// <summary>Enumerates <c>src/Plantry.*</c>, drops every <c>*.Infrastructure</c> project and everything in
     /// <see cref="ExcludedProjects"/>, and returns what's left — the domain/application bounded contexts plus
-    /// <c>Plantry.Web</c>/<c>Plantry.Composition</c> (plantry-4tb4) this guard scans.</summary>
+    /// <c>Plantry.Web</c>/<c>Plantry.Core</c> (plantry-4tb4) this guard scans.</summary>
     private static string[] DiscoverScannedProjects(string repoRoot) =>
         Directory.EnumerateDirectories(Path.Combine(repoRoot, "src"), "Plantry.*")
             .Select(Path.GetFileName)
@@ -158,7 +152,7 @@ public sealed class AmbientClockGuardTests
                 // wall-clock read (plantry-lgbu) and Zone's TimeZoneInfo.Local (plantry-l639) — which exist
                 // precisely so no other caller has to make either read; and Plantry.Web/Program.cs, the
                 // composition root, which legitimately binds the ambient TimeProvider.System singleton for DI
-                // (plantry-4tb4) — every other Web/Composition file must still route through the injected clock.
+                // (plantry-4tb4) — every other Web/Core file must still route through the injected clock.
                 if (IsSystemClockFile(file) || IsCompositionRootFile(file))
                     continue;
 
@@ -213,19 +207,19 @@ public sealed class AmbientClockGuardTests
     public void Negative_BenignPatterns_AreNotFlagged(string line) =>
         Assert.False(IsOffendingLine(line), $"Guard should NOT have flagged: {line}");
 
-    /// <summary>True for <c>src/Plantry.SharedKernel/Domain/IClock.cs</c> — one of this guard's two path
+    /// <summary>True for <c>src/Plantry.Core/Shared/Domain/IClock.cs</c> — one of this guard's two path
     /// exemptions (the other is <see cref="IsCompositionRootFile"/>), matched by file path (mirrors how
     /// <c>MoneyFormattingGuardTests</c> exempts <c>MoneyDisplay.cs</c>). <c>SystemClock</c> lives in this same
     /// file and is where the ambient reads (wall clock and machine zone) legitimately happen.</summary>
     private static bool IsSystemClockFile(string file) =>
         Path.GetFileName(file).Equals("IClock.cs", StringComparison.OrdinalIgnoreCase)
-        && Path.GetFullPath(file).Replace('\\', '/').Contains("/Plantry.SharedKernel/Domain/IClock.cs");
+        && Path.GetFullPath(file).Replace('\\', '/').Contains("/Plantry.Core/Shared/Domain/IClock.cs");
 
     /// <summary>True for <c>src/Plantry.Web/Program.cs</c> (plantry-4tb4) — the Web composition root, matched
     /// by file path exactly like <see cref="IsSystemClockFile"/>. It legitimately binds the ambient
     /// <c>TimeProvider.System</c> singleton via <c>AddSingleton(TimeProvider.System)</c> so DI has something to
-    /// hand out; every other file across Web and Composition must still resolve time through the injected
-    /// clock. This is the only exemption the Web/Composition widening added — a new false positive elsewhere is
+    /// hand out; every other file across Web and Core must still resolve time through the injected
+    /// clock. This is the only exemption the Web/Core widening added — a new false positive elsewhere is
     /// resolved by rewording the offending prose, not by adding another exemption.</summary>
     private static bool IsCompositionRootFile(string file) =>
         Path.GetFileName(file).Equals("Program.cs", StringComparison.OrdinalIgnoreCase)

@@ -5,7 +5,6 @@ using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Web.Infrastructure;
 using Plantry.Tests.Web.TakeStock;
-using Plantry.Web.Inventory;
 using CatalogUnit = Plantry.Pantry.Domain.Unit;
 
 namespace Plantry.Tests.Web;

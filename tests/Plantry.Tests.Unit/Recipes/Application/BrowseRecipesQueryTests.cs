@@ -775,9 +775,9 @@ public sealed class BrowseRecipesQueryTests
         var me = Guid.NewGuid();
         var alex = Guid.NewGuid();
         var sam = Guid.NewGuid();
-        h.Members.Items.Add(new HouseholdMember(me, "Michael", "M"));
-        h.Members.Items.Add(new HouseholdMember(alex, "Alex", "A"));
-        h.Members.Items.Add(new HouseholdMember(sam, "Sam", "S"));
+        h.Members.Items.Add(new Plantry.Identity.Application.HouseholdMember(me, "Michael", "M"));
+        h.Members.Items.Add(new Plantry.Identity.Application.HouseholdMember(alex, "Alex", "A"));
+        h.Members.Items.Add(new Plantry.Identity.Application.HouseholdMember(sam, "Sam", "S"));
         h.AddRating(recipe.Id, me, 4);
         h.AddRating(recipe.Id, alex, 5);
         // Sam has not rated — still appears in the breakdown with Stars = null.

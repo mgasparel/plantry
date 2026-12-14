@@ -1,6 +1,7 @@
+using Plantry.Infrastructure.Housekeeping;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 using Plantry.Web.Housekeeping;
 
 namespace Plantry.Tests.Unit.Housekeeping.Application;

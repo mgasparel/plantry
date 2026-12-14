@@ -1,3 +1,4 @@
+using Plantry.Infrastructure.Tenancy;
 using Plantry.Infrastructure;
 using System.Net;
 using Microsoft.AspNetCore.Hosting;

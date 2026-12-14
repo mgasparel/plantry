@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 using Plantry.SharedKernel.Tenancy;
 
 namespace Plantry.Web.Housekeeping;

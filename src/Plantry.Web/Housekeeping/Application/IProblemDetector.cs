@@ -1,10 +1,10 @@
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 
 namespace Plantry.Web.Housekeeping;
 
 /// <summary>
 /// One entry in the detector catalogue (tidy-up.md §3/§4). Implementations are cross-context read
-/// compositions and live in <c>Plantry.Composition/Housekeeping/</c> — this contract is the whole
+/// compositions and live in <c>Plantry.Web/Housekeeping/</c> — this contract is the whole
 /// framework surface; adding a detector is one class + one DI registration (§4), no other edits.
 /// <see cref="GetTidyUpPageQuery"/> discovers every registered instance via
 /// <c>IEnumerable&lt;IProblemDetector&gt;</c>.

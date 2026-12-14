@@ -403,17 +403,17 @@ public sealed class TodayTodayDashboardQueryTests
     }
 
     /// <summary>Stub horizon reader — returns the Inventory default so the roll-up window is well-defined.</summary>
-    private sealed class NullExpiringSoonHorizonReader : Plantry.Planning.Application.IExpiringSoonHorizonReader
+    private sealed class NullExpiringSoonHorizonReader : Plantry.Pantry.Application.IExpiringSoonHorizon
     {
         public Task<int> GetDaysAsync(CancellationToken ct = default)
             => Task.FromResult(HouseholdInventorySettings.DefaultExpiringSoonDays);
     }
 
     /// <summary>Null member reader — returns empty list (no attendee avatars in model tests).</summary>
-    private sealed class NullMemberReader : Plantry.Planning.Application.IHouseholdMemberReader
+    private sealed class NullMemberReader : Plantry.Identity.Application.IHouseholdMemberReader
     {
-        public Task<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>>([]);
+        public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>([]);
     }
 }
 
@@ -736,16 +736,16 @@ public sealed class ExpiringWidgetModelTests
     }
 
     /// <summary>Stub horizon reader — returns the Inventory default so the roll-up window is well-defined.</summary>
-    private sealed class NullExpiringSoonHorizonReader2 : Plantry.Planning.Application.IExpiringSoonHorizonReader
+    private sealed class NullExpiringSoonHorizonReader2 : Plantry.Pantry.Application.IExpiringSoonHorizon
     {
         public Task<int> GetDaysAsync(CancellationToken ct = default)
             => Task.FromResult(HouseholdInventorySettings.DefaultExpiringSoonDays);
     }
 
-    private sealed class NullMemberReader2 : Plantry.Planning.Application.IHouseholdMemberReader
+    private sealed class NullMemberReader2 : Plantry.Identity.Application.IHouseholdMemberReader
     {
-        public Task<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>>([]);
+        public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>([]);
     }
 }
 

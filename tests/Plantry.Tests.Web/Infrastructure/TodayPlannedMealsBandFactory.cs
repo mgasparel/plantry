@@ -135,10 +135,10 @@ public sealed class TodayPlannedMealsBandFactory : WebApplicationFactory<Program
             services.RemoveAll<IMealPlanCookStatusReader>();
             services.AddSingleton<IMealPlanCookStatusReader>(new NullCookStatusReader());
 
-            // IHouseholdMemberReader — Today page now loads members for attendee avatars.
+            // Plantry.Identity.Application.IHouseholdMemberReader — Today page now loads members for attendee avatars.
             // The fixture household has one member (the registering user — Guid.Empty for simplicity).
-            services.RemoveAll<Plantry.Planning.Application.IHouseholdMemberReader>();
-            services.AddSingleton<Plantry.Planning.Application.IHouseholdMemberReader>(new FakeTodayPlannedBandMemberReader());
+            services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
+            services.AddSingleton<Plantry.Identity.Application.IHouseholdMemberReader>(new FakeTodayPlannedBandMemberReader());
 
             // Empty Deals seams (plantry-bpw) — Today now consumes BrowseDeals for the deal banner.
             TodayDealsStubs.RegisterEmpty(services);
@@ -449,8 +449,8 @@ internal sealed class FakeTodayNullCatalogProductReader : IMealPlanCatalogProduc
 /// are also empty, so no attendee avatars render — the Today band shows slots without
 /// the attendees section. Inject real members here if an attendee-avatar test is added.
 /// </summary>
-internal sealed class FakeTodayPlannedBandMemberReader : Plantry.Planning.Application.IHouseholdMemberReader
+internal sealed class FakeTodayPlannedBandMemberReader : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public Task<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<Plantry.Planning.Application.HouseholdMember>>([]);
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>([]);
 }

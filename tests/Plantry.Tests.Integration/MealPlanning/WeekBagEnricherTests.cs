@@ -820,7 +820,7 @@ public sealed class WeekBagEnricherTests
             Task.FromResult<IReadOnlyDictionary<Guid, ProductStock>>(new Dictionary<Guid, ProductStock>());
     }
 
-    private sealed class NullExpiringSoonHorizonReader : IExpiringSoonHorizonReader
+    private sealed class NullExpiringSoonHorizonReader : Plantry.Pantry.Application.IExpiringSoonHorizon
     {
         public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(7);
     }

@@ -24,7 +24,7 @@ public sealed record TodayDashboardData(
     bool ShowTakeStockCta,
     IReadOnlyList<ExpiringSoonItem> ExpiringSoon,
     IReadOnlyList<PlannedMealSlotVm> PlannedMealsToday,
-    List<HouseholdMember> Members,
+    List<Plantry.Identity.Application.HouseholdMember> Members,
     IReadOnlyList<ReviewBannerItem> PendingReviewBanners,
     TodayStatsVm? TodayStats)
 {
@@ -48,7 +48,7 @@ public sealed class TodayDashboardQuery(
     PlanFulfillmentService planFulfillmentService,
     IRecipeReadModel recipeReadModel,
     IRecipeRepository recipeRepo,
-    IHouseholdMemberReader memberReader,
+    Plantry.Identity.Application.IHouseholdMemberReader memberReader,
     BrowseDeals browseDeals,
     IMealPlanCatalogProductReader catalogReader,
     IMealPlanCookStatusReader cookStatusReader,

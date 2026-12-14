@@ -178,7 +178,7 @@ internal sealed class WeekBagEnricher
         var productIds = recipe.Ingredients.Select(i => i.ProductId).Distinct().ToList();
 
         // Converter is built first so BuildStockById can use it when summing multi-unit lots
-        // into the product's default unit (matching InventoryStockReaderAdapter behaviour).
+        // into the product's default unit (matching InventoryStockReader behaviour).
         var converter = BuildConverter();
         var catalogById = BuildCatalogById(productIds);
         var stockById = BuildStockById(catalogById, converter);
@@ -356,7 +356,7 @@ internal sealed class WeekBagEnricher
     /// Includes the product itself and its variant children when it is a parent (DM-19), plus —
     /// for any ingredient with one-hop substitution edges (plantry-aqpa.2) — each substitute product
     /// and ITS variant children too, mirroring FulfillmentService.ResolveCatalogAndStockAsync's own
-    /// catalog union (src/Plantry.Recipes/Domain/FulfillmentService.cs). The bag's LoadAsync already
+    /// catalog union (src/Plantry.Core/Recipes/Domain/FulfillmentService.cs). The bag's LoadAsync already
     /// folded every substitute product id into its own product/stock/conversion queries, so
     /// <see cref="WeekBag.GetProduct"/> resolves them without a further round-trip here.
     /// </summary>
@@ -414,7 +414,7 @@ internal sealed class WeekBagEnricher
 
     /// <summary>
     /// Builds the ProductStock lookup for the pure FulfillmentService.Compute overload.
-    /// Mirrors <c>InventoryStockReaderAdapter.FindStockBatchAsync</c>: each product's
+    /// Mirrors <c>InventoryStockReader.FindStockBatchAsync</c>: each product's
     /// <see cref="Plantry.Recipes.Application.ProductStock.AvailableQuantity"/> is the sum of ALL active lots converted
     /// into the product's default unit, with lots that fail conversion contributing 0.
     /// This ensures parity when a product is stocked in multiple units (e.g. 2 kg + 500 g).
@@ -433,7 +433,7 @@ internal sealed class WeekBagEnricher
             var defaultUnitId = catalogProduct.DefaultUnitId;
 
             // Sum ALL lots converted into the product's default unit.
-            // Lots that cannot be converted contribute 0 — identical to InventoryStockReaderAdapter.
+            // Lots that cannot be converted contribute 0 — identical to InventoryStockReader.
             var totalAvailable = 0m;
             foreach (var lot in stockFact.Lots)
             {

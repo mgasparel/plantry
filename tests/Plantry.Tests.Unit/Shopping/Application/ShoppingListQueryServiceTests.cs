@@ -1,3 +1,4 @@
+using FakeRecipeRepository = Plantry.Tests.Unit.Recipes.Application.FakeRecipeRepository;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.Planning.Application;
@@ -22,11 +23,18 @@ public sealed class ShoppingListQueryServiceTests
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
+    private Guid AddRecipe(FakeRecipeRepository repository, string name)
+    {
+        var recipe = Plantry.Recipes.Domain.Recipe.Create(HouseholdId.From(_household), name, 1, Clock).Value;
+        repository.Items.Add(recipe);
+        return recipe.Id.Value;
+    }
+
     private ShoppingListQueryService BuildService(
         FakeShoppingListRepository repo,
         FakeShoppingCatalogReaderWithSummaries catalog,
         FakeShoppingPantryReader? pantryReader = null,
-        FakeShoppingRecipeReader? recipeReader = null,
+        FakeRecipeRepository? recipeReader = null,
         FakeShoppingDealReader? dealReader = null,
         FakeMealPlanSlotRepository? mealPlanReader = null,
         FakeShoppingDealAttributionReader? dealAttributionReader = null,
@@ -38,7 +46,7 @@ public sealed class ShoppingListQueryServiceTests
             repo,
             catalog,
             pantryReader ?? new FakeShoppingPantryReader(),
-            recipeReader ?? new FakeShoppingRecipeReader(),
+            recipeReader ?? new FakeRecipeRepository(),
             mealPlanReader ?? new FakeMealPlanSlotRepository(),
             dealAttributionReader ?? new FakeShoppingDealAttributionReader(),
             dealReader ?? new FakeShoppingDealReader(),
@@ -382,13 +390,12 @@ public sealed class ShoppingListQueryServiceTests
     [Fact(DisplayName = "GetList — Recipe-only item: AttributionLabels contains 'for {RecipeName}'")]
     public async Task GetList_RecipeOnlyItem_AttributionForRecipe()
     {
-        var recipeId = Guid.CreateVersion7();
         var repo = new FakeShoppingListRepository();
         var catalog = new FakeShoppingCatalogReaderWithSummaries();
         catalog.RegisterSummary(_productId, new ShoppingProductSummary(_productId, "Chicken", "Meat"));
 
-        var recipes = new FakeShoppingRecipeReader();
-        recipes.RegisterRecipe(recipeId, "Chicken Stir Fry");
+        var recipes = new FakeRecipeRepository();
+        var recipeId = AddRecipe(recipes, "Chicken Stir Fry");
 
         var list = ShoppingList.Create(HouseholdId.From(_household), Clock);
         list.AddItem(_productId, quantity: 500m, unitId: _unitId, note: null,
@@ -407,15 +414,13 @@ public sealed class ShoppingListQueryServiceTests
     [Fact(DisplayName = "GetList — two distinct Recipe sources: AttributionLabels contains both names")]
     public async Task GetList_TwoDistinctRecipeSources_BothNamesInAttribution()
     {
-        var recipeAId = Guid.CreateVersion7();
-        var recipeBId = Guid.CreateVersion7();
         var repo = new FakeShoppingListRepository();
         var catalog = new FakeShoppingCatalogReaderWithSummaries();
         catalog.RegisterSummary(_productId, new ShoppingProductSummary(_productId, "Bell Peppers", "Vegetables"));
 
-        var recipes = new FakeShoppingRecipeReader();
-        recipes.RegisterRecipe(recipeAId, "Chicken Stir Fry");
-        recipes.RegisterRecipe(recipeBId, "Caesar Salad");
+        var recipes = new FakeRecipeRepository();
+        var recipeAId = AddRecipe(recipes, "Chicken Stir Fry");
+        var recipeBId = AddRecipe(recipes, "Caesar Salad");
 
         var list = ShoppingList.Create(HouseholdId.From(_household), Clock);
         // First contribution from recipe A
@@ -445,16 +450,14 @@ public sealed class ShoppingListQueryServiceTests
     {
         // Two distinct SourceRefs that both resolve to the same recipe name simulate
         // the meal-plan-repeat pattern described in the design (Mon + Thu same recipe).
-        var slotARef = Guid.CreateVersion7(); // meal-plan slot A
-        var slotBRef = Guid.CreateVersion7(); // meal-plan slot B
         var repo = new FakeShoppingListRepository();
         var catalog = new FakeShoppingCatalogReaderWithSummaries();
         catalog.RegisterSummary(_productId, new ShoppingProductSummary(_productId, "Rice", "Grains"));
 
-        var recipes = new FakeShoppingRecipeReader();
+        var recipes = new FakeRecipeRepository();
         // Both SourceRefs resolve to the same recipe name
-        recipes.RegisterRecipe(slotARef, "Fried Rice");
-        recipes.RegisterRecipe(slotBRef, "Fried Rice");
+        var slotARef = AddRecipe(recipes, "Fried Rice");
+        var slotBRef = AddRecipe(recipes, "Fried Rice");
 
         var list = ShoppingList.Create(HouseholdId.From(_household), Clock);
         var existingItem = list.AddItem(_productId, quantity: 200m, unitId: _unitId, note: null,
@@ -474,13 +477,12 @@ public sealed class ShoppingListQueryServiceTests
     [Fact(DisplayName = "GetList — mixed Recipe+Manual item: both labels appear in order")]
     public async Task GetList_MixedRecipeAndManual_BothLabelsPresent()
     {
-        var recipeId = Guid.CreateVersion7();
         var repo = new FakeShoppingListRepository();
         var catalog = new FakeShoppingCatalogReaderWithSummaries();
         catalog.RegisterSummary(_productId, new ShoppingProductSummary(_productId, "Olive Oil", "Oils"));
 
-        var recipes = new FakeShoppingRecipeReader();
-        recipes.RegisterRecipe(recipeId, "Pasta Primavera");
+        var recipes = new FakeRecipeRepository();
+        var recipeId = AddRecipe(recipes, "Pasta Primavera");
 
         var list = ShoppingList.Create(HouseholdId.From(_household), Clock);
         // Start with a manual add
@@ -531,7 +533,7 @@ public sealed class ShoppingListQueryServiceTests
         catalog.RegisterSummary(_productId, new ShoppingProductSummary(_productId, "Garlic", "Produce"));
 
         // Recipe reader returns nothing (recipe deleted or in another household)
-        var recipes = new FakeShoppingRecipeReader();
+        var recipes = new FakeRecipeRepository();
 
         var list = ShoppingList.Create(HouseholdId.From(_household), Clock);
         list.AddItem(_productId, quantity: 3m, unitId: _unitId, note: null,
@@ -693,15 +695,14 @@ public sealed class ShoppingListQueryServiceTests
     [Fact(DisplayName = "GetList — all four kinds: labels emit in order Recipe → MealPlan → Deal → Manual")]
     public async Task GetList_AllKinds_EmitInFixedOrder()
     {
-        var recipeId = Guid.CreateVersion7();
         var slotRef = Guid.CreateVersion7();
         var dealId = Guid.CreateVersion7();
         var repo = new FakeShoppingListRepository();
         var catalog = new FakeShoppingCatalogReaderWithSummaries();
         catalog.RegisterSummary(_productId, new ShoppingProductSummary(_productId, "Olive Oil", "Oils"));
 
-        var recipes = new FakeShoppingRecipeReader();
-        recipes.RegisterRecipe(recipeId, "Pasta Primavera");
+        var recipes = new FakeRecipeRepository();
+        var recipeId = AddRecipe(recipes, "Pasta Primavera");
         var mealPlans = new FakeMealPlanSlotRepository();
         mealPlans.RegisterSlot(slotRef, DayOfWeek.Friday, "Lunch");
         var dealAttribution = new FakeShoppingDealAttributionReader();
@@ -980,7 +981,7 @@ public sealed class ShoppingListQueryServiceTests
         var svc = new ShoppingListQueryService(
             repo, catalog,
             new FakeShoppingPantryReader(),
-            new FakeShoppingRecipeReader(),
+            new FakeRecipeRepository(),
             new FakeMealPlanSlotRepository(),
             new FakeShoppingDealAttributionReader(),
             new FakeShoppingDealReader(),

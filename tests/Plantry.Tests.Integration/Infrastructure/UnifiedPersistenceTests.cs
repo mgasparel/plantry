@@ -1,3 +1,10 @@
+using Plantry.Core;
+using Plantry.Identity.Application;
+using Plantry.Identity.Infrastructure;
+using Plantry.Identity.Services;
+using Plantry.Pantry.Application;
+using Plantry.Pantry.Services;
+using Plantry.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -35,6 +42,50 @@ public sealed class UnifiedPersistenceTests(PostgresFixture fixture) : IAsyncLif
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Core_caches_are_scoped_to_the_current_household()
+    {
+        await using (var owner = Owner())
+        {
+            owner.Attach(_second);
+            _second.SetDisplayCurrency("CAD");
+            _second.SetDefaultDueDaysAfterFreezing(45);
+            _second.SetDefaultDueDaysAfterThawing(5);
+            await owner.SaveChangesAsync();
+        }
+
+        var services = new ServiceCollection().AddLogging().AddCoreServices();
+        services.AddScoped<ITenantContext, TenantContext>();
+        services.AddDbContext<PlantryDbContext>((sp, options) => options.UseNpgsql(fixture.AppUserConnectionString)
+            .AddInterceptors(new HouseholdRlsConnectionInterceptor(sp.GetRequiredService<ITenantContext>())));
+        services.AddScoped<IHouseholdRepository, HouseholdRepository>();
+        services.AddScoped<IDisplayCurrency, DisplayCurrencyService>();
+        services.AddScoped<IHouseholdExpiryDefaults, HouseholdExpiryDefaultsService>();
+        services.AddScoped<IUnitRepository, UnitRepository>();
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+
+        foreach (var household in new[] { _first, _second })
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var sp = scope.ServiceProvider;
+            ((TenantContext)sp.GetRequiredService<ITenantContext>()).Set(household.Id.Value);
+            sp.GetRequiredService<PlantryDbContext>().SetHouseholdId(household.Id.Value);
+            var currency = sp.GetRequiredService<DisplayCurrencyAccessor>();
+            var defaults = sp.GetRequiredService<IHouseholdExpiryDefaultsReader>();
+            Assert.Same(defaults, sp.GetRequiredService<HouseholdExpiryDefaultsAccessor>());
+            Assert.Equal(household.DisplayCurrency, await currency.GetAsync());
+            Assert.Equal((household.DefaultDueDaysAfterFreezing, household.DefaultDueDaysAfterThawing),
+                await defaults.GetDefaultsAsync());
+
+            var codes = await sp.GetRequiredService<UnitCodesAccessor>().GetCodesAsync();
+            await using var verify = Owner();
+            verify.SetHouseholdId(household.Id.Value);
+            var expected = await verify.Units.ToDictionaryAsync(u => u.Id.Value, u => u.Code);
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected, codes);
+        }
+    }
 
     [Fact]
     public async Task Cross_schema_join_uses_one_statement_and_filters_even_for_the_database_owner()

@@ -142,7 +142,7 @@ public sealed class ProductBatchingFactory : MealPlanFragmentFactory
     protected override string FakeUserId => "00000000-0000-0000-0000-0000000000ee";
     protected override IMealPlanRepository MealPlanRepo => Repo;
     protected override IMealSlotConfigRepository SlotConfigRepo => new FakeSlotRepo(ProductBatchingFixture.SlotConfig);
-    protected override IHouseholdMemberReader MemberReader => new FakeMemberReader([]);
+    protected override Plantry.Identity.Application.IHouseholdMemberReader MemberReader => new FakeMemberReader([]);
     protected override IMealPlanCatalogProductReader CatalogProductReader => CatalogReader;
     protected override IRecipeReadModel RecipeReadModel => RecipeReader;
 
@@ -170,7 +170,7 @@ public sealed class RecipeOnlyBatchingFactory : MealPlanFragmentFactory
     protected override string FakeUserId => "00000000-0000-0000-0000-0000000000ff";
     protected override IMealPlanRepository MealPlanRepo => Repo;
     protected override IMealSlotConfigRepository SlotConfigRepo => new FakeSlotRepo(ProductBatchingFixture.SlotConfig);
-    protected override IHouseholdMemberReader MemberReader => new FakeMemberReader([]);
+    protected override Plantry.Identity.Application.IHouseholdMemberReader MemberReader => new FakeMemberReader([]);
     protected override IMealPlanCatalogProductReader CatalogProductReader => CatalogReader;
     protected override IRecipeReadModel RecipeReadModel => RecipeReader;
 

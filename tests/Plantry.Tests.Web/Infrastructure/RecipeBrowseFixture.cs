@@ -140,10 +140,10 @@ public static class RecipeBrowseFixture
     ];
 
     /// <summary>The two-member household directory backing <see cref="RatedPancakesAndOmelette"/>.</summary>
-    public static IReadOnlyList<HouseholdMember> TwoMemberHousehold() =>
+    public static IReadOnlyList<Plantry.Identity.Application.HouseholdMember> TwoMemberHousehold() =>
     [
-        new HouseholdMember(CurrentUserId, "Michael", "M"),
-        new HouseholdMember(AlexId, "Alex", "A"),
+        new Plantry.Identity.Application.HouseholdMember(CurrentUserId, "Michael", "M"),
+        new Plantry.Identity.Application.HouseholdMember(AlexId, "Alex", "A"),
     ];
 }
 

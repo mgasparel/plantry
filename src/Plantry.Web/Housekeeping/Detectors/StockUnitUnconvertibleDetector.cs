@@ -2,14 +2,14 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 
 namespace Plantry.Web.Housekeeping;
 
 /// <summary>
 /// D1 (tidy-up.md §3): flags a product with at least one active stock lot whose unit cannot convert to
 /// the product's display (default) unit. This is the exact conversion-failure semantic
-/// <c>InventoryQueryService.DisplayQuantity</c> and <c>ShoppingPantryReaderAdapter</c> already fall back
+/// <c>InventoryQueryService.DisplayQuantity</c> and <c>ShoppingPantryReader</c> already fall back
 /// around (the Onion Yellow "false out" case, plantry-2hfi) — Tidy Up surfaces the underlying data gap
 /// those paths quietly paper over.
 /// <para>

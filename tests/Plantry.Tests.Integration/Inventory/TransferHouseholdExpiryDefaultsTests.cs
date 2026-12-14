@@ -1,3 +1,4 @@
+using Plantry.Pantry.Services;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,7 +12,6 @@ using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Integration.Infrastructure;
-using Plantry.Web.Inventory;
 using Xunit;
 using CatalogUnit = Plantry.Pantry.Domain.Unit;
 
@@ -23,8 +23,8 @@ namespace Plantry.Tests.Integration.Inventory;
 /// <c>SetExpiryDefaults</c> call) still gets its expiry recomputed on freeze/thaw, because
 /// <c>TransferStockCommand</c> now resolves <see cref="CatalogReadFacade"/> → Catalog's
 /// <c>ExpiryDefaultResolver</c> → the real EF-backed household default through the full
-/// Identity → Composition → Catalog anti-corruption chain (<see cref="HouseholdExpiryDefaultsService"/>,
-/// <see cref="HouseholdExpiryDefaultsReaderAdapter"/>), not a test double standing in for it.
+/// scoped cache (<see cref="HouseholdExpiryDefaultsService"/>,
+/// <see cref="HouseholdExpiryDefaultsAccessor"/>), not a test double standing in for it.
 ///
 /// <para>Also proves the freeze→thaw→freeze cycle does not compound (SPECIFIC GUIDANCE): each
 /// transition recomputes from "today", not from the lot's current expiry, so refreezing after a thaw
@@ -173,10 +173,9 @@ public sealed class TransferHouseholdExpiryDefaultsTests(PostgresFixture db) : I
         await using var inventoryDb = NewInventoryDb();
 
         var tenant = new FixedTenantContext(_household.Value);
-        var expiryDefaults = new HouseholdExpiryDefaultsReaderAdapter(
-            new HouseholdExpiryDefaultsAccessor(
+        var expiryDefaults = new HouseholdExpiryDefaultsAccessor(
                 new HouseholdExpiryDefaultsService(
-                    new HouseholdRepository(identityDb), tenant, NullLogger<HouseholdExpiryDefaultsService>.Instance)));
+                    new HouseholdRepository(identityDb), tenant, NullLogger<HouseholdExpiryDefaultsService>.Instance));
         var catalogFacade = new CatalogReadFacade(
             new ProductRepository(catalogDb), new UnitCodesAccessor(new UnitRepository(catalogDb)),
             new CategoryRepository(catalogDb), new LocationRepository(catalogDb), expiryDefaults);

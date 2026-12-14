@@ -53,7 +53,7 @@ For the curious (and the contributors):
 | AI orchestration | Server-side .NET (`ChatClient`, OpenAI-compatible) |
 | Container / deployment | Docker + .NET Aspire app model |
 
-Under the hood it's a **modular monolith**: one .NET process, one PostgreSQL database, cleanly split into bounded contexts (Identity, Catalog, Inventory, Intake, Pricing, Shopping, and more). Boring where it should be, sharp where it counts.
+The server runs in one .NET process with one PostgreSQL database. [ADR-026](docs/ADRs/ADR-026.md) describes the feature layout and persistence boundaries.
 
 ---
 
@@ -152,14 +152,11 @@ code/
 │   ├── Plantry.AppHost          # Aspire orchestration — run this to start the app
 │   ├── Plantry.Web              # ASP.NET Core API, SPA host and composition root
 │   ├── Plantry.Web.Client       # React client served at /
-│   ├── Plantry.SharedKernel     # Cross-context primitives (IDs, value objects, events)
-│   ├── Plantry.ServiceDefaults  # Shared service config (telemetry, health checks, ...)
-│   │
-│   │   # One domain + .Infrastructure pair per bounded context
-│   │   # (domain logic + EF Core persistence): Identity, Catalog,
-│   │   # Inventory, Intake, Recipes, MealPlanning, Pricing, Shopping
-│   │
-│   └── ...                      # plus database migration tooling (Migrator)
+│   ├── Plantry.Core             # Domain behavior, application services and shared types
+│   ├── Plantry.Infrastructure   # Unified EF model, repositories, queries and adapters
+│   ├── Plantry.Ai.Infrastructure # AI client configuration and transport
+│   ├── Plantry.ServiceDefaults  # Telemetry and health checks
+│   └── Plantry.Migrator         # Explicit database migration runner
 ├── tests/                       # Unit, Architecture, Integration, Web, E2E
 │
 ├── docs/                        # Vision, spec, architecture, ADRs, phase plans
@@ -169,7 +166,7 @@ code/
 └── AGENTS.md · CLAUDE.md         # The playbook agents start from (see above)
 ```
 
-Each bounded context follows the same shape: a `Plantry.<Context>` project for domain logic and a `Plantry.<Context>.Infrastructure` project for its EF Core persistence.
+Build the server with `dotnet build Plantry.sln -c Release`. Domain and application changes belong in the feature folders under `src/Plantry.Core`. All ten schemas share the migration baseline in `src/Plantry.Infrastructure/Migrations`.
 
 ---
 

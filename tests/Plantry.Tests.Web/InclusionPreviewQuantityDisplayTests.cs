@@ -1,3 +1,4 @@
+using Plantry.Recipes.Services;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -275,8 +276,8 @@ public sealed class InclusionPreviewQuantityDisplayTests
                 // fakes, no ratings/members exercised by these inclusion-preview quantity assertions.
                 services.RemoveAll<IRecipeRatingRepository>();
                 services.AddSingleton<IRecipeRatingRepository>(new FakeDetailRatingRepository([]));
-                services.RemoveAll<IHouseholdMemberReader>();
-                services.AddSingleton<IHouseholdMemberReader>(new FakeDetailHouseholdMemberReader([]));
+                services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
+                services.AddSingleton<Plantry.Identity.Application.IHouseholdMemberReader>(new FakeDetailHouseholdMemberReader([]));
             });
         }
     }

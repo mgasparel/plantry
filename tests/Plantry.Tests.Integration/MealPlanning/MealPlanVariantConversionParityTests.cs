@@ -1,3 +1,4 @@
+using Plantry.Recipes.Services;
 using Plantry.Planning.Infrastructure;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -157,9 +158,9 @@ public sealed class MealPlanVariantConversionParityTests(PostgresFixture db) : I
         var unitRepo = new UnitRepository(catalogDb);
         var categoryRepo = new CategoryRepository(catalogDb);
 
-        var catalogReader = new CatalogProductReaderAdapter(productRepo, unitRepo, categoryRepo);
-        var unitConverter = new RecipesUnitConverterAdapter(productRepo, unitRepo);
-        var priceReader = new PriceReaderAdapter(new PricingQueries(new PriceObservationRepository(pricingDb)), Clock, catalogReader, unitConverter);
+        var catalogReader = new RecipeCatalogProductReader(productRepo, unitRepo, categoryRepo);
+        var unitConverter = new ProductUnitConverter(productRepo, unitRepo);
+        var priceReader = new RecipePriceReader(new PricingQueries(new PriceObservationRepository(pricingDb)), Clock, catalogReader, unitConverter);
         var costingServiceAsync = new CostingService(priceReader, unitConverter, catalogReader);
 
         var recipeRepo = new RecipeRepository(recipesDb);
@@ -349,9 +350,9 @@ public sealed class MealPlanVariantConversionParityTests(PostgresFixture db) : I
         var unitRepo = new UnitRepository(catalogDb);
         var categoryRepo = new CategoryRepository(catalogDb);
 
-        var catalogReader = new CatalogProductReaderAdapter(productRepo, unitRepo, categoryRepo);
-        var unitConverter = new RecipesUnitConverterAdapter(productRepo, unitRepo);
-        var priceReader = new PriceReaderAdapter(new PricingQueries(new PriceObservationRepository(pricingDb)), Clock, catalogReader, unitConverter);
+        var catalogReader = new RecipeCatalogProductReader(productRepo, unitRepo, categoryRepo);
+        var unitConverter = new ProductUnitConverter(productRepo, unitRepo);
+        var priceReader = new RecipePriceReader(new PricingQueries(new PriceObservationRepository(pricingDb)), Clock, catalogReader, unitConverter);
         var costingServiceAsync = new CostingService(priceReader, unitConverter, catalogReader);
 
         var recipeRepo = new RecipeRepository(recipesDb);
@@ -581,7 +582,7 @@ public sealed class MealPlanVariantConversionParityTests(PostgresFixture db) : I
             Task.FromResult<IReadOnlyDictionary<Guid, Plantry.Recipes.Application.ProductStock>>(new Dictionary<Guid, Plantry.Recipes.Application.ProductStock>());
     }
 
-    private sealed class NullExpiringSoonHorizonReader : IExpiringSoonHorizonReader
+    private sealed class NullExpiringSoonHorizonReader : Plantry.Pantry.Application.IExpiringSoonHorizon
     {
         public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(7);
     }

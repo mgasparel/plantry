@@ -1,3 +1,4 @@
+using Plantry.Identity.Services;
 using Plantry.Pantry.Domain;
 using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
@@ -37,7 +38,7 @@ public sealed class IntakeSessionService(
     IProductRepository products,
     IUnitRepository units,
     IProductStockRepository stocks,
-    IHouseholdMemberReader members,
+    Plantry.Identity.Application.IHouseholdMemberReader members,
     ITenantContext tenant,
     DisplayCurrencyAccessor displayCurrency,
     IClock clock,

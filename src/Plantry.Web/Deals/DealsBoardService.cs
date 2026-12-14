@@ -1,3 +1,5 @@
+using Plantry.Market.Services;
+using Plantry.Identity.Services;
 using Plantry.Market.Application;
 using Plantry.Market.Domain;
 
@@ -18,7 +20,7 @@ public sealed class DealsBoardService(
     BrowseDeals browseDeals,
     StockUpAlerts stockUpAlerts,
     DisplayCurrencyAccessor displayCurrency,
-    IDealShoppingListWriter shoppingWriter)
+    DealShoppingListWriter shoppingWriter)
 {
     public async Task<DealsBoardData> GetBoardAsync(CancellationToken ct = default)
     {

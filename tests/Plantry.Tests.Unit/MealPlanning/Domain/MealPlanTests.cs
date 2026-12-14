@@ -249,7 +249,7 @@ public sealed class MealPlanTests
 
     // ── UpdateDishes — diff instead of replace (plantry-0tnx) ─────────────────
     // Editing a meal must preserve the PlannedDishId of any dish that is still present after the
-    // edit, since cook/eat history is keyed to that id (MealPlanCookStatusReaderAdapter). A
+    // edit, since cook/eat history is keyed to that id (MealPlanCookStatusReader). A
     // wholesale replace mints fresh ids and silently orphans that history, making already-
     // cooked/eaten dishes render as pending again.
 

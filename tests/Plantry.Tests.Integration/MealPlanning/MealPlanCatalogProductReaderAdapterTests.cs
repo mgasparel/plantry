@@ -19,7 +19,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 /// it cannot be planned as a direct product dish.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
-public sealed class MealPlanCatalogProductReaderAdapterTests(PostgresFixture db) : IAsyncLifetime
+public sealed class MealPlanRecipeCatalogProductReaderTests(PostgresFixture db) : IAsyncLifetime
 {
     private static readonly IClock Clock = SystemClock.Instance;
     private HouseholdId _household;
