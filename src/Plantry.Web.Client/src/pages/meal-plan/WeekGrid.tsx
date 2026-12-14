@@ -207,15 +207,21 @@ function MealCell({
           </div>
           {proposal.enrichment && (
             <div className={css.ghMeta}>
-              <Pantry value={proposal.enrichment.fulfillmentPercent} /> in pantry{' '}
-              <span>
-                ·{' '}
-                {money(
-                  proposal.enrichment.totalCost,
-                  week.currency,
-                  proposal.enrichment.costIsPartial,
-                )}
-              </span>
+              {Number(proposal.enrichment.fulfillmentPercent) > 0 && (
+                <>
+                  <Pantry value={proposal.enrichment.fulfillmentPercent} /> in pantry
+                </>
+              )}
+              {proposal.enrichment.totalCost != null && (
+                <span>
+                  {Number(proposal.enrichment.fulfillmentPercent) > 0 ? '· ' : ''}
+                  {money(
+                    proposal.enrichment.totalCost,
+                    week.currency,
+                    proposal.enrichment.costIsPartial,
+                  )}
+                </span>
+              )}
             </div>
           )}
           <details className={css.ghReasonFold}>

@@ -1875,7 +1875,6 @@ main:has(> .main) {
   scroll-padding-top: 85px;
 }
 .grid {
-  container-type: inline-size;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
@@ -2232,8 +2231,10 @@ main:has(> .main) {
   text-align: center;
 }
 
-/* Fit the card metadata and all actions when all seven columns share a narrow desktop. */
-@container (max-width: 860px) {
+/* Fit the metadata beside the 220px sidebar and 322px insights rail.
+   Keep size containment off the scrolling subgrid. Chromium can drop all
+   descendants when a pending proposal replaces an empty cell. */
+@media (min-width: 1001px) and (max-width: 1402px) {
   .dayHead {
     gap: 2px;
     padding-right: 0;
@@ -2540,7 +2541,7 @@ main:has(> .main) {
     flex: auto;
   }
 }
-@container (max-width:680px) {
+@media (min-width: 1001px) and (max-width: 1222px) {
   .mcBody,
   .mcell.ghost,
   .mcell.conflict {
@@ -2586,7 +2587,7 @@ main:has(> .main) {
 .main .ghTag {
   white-space: nowrap;
 }
-@container (max-width:760px) {
+@media (min-width: 1001px) and (max-width: 1302px) {
   .mcell.ghost .ghTag {
     font-size: 9px;
     letter-spacing: 0.015em;
@@ -2601,7 +2602,7 @@ main:has(> .main) {
     width: 12px;
   }
 }
-@container (max-width:630px) {
+@media (min-width: 1001px) and (max-width: 1172px) {
   .mcell.ghost .ghTag {
     margin: 0;
     font-size: 8px;
