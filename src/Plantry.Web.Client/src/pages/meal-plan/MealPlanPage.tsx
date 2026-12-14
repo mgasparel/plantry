@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { planner, type Change, type Commit, type Week } from '../../api/slice8';
 import { refreshRecipes } from '../../api/slice7';
-import { Card, PageHeader, Sheet, SegmentedControl } from '../../components/ui/Primitives';
+import { Badge, Card, PageHeader, Sheet, SegmentedControl } from '../../components/ui/Primitives';
 import { ErrorMessage, primary, secondary, ghost } from '../recipes/RecipeShared';
 import { MealEditor, money } from './MealEditor';
 import { WeekGrid, type Panel } from './WeekGrid';
@@ -212,35 +212,45 @@ function Planner({ week, start }: { week: Week; start: string }) {
   );
 }
 
+function WeekCost({ week, pending }: { week: Week; pending: boolean }) {
+  const [mode, setMode] = useState<'confirmed' | 'projected'>('projected');
+  const projected = pending && mode === 'projected';
+  const cost = projected ? week.projectedCost : week.confirmedCost;
+  const partial = projected ? week.projectedPartial : week.confirmedPartial;
+  const budgetCurrency = week.budgetCurrency ?? week.currency;
+  const overBudget =
+    cost != null &&
+    week.budget != null &&
+    budgetCurrency === week.currency &&
+    Number(cost) > Number(week.budget);
+  return (
+    <div className={css.row}>
+      {pending ? (
+        <SegmentedControl
+          ariaLabel="Week cost"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { label: 'Confirmed', value: 'confirmed' },
+            { label: 'Projected', value: 'projected' },
+          ]}
+        />
+      ) : (
+        <span>Week cost</span>
+      )}
+      <strong>{money(cost, week.currency, partial)}</strong>
+      {week.budget != null && <span>Budget {money(week.budget, budgetCurrency)}</span>}
+      {overBudget && <Badge tone="danger">Over budget</Badge>}
+    </div>
+  );
+}
+
 function Overview({ week }: { week: Week }) {
-  const [mode, setMode] = useState<'confirmed' | 'projected'>('confirmed');
   const pending = Number(week.pendingCount) > 0;
-  const projected = mode === 'projected' && pending;
   return (
     <>
-      <div className={css.row}>
-        {pending ? (
-          <SegmentedControl
-            ariaLabel="Week cost"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { label: 'Confirmed', value: 'confirmed' },
-              { label: 'Projected', value: 'projected' },
-            ]}
-          />
-        ) : (
-          <span>Week cost</span>
-        )}
-        <strong>
-          {projected
-            ? money(week.projectedCost, week.currency, week.projectedPartial)
-            : money(week.confirmedCost, week.currency, week.confirmedPartial)}
-        </strong>
-        {week.budget != null && (
-          <span>Budget {money(week.budget, week.budgetCurrency ?? week.currency)}</span>
-        )}
-      </div>
+      {/* Preserve the selection within a batch, reset it when the last suggestion clears. */}
+      <WeekCost key={pending ? 'pending' : 'confirmed'} week={week} pending={pending} />
       {!week.isHistoricalWeek && (
         <details className={css.insights}>
           <summary>Plan insights ({week.insights.length})</summary>
