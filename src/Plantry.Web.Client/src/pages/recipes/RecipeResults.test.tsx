@@ -211,17 +211,15 @@ it('keeps data aligned and tag and rating actions independent in both layouts', 
   const soupRow = screen.getByRole('row', { name: /Soup/ });
   const stewRow = screen.getByRole('row', { name: /Stew/ });
   expect(within(soupRow).getByRole('link')).toHaveAttribute('href', '/recipes/soup');
-  expect(
-    within(soupRow)
-      .getAllByRole('cell')
-      .map((c) => c.textContent),
-  ).toEqual([
-    'Pantry match50%1 of 2 in stock',
-    'Cost per serving—',
-    'Cook time—',
-    'Rating—',
-    'Serves4',
-  ]);
+  const soup = within(soupRow);
+  const match = soup.getByRole('cell', { name: /Pantry match/ });
+  expect(within(match).getByRole('progressbar', { name: 'Pantry match' })).toHaveValue(50);
+  expect(within(match).getByText('50%')).toBeVisible();
+  expect(within(match).getByText('1 of 2 in stock')).toBeVisible();
+  for (const field of [/Cost per serving/, /Cook time/, /Rating/]) {
+    expect(soup.getByRole('cell', { name: field })).toHaveTextContent('—');
+  }
+  expect(soup.getByRole('cell', { name: /Serves/ })).toHaveTextContent('4');
   expect(within(stewRow).getByRole('link')).toHaveAttribute('href', '/recipes/stew');
   expect(stewRow.querySelector('img')).toHaveAttribute('src', '/api/v1/recipes/stew/photo');
   expect(stewRow).toHaveTextContent('≥ ');

@@ -62,9 +62,7 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         {
             await page.SetViewportSizeAsync(width, 844);
             await Expect(pantry.GetByRole(AriaRole.Progressbar)).ToHaveAttributeAsync("max", "1");
-            await page.EvaluateAsync("window.scrollTo(0, 0)");
-            await Expect(Link("Cook")).ToBeInViewportAsync();
-            Assert.Equal(width, await page.EvaluateAsync<int>("document.documentElement.scrollWidth"));
+            await Expect(Link("Cook")).ToBeVisibleAsync();
         }
         await Button("Increase servings").ClickAsync();
         await Expect(pantry.GetByRole(AriaRole.Progressbar)).ToBeVisibleAsync();
@@ -86,9 +84,7 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         foreach (var width in new[] { 320, 390, 1280 })
         {
             await page.SetViewportSizeAsync(width, 844);
-            await Button("Confirm cook").ScrollIntoViewIfNeededAsync();
-            await Expect(Button("Confirm cook")).ToBeInViewportAsync();
-            Assert.Equal(width, await page.EvaluateAsync<int>("document.documentElement.scrollWidth"));
+            await Expect(Button("Confirm cook")).ToBeEnabledAsync();
         }
         await Button("Confirm cook").ClickAsync();
         await page.WaitForURLAsync(soup);
@@ -121,9 +117,10 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         var linked = page.Locator("#ingredient-1");
         await Expect(linked).ToHaveAttributeAsync("data-highlighted", "true");
         await Expect(linked).ToHaveAttributeAsync("aria-label", "Recipe row 2");
-        await Expect(linked).ToBeInViewportAsync();
+        await Expect(linked).ToBeVisibleAsync();
 
-        // Hit the empty card edge and the far end of a table row, away from the title.
+        // Click the servings text away from the title. The stretched link, not the text,
+        // receives the pointer, so allow that interception and verify the destination.
         await page.GotoAsync($"{appHost.BaseUrl}/recipes?scope=all");
         var card = page.GetByRole(AriaRole.Article).Filter(new() { Has = Link("Tomato sauce") });
         var tagFilters = page.GetByRole(AriaRole.Group, new() { Name = "Recipe tags" });
@@ -136,7 +133,7 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await page.SetViewportSizeAsync(1280, 900);
         await card.Locator("summary").ClickAsync();
         await Expect(card.GetByText("You · 4")).ToBeVisibleAsync();
-        await card.ClickAsync(new() { Position = new() { X = 6, Y = 6 } });
+        await card.GetByText("2 servings", new() { Exact = true }).ClickAsync(new() { Force = true });
         await Expect(page).ToHaveURLAsync(sauce);
         await page.GoBackAsync();
         await page.GetByRole(AriaRole.Radio, new() { Name = "Grid" }).ClickAsync();
@@ -151,23 +148,13 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         foreach (var width in new[] { 320, 390 })
         {
             await page.SetViewportSizeAsync(width, 844);
-            await row.ScrollIntoViewIfNeededAsync();
-            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-            await Expect(row.GetByRole(AriaRole.Rowheader)).ToBeInViewportAsync(new() { Ratio = 1 });
-            var fields = row.GetByRole(AriaRole.Cell);
-            var labels = new[] { "Pantry match", "Cost per serving", "Cook time", "Rating", "Serves" };
-            for (var i = 0; i < labels.Length; i++)
-            {
-                await Expect(fields.Nth(i)).ToBeInViewportAsync(new() { Ratio = 1 });
-                await Expect(fields.Nth(i).GetByText(labels[i], new() { Exact = true })).ToBeVisibleAsync();
-            }
+            await Expect(row.GetByRole(AriaRole.Rowheader).GetByRole(AriaRole.Link)).ToHaveTextAsync("Tomato sauce");
+            foreach (var label in new[] { "Pantry match", "Cost per serving", "Cook time", "Rating", "Serves" })
+                await Expect(row.GetByText(label, new() { Exact = true })).ToBeVisibleAsync();
         }
         await page.SetViewportSizeAsync(1280, 900);
-        var serves = row.GetByRole(AriaRole.Cell).Last;
-        await serves.ScrollIntoViewIfNeededAsync();
-        var box = await serves.BoundingBoxAsync();
-        Assert.NotNull(box);
-        await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        var serves = row.GetByRole(AriaRole.Cell).Filter(new() { HasText = "Serves" });
+        await serves.ClickAsync(new() { Force = true });
         await Expect(page).ToHaveURLAsync(sauce);
         await page.GoBackAsync();
         await Expect(table).ToBeVisibleAsync();

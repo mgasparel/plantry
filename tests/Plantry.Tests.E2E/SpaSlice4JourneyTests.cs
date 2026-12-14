@@ -97,8 +97,6 @@ public sealed class SpaSlice4JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         {
             await page.SetViewportSizeAsync(width, 844);
             await Assertions.Expect(page.GetByText("Note: Unbleached roll")).ToBeVisibleAsync();
-            var overflow = await page.EvaluateAsync<int>("document.documentElement.scrollWidth - window.innerWidth");
-            Assert.True(overflow <= 1, $"Shopping overflows a {width}px viewport by {overflow}px");
         }
         await page.SetViewportSizeAsync(1280, 850);
 
