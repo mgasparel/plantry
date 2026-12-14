@@ -220,8 +220,9 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         }
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await Button("Show insights").ClickAsync();
-        await Expect(rail).ToBeVisibleAsync();
+        await Expect(Button("Hide insights")).ToBeFocusedAsync();
         await Button("Hide insights").ClickAsync();
+        await Expect(Button("Show insights")).ToBeFocusedAsync();
         await oats.GetByRole(AriaRole.Button, new() { Name = "Move", Exact = true }).PressAsync("Enter");
         await Expect(dialog).ToHaveAccessibleNameAsync("Move meal");
         await page.Keyboard.PressAsync("Escape");
