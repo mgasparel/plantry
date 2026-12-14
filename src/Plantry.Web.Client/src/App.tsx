@@ -1,5 +1,6 @@
 import { DeveloperTools } from './pages/DeveloperTools';
-import { RecipesPage, RecipeDetailPage } from './pages/recipes/RecipePages';
+import { RecipesPage } from './pages/recipes/RecipePages';
+import { RecipeDetailPage } from './pages/recipes/RecipeDetailPage';
 import { RecipeEditorPage } from './pages/recipes/RecipeEditorPage';
 import { RecipeCookPage } from './pages/recipes/RecipeCookPage';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
