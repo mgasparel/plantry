@@ -1,0 +1,131 @@
+.main {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.row + .row,
+.insights {
+  margin-top: 0.75rem;
+}
+.grid {
+  display: grid;
+  gap: 0.85rem;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+.day,
+.today {
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  padding: 0.85rem;
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+.today {
+  border-color: var(--color-accent);
+}
+.grid h2 {
+  font-size: 1.05rem;
+  margin: 0 auto 0 0;
+}
+.cell,
+.form,
+.stack,
+.panel,
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  align-items: stretch;
+}
+.cell {
+  border-top: 1px solid var(--color-border);
+  margin-top: 0.8rem;
+  padding-top: 0.8rem;
+}
+.cell > .row:first-child,
+.panel > .row:first-child {
+  justify-content: space-between;
+}
+.panel,
+.draft,
+.hit {
+  padding: 0.7rem;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+}
+.panel[draggable] {
+  cursor: grab;
+}
+.draft {
+  border: 1px dashed var(--color-accent);
+}
+.grid small,
+.form small {
+  color: var(--color-text-muted);
+}
+.photo {
+  object-fit: cover;
+  border-radius: 0.45rem;
+  width: 100%;
+  height: 7rem;
+}
+.main summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.form {
+  gap: 1rem;
+}
+.form input:not([type='checkbox']),
+.form select,
+.form textarea {
+  display: block;
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  padding: 0.6rem;
+  margin-top: 0.35rem;
+  width: 100%;
+  box-sizing: border-box;
+  accent-color: var(--color-accent);
+}
+.form textarea {
+  min-height: 6rem;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.hit {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  color: inherit;
+  gap: 0.55rem;
+  font: inherit;
+  cursor: pointer;
+}
+.hit:hover,
+.hit:focus-visible {
+  border-color: var(--color-accent);
+}
+@media (min-width: 100rem) {
+  .grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}

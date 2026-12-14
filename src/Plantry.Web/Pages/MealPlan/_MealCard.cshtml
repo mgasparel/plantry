@@ -10,9 +10,9 @@
     // Cook strip (plantry-0eut): derived cooked/eaten state, never a stored plan flag. Every dish gets
     // a row once the strip renders — pending recipe (Cook link), pending product (Eat button,
     // plantry-zcbx), or done (settled row, either kind).
-    var cookDishes = meal.Dishes ?? new List<Plantry.Web.Pages.MealPlan.IndexModel.MealCardDishVm>();
+    var cookDishes = meal.Dishes ?? new List<Plantry.Web.MealPlanning.MealPlanService.MealCardDishVm>();
     var showStrip = !isNote && meal.ShowCookStrip;
-    var stripRows = showStrip ? cookDishes : new List<Plantry.Web.Pages.MealPlan.IndexModel.MealCardDishVm>();
+    var stripRows = showStrip ? cookDishes : new List<Plantry.Web.MealPlanning.MealPlanService.MealCardDishVm>();
     var allDishesDone = showStrip && cookDishes.Count > 0 && cookDishes.All(d => d.CookedAt.HasValue);
     var cellId = $"cell-{Model.SlotId.Value:N}-{Model.DateIso}";
 

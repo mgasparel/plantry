@@ -17,18 +17,18 @@
        page reload — fixing the plan-bar staleness bug (plantry-khw). *@
     <div class="plan-bar">
         @await Html.PartialAsync("_PlanBarNav", new Plantry.Web.Pages.MealPlan.IndexModel.PlanBarNavVm(
-            Model.WeekStart, Model.PrevWeekStart, Model.NextWeekStart, Model.ThisWeekStart,
-            Model.WeekLabel, Model.HasEmptyCells, Model.WeekTotalCost, Model.WeekCostIsPartial, Oob: false,
-            ProjectedWeekCost: Model.ProjectedWeekCost,
-            ProjectedWeekCostIsPartial: Model.ProjectedWeekCostIsPartial,
-            PendingCount: Model.PendingCount,
-            WeekBudgetTarget: Model.WeekBudgetTarget,
-            ConfirmedOverBudget: Model.WeekBudgetTarget.HasValue && Model.WeekTotalCost > Model.WeekBudgetTarget,
-            ProjectedOverBudget: Model.WeekBudgetTarget.HasValue && Model.ProjectedWeekCost > Model.WeekBudgetTarget,
-            DisplayCurrency: Model.CurrentDisplayCurrency,
-            BudgetCurrency: Model.WeekBudgetCurrency,
-            WeekPlanningWeights: Model.WeekPlanningWeights,
-            HasWeekPlanningWeightsOverride: Model.HasWeekPlanningWeightsOverride))
+            Model.Planner.WeekStart, Model.Planner.PrevWeekStart, Model.Planner.NextWeekStart, Model.Planner.ThisWeekStart,
+            Model.Planner.WeekLabel, Model.Planner.HasEmptyCells, Model.Planner.WeekTotalCost, Model.Planner.WeekCostIsPartial, Oob: false,
+            ProjectedWeekCost: Model.Planner.ProjectedWeekCost,
+            ProjectedWeekCostIsPartial: Model.Planner.ProjectedWeekCostIsPartial,
+            PendingCount: Model.Planner.PendingCount,
+            WeekBudgetTarget: Model.Planner.WeekBudgetTarget,
+            ConfirmedOverBudget: Model.Planner.WeekBudgetTarget.HasValue && Model.Planner.WeekTotalCost > Model.Planner.WeekBudgetTarget,
+            ProjectedOverBudget: Model.Planner.WeekBudgetTarget.HasValue && Model.Planner.ProjectedWeekCost > Model.Planner.WeekBudgetTarget,
+            DisplayCurrency: Model.Planner.CurrentDisplayCurrency,
+            BudgetCurrency: Model.Planner.WeekBudgetCurrency,
+            WeekPlanningWeights: Model.Planner.WeekPlanningWeights,
+            HasWeekPlanningWeightsOverride: Model.Planner.HasWeekPlanningWeightsOverride))
         <div class="plan-bar-spacer"></div>
         <span class="autofill-spinner htmx-indicator" aria-hidden="true"></span>
         @* Shop for this/that week — calls ShopForWeek application service (P3-4).
@@ -36,12 +36,12 @@
            Alpine weekDate always reflects the currently-viewed week, not the week from the initial
            full-page GET. Without this, navigating weeks via Previous/Next/This-week left the Shop
            button posting the stale initial week (the plantry-pl5u dogfood bug). *@
-        @await Html.PartialAsync("_ShopButton", new Plantry.Web.Pages.MealPlan.IndexModel.ShopButtonVm(Model.WeekStart, Oob: false))
+        @await Html.PartialAsync("_ShopButton", new Plantry.Web.Pages.MealPlan.IndexModel.ShopButtonVm(Model.Planner.WeekStart, Oob: false, Model.Planner.CanShop))
     </div>
 
     @* Body: grid *@
     <div class="plan-body" id="plan-main-content">
-        @await Html.PartialAsync("_WeekGrid", Model)
+        @await Html.PartialAsync("_WeekGrid", Model.Planner)
     </div>
 </div>
 

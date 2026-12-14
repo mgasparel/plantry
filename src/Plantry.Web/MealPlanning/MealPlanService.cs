@@ -1,0 +1,1440 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Identity;
+using Plantry.Identity.Application;
+using Plantry.Identity.Infrastructure;
+using Plantry.Planning.Application;
+using Plantry.Planning.Domain;
+using DomainMealPlan = Plantry.Planning.Domain.MealPlan;
+using Plantry.SharedKernel;
+using Plantry.SharedKernel.Domain;
+using Plantry.SharedKernel.Tenancy;
+
+namespace Plantry.Web.MealPlanning;
+
+/// <summary>Request-scoped planner projections and mutations shared by Razor and the JSON API.</summary>
+public sealed class MealPlanService(
+    IHttpContextAccessor accessor,
+    IMealPlanRepository mealPlanRepo,
+    IMealSlotConfigRepository slotConfigRepo,
+    AssignMealService assignService,
+    MoveMealService moveService,
+    ShopForWeekService shopForWeekService,
+    GeneratePlanService generatePlanService,
+    AcceptProposalService acceptProposalService,
+    IPendingProposalStore pendingProposalStore,
+    IProposalRejectionMemory rejectionMemory,
+    PlanFulfillmentService fulfillmentService,
+    PlanCostingService costingService,
+    PlanInsightsService planInsightsService,
+    IRecipeReadModel recipeReader,
+    IMealPlanCatalogProductReader catalogReader,
+    IHouseholdMemberReader memberReader,
+    SetPlanningSettingsService setPlanningSettingsService,
+    IHouseholdPlanningSettingsRepository planningSettingsRepo,
+    IWeekPlanningOverrideRepository weekOverrideRepo,
+    IMealPlanWeekReadModel weekReadModel,
+    IMealPlanCookStatusReader cookStatusReader,
+    IMealPlanEatWriter eatWriter,
+    IMealPlanStockReader stockReader,
+    Plantry.Recipes.Domain.FulfillmentService recipesFulfillmentService,
+    Plantry.Recipes.Domain.CostingService recipesCostingService,
+    Plantry.Recipes.Application.RecipeExpansionService recipesExpansionService,
+    Plantry.Recipes.Application.IExpiringSoonHorizonReader expiringSoonHorizon,
+    DisplayCurrencyAccessor displayCurrency,
+    ITenantContext tenant,
+    UserManager<AppUser> userManager,
+    IClock clock,
+    ILogger<MealPlanService> logger,
+    ILoggerFactory loggerFactory,
+    IMealPlanUnitConverter? unitConverter = null)
+{
+    public DateOnly WeekStart { get; private set; }
+    public DateOnly PrevWeekStart { get; private set; }
+    public DateOnly NextWeekStart { get; private set; }
+    public DateOnly ThisWeekStart { get; private set; }
+    public string WeekLabel { get; private set; } = "";
+    public bool HasSlots { get; private set; }
+
+    /// <summary>
+    /// Recipe name cache populated from the WeekBag during LoadWeekAsync.
+    /// Used by <see cref="RecipeName"/> so _WeekGrid.cshtml ghost-cell name resolution
+    /// hits the in-memory bag instead of issuing per-recipe GetByIdAsync calls (ADR-021).
+    /// </summary>
+    private Dictionary<Guid, string> _recipeNameCache = [];
+
+    /// <summary>True when there are empty cells in the current week (enables the Auto-fill button).</summary>
+    public bool HasEmptyCells { get; private set; }
+
+    public List<DayColumn> WeekDays { get; private set; } = [];
+    public List<SlotRow> Slots { get; private set; } = [];
+    public List<HouseholdMember> Members { get; private set; } = [];
+
+    /// <summary>All planned meals for this week, keyed by "date_slotId".</summary>
+    public Dictionary<string, List<MealCellVm>> MealsByCell { get; private set; } = [];
+
+    /// <summary>Pending AI proposals for this week, keyed by "date_slotId".</summary>
+    public Dictionary<string, ProposedMeal> PendingProposals { get; private set; } = [];
+
+    /// <summary>Number of pending AI proposals awaiting user action.</summary>
+    public int PendingCount => PendingProposals.Count;
+
+    /// <summary>Cells skipped while accepting stale or otherwise invalid proposals.</summary>
+    public IReadOnlyList<ProposalRejection> AcceptanceRejections { get; private set; } = [];
+
+    /// <summary>Number of proposal cells accepted by the most recent accept operation.</summary>
+    public int AcceptanceAcceptedCount { get; private set; }
+
+    /// <summary>True when generation found active recipes but none eligible for automatic planning.</summary>
+    public bool NoPlatedRecipesAvailable { get; private set; }
+
+    /// <summary>
+    /// Server-computed rolled-up fulfillment/cost for each ghost cell, keyed by "date_slotId".
+    /// Populated during LoadWeekAsync so the full-grid swap shows enriched ghost cells (P3-6b).
+    /// </summary>
+    public Dictionary<string, MealFulfillmentVm> GhostEnrichments { get; private set; } = [];
+
+    /// <summary>
+    /// Cells that were detected as irreconcilable hard-stance conflicts (C6) during the most recent
+    /// generate call. Keyed by "date_slotId". Request-scoped — not stored; on a plain GET reload
+    /// without generation this is empty and the cell renders as a plain empty cell.
+    /// </summary>
+    public Dictionary<string, HardConflictCell> ConflictCells { get; private set; } = [];
+
+    /// <summary>
+    /// Cells that were detected as unfulfillable during the most recent generate call — an attendee's
+    /// Required tag has ZERO recipes in the full corpus. Keyed by "date_slotId". Request-scoped — not
+    /// stored; on a plain GET reload without generation this is empty.
+    /// </summary>
+    public Dictionary<string, UnfulfillableCell> UnfulfillableCells { get; private set; } = [];
+
+    /// <summary>Advisory insight callouts for the rail, derived from the loaded week (presentation only).</summary>
+    public List<InsightCallout> Insights { get; private set; } = [];
+
+    /// <summary>
+    /// True when the viewed week is in the past (WeekStart &lt; ThisWeekStart).
+    /// Plan Insights are suppressed for historical weeks — they are only meaningful
+    /// for the current or upcoming week (plantry-lb9t).
+    /// </summary>
+    public bool IsHistoricalWeek => WeekStart < ThisWeekStart;
+
+    /// <summary>Rolled-up week cost for the budget chip. Null when no pricing data available.</summary>
+    public decimal? WeekTotalCost { get; private set; }
+
+    /// <summary>True when any week cost was computed with partial pricing data.</summary>
+    public bool WeekCostIsPartial { get; private set; }
+
+    /// <summary>
+    /// Projected week cost = confirmed + sum of pending ghost costs (plantry-5lp).
+    /// Null when neither confirmed meals nor pending proposals have any pricing data.
+    /// </summary>
+    public decimal? ProjectedWeekCost { get; private set; }
+
+    /// <summary>
+    /// True when the projected cost is an under-estimate (some priced cells, others unpriced
+    /// or some ghost cells unpriced/partially priced). Renders a leading "~" partial marker (plantry-5lp).
+    /// </summary>
+    public bool ProjectedWeekCostIsPartial { get; private set; }
+
+    /// <summary>
+    /// Resolved weekly budget target for the viewed week (persisted household setting + per-week override).
+    /// Loaded on every request path (GET + all OOB refreshes) by LoadWeekAsync so insights survive
+    /// reloads and cell operations. Null = no target = over-budget insight suppressed.
+    /// </summary>
+    public decimal? WeekBudgetTarget { get; private set; }
+
+    /// <summary>
+    /// Household display currency (plantry-2x6e.2), resolved once per request in LoadPlanningSettingsAsync and
+    /// threaded onto every meal-plan view model so all bare-decimal cost figures (plan bar, rail, grid cells,
+    /// rollup) render through MoneyDisplay with a single symbol. Defaults to "USD".
+    /// </summary>
+    public string CurrentDisplayCurrency { get; private set; } = "USD";
+
+    /// <summary>
+    /// The stored weekly budget's own ISO currency (plantry-2x6e.2). Null when no budget is set. The budget is
+    /// a persisted <see cref="Money"/>, so it renders with ITS OWN currency — never the household display
+    /// currency — so switching the household currency never silently relabels a saved budget.
+    /// </summary>
+    public string? WeekBudgetCurrency { get; private set; }
+
+    /// <summary>
+    /// Resolved planning weights for the viewed week. Null = use PlanningWeights.Default.
+    /// Exposed so the Tune popover can reflect persisted values on every render.
+    /// </summary>
+    public PlanningWeights? WeekPlanningWeights { get; private set; }
+
+    /// <summary>
+    /// True when the viewed week's effective planning weights come from a persisted week override
+    /// rather than the household default. A budget-only week override does not set this flag because
+    /// the displayed weights still come from the household-level fallback.
+    /// </summary>
+    public bool HasWeekPlanningWeightsOverride { get; private set; }
+
+
+    private HouseholdId Household => HouseholdId.From(tenant.HouseholdId!.Value);
+    private HttpContext HttpContext => accessor.HttpContext ?? throw new InvalidOperationException("Planner requires an HTTP request.");
+    public bool CanShop => MealsByCell.Values.SelectMany(meals => meals)
+        .Any(meal => meal.Dishes?.Any(d => d.CookedAt is null) == true);
+
+    // A session cookie is only issued after the session has been written. Keep the key
+    // identical on both surfaces so edits and confirmations see the same proposals.
+    private async Task<string> SessionKeyAsync(DateOnly date, CancellationToken ct)
+    {
+        var session = HttpContext.Session;
+        await session.LoadAsync(ct);
+        if (!session.TryGetValue("_ps", out _))
+            session.Set("_ps", [0x01]);
+        return $"{Household.Value:N}_{DomainMealPlan.NormalizeToMonday(date):yyyyMMdd}_{session.Id}";
+    }
+
+    public DateOnly Today => LocalToday();
+    public DateOnly WeekOf(string? week) => DateOnly.TryParse(week, out var date)
+        ? DomainMealPlan.NormalizeToMonday(date)
+        : DefaultWeekStart();
+
+    public async Task MoveAsync(Guid mealId, DateOnly date, Guid slotId, CancellationToken ct)
+    {
+        var slot = MealSlotId.From(slotId);
+        var key = await SessionKeyAsync(date, ct);
+        await moveService.MoveAsync(Household, PlannedMealId.From(mealId), date, slot, ct);
+        await pendingProposalStore.RemoveAsync(key, date, slot, ct);
+    }
+
+    public async Task GenerateAsync(DateOnly weekStart, DateOnly? date, Guid? slotId, CancellationToken ct)
+    {
+        var key = await SessionKeyAsync(weekStart, ct);
+        var slot = slotId.HasValue ? MealSlotId.From(slotId.Value) : (MealSlotId?)null;
+        bool InScope(ProposedMeal proposal) =>
+            (!date.HasValue || proposal.Date == date) && (!slot.HasValue || proposal.MealSlotId == slot);
+
+        var previous = await pendingProposalStore.GetAsync(key, ct);
+        await rejectionMemory.RememberAsync(key, previous.Where(InScope), ct);
+        var excluded = await rejectionMemory.GetAsync(key, ct);
+        // Explicit single-slot requests bypass both auto-plan opt-out and week weights.
+        if (!slot.HasValue)
+        {
+            WeekStart = weekStart;
+            await LoadPlanningSettingsAsync(Household, ct);
+        }
+
+        var generated = await generatePlanService.ExecuteAsync(
+            Household, weekStart, key, slot.HasValue ? null : WeekPlanningWeights, date, slot, ct, excluded);
+        // Generation replaces the whole week. Retain untouched days and cells.
+        if (date.HasValue || generated.ProposedCount == 0)
+        {
+            var fresh = generated.ProposedCount == 0 ? [] : await pendingProposalStore.GetAsync(key, ct);
+            var merged = previous.Where(p => !InScope(p)).Concat(fresh.Where(InScope)).ToList();
+            await pendingProposalStore.SetAsync(key, merged, ct);
+        }
+
+        NoPlatedRecipesAvailable = generated.NoPlatedRecipesAvailable;
+        ConflictCells = generated.Conflicts.ToDictionary(c => CellKey(c.Date, c.MealSlotId));
+        UnfulfillableCells = generated.UnfulfillableCells.ToDictionary(c => CellKey(c.Date, c.MealSlotId));
+        logger.LogInformation("Generated {Count} planner suggestions for week {Week}.", generated.ProposedCount, weekStart);
+    }
+
+    public async Task AcceptAsync(DateOnly date, Guid? slotId, CancellationToken ct)
+    {
+        var key = await SessionKeyAsync(date, ct);
+        var user = await GetCurrentUserIdAsync(ct);
+        if (slotId.HasValue)
+        {
+            var result = await acceptProposalService.AcceptCellAsync(
+                Household, date, MealSlotId.From(slotId.Value), key, user, ct);
+            AcceptanceAcceptedCount = result.Accepted ? 1 : 0;
+            AcceptanceRejections = result.Rejection is null ? [] : [result.Rejection];
+        }
+        else
+        {
+            var result = await acceptProposalService.AcceptAllAsync(
+                Household, DomainMealPlan.NormalizeToMonday(date), key, user, ct);
+            AcceptanceAcceptedCount = result.Accepted;
+            AcceptanceRejections = result.Rejections ?? [];
+        }
+        logger.LogInformation("Accepted {Count} planner suggestions for {Date}.", AcceptanceAcceptedCount, date);
+    }
+
+    public async Task RejectAsync(DateOnly date, Guid? slotId, CancellationToken ct)
+    {
+        var key = await SessionKeyAsync(date, ct);
+        var proposals = await pendingProposalStore.GetAsync(key, ct);
+        if (slotId.HasValue)
+        {
+            var slot = MealSlotId.From(slotId.Value);
+            await rejectionMemory.RememberAsync(key, proposals.Where(p => p.Date == date && p.MealSlotId == slot), ct);
+            await acceptProposalService.RejectCellAsync(key, date, slot, ct);
+        }
+        else
+        {
+            await rejectionMemory.RememberAsync(key, proposals, ct);
+            await acceptProposalService.DiscardAsync(key, ct);
+        }
+        logger.LogInformation("Rejected planner suggestions for {Date}, slot {SlotId}.", date, slotId);
+    }
+
+    public async Task TuneAsync(DateOnly week, decimal? budget, PlanningWeights? weights, CancellationToken ct)
+    {
+        Money? target = budget > 0 ? Money.FromDecimal(budget.Value, await displayCurrency.GetAsync(ct)) : null;
+        await setPlanningSettingsService.ExecuteAsync(Household, week, target, weights, ct);
+    }
+
+    public Task<ShopForWeekResult> ShopAsync(DateOnly week, CancellationToken ct) =>
+        shopForWeekService.ExecuteAsync(Household, week, ct);
+
+    public async Task<EatSheetVm?> EatSheetAsync(DateOnly date, Guid slotId, Guid dishId, CancellationToken ct)
+    {
+        var sid = MealSlotId.From(slotId);
+        var found = FindMealDish(date, sid, dishId);
+        if (found is not { } hit || hit.Dish.Kind != DishKind.Product || !hit.Meal.ShowCookStrip
+            || hit.Dish.CookedAt.HasValue || hit.Dish.Quantity is not > 0m
+            || hit.Dish.UnitId is not { } plannedUnit || plannedUnit == Guid.Empty)
+            return null;
+
+
+        var stock = await stockReader.FindStockAsync(hit.Dish.ItemId, ct);
+        var onHand = stock?.AvailableQuantity ?? 0m;
+        if (stock is not null && stock.DefaultUnitId != plannedUnit)
+        {
+            var converted = unitConverter is null
+                ? Result<decimal>.Failure(Error.Custom("MealPlanning.UnitConversionUnavailable", "Stock cannot be converted to the planned unit."))
+                : await unitConverter.ConvertAsync(hit.Dish.ItemId, stock.AvailableQuantity, stock.DefaultUnitId, plannedUnit, ct);
+            onHand = converted.IsSuccess ? converted.Value : 0m;
+        }
+
+        return new EatSheetVm(dishId, date.ToString("yyyy-MM-dd"), slotId, $"cell-{sid.Value:N}-{date:yyyy-MM-dd}",
+            WeekStart.ToString("yyyy-MM-dd"), hit.Dish.Name, hit.Dish.Quantity.Value, onHand,
+            hit.Dish.UnitCode ?? DishDisplayPlaceholders.UnresolvedUnitCode);
+    }
+
+    public async Task<EatOutcome> EatAsync(
+        DateOnly date, Guid slotId, Guid dishId, decimal? quantity, bool undo, CancellationToken ct)
+    {
+        var found = FindMealDish(date, MealSlotId.From(slotId), dishId);
+        if (found is not { } hit || hit.Dish.Kind != DishKind.Product || !hit.Meal.ShowCookStrip
+            || (undo && !hit.Meal.IsToday) || hit.Dish.Quantity is not > 0m
+            || hit.Dish.UnitId is not { } unit || unit == Guid.Empty || quantity is <= 0)
+            return new(false, null);
+
+        var user = await GetCurrentUserIdAsync(ct);
+        if (undo)
+        {
+            await eatWriter.UndoEatAsync(dishId, hit.Dish.ItemId, hit.Dish.Quantity.Value, unit, user, ct);
+            return new(true, null);
+        }
+        var consumed = await eatWriter.EatAsync(dishId, hit.Dish.ItemId, quantity ?? hit.Dish.Quantity.Value, unit, user, ct);
+        return new(true, consumed ? null : $"No {hit.Dish.Name} in stock — nothing to eat.");
+    }
+
+    public sealed record EatOutcome(bool Valid, string? Warning);
+
+    /// <summary>Finds a planned dish (and its owning meal) within the currently-loaded week's cell by dish id.</summary>
+    private (MealCellVm Meal, MealCardDishVm Dish)? FindMealDish(DateOnly date, MealSlotId slotId, Guid plannedDishId)
+    {
+        var meals = MealsByCell.GetValueOrDefault(CellKey(date, slotId));
+        if (meals is null) return null;
+
+        foreach (var meal in meals)
+        {
+            var dish = meal.Dishes?.FirstOrDefault(d => d.DishId == plannedDishId);
+            if (dish is not null) return (meal, dish);
+        }
+
+        return null;
+    }
+
+    public async Task<MealEditorVm?> EditorAsync(DateOnly parsedDate, Guid slotId, Guid? mealId, CancellationToken ct)
+    {
+        var householdId = Household;
+        var slot = await GetSlotAsync(householdId, MealSlotId.From(slotId), ct);
+        if (slot is null) return null;
+
+        CurrentDisplayCurrency = await displayCurrency.GetAsync(ct);
+
+        MealEditorVm? vm = null;
+        if (mealId.HasValue)
+        {
+            var plan = await mealPlanRepo.FindByWeekAsync(
+                householdId, DomainMealPlan.NormalizeToMonday(parsedDate), ct);
+
+            var meal = plan?.PlannedMeals.FirstOrDefault(m => m.Id.Value == mealId.Value && m.MealSlotId == slot.Id && m.Date == parsedDate);
+            if (meal is not null)
+            {
+                var today = LocalToday();
+                var dishes = new List<EditorDishVm>();
+
+                // Batch-resolve product dish names/unit codes up front — never per-dish inside the
+                // loop below (plantry-ri26 critic pass 1: an editor's dish count is small, but the
+                // per-dish call still costs 2 round-trips × N products where 2 total suffice).
+                // Mirrors the week-load loop's own batching at :1080-1097.
+                var productDishIds = meal.PlannedDishes
+                    .Where(d => d.ProductId.HasValue)
+                    .Select(d => d.ProductId!.Value)
+                    .Distinct()
+                    .ToList();
+                IReadOnlyDictionary<Guid, string> productNames =
+                    productDishIds.Count > 0
+                        ? await catalogReader.ResolveNamesAsync(productDishIds, ct)
+                        : new Dictionary<Guid, string>();
+                var savedUnitIds = meal.PlannedDishes
+                    .Where(d => d.ProductId.HasValue && d.UnitId.HasValue && d.UnitId.Value != Guid.Empty)
+                    .Select(d => d.UnitId!.Value)
+                    .Distinct()
+                    .ToList();
+                IReadOnlyDictionary<Guid, string> savedUnitCodes = savedUnitIds.Count > 0
+                    ? await catalogReader.ResolveUnitCodesAsync(savedUnitIds, ct)
+                    : new Dictionary<Guid, string>();
+                var planningInfo = productDishIds.Count > 0
+                    ? await catalogReader.GetPlanningInfoAsync(productDishIds, ct)
+                    : new Dictionary<Guid, MealPlanProductPlanningInfo>();
+
+                // Batch-resolve every distinct recipe dish in this meal in ONE round-trip via
+                // IRecipeReadModel.GetByIdsAsync (ADR-024 read-layer companion to ADR-021) — was one
+                // recipeReader.GetByIdAsync per dish (plantry-g3da.3 critic pass 1).
+                // GetEnrichmentAsync stays per-dish: no batched member exists for it yet (fulfillment/cost
+                // varies by servings-per-dish), tracked by open bead plantry-9cgp (batched ACL member vs
+                // flat read model — needs-human design fork).
+                var editorRecipeIds = meal.PlannedDishes
+                    .Where(d => d.RecipeId.HasValue)
+                    .Select(d => d.RecipeId!.Value)
+                    .Distinct()
+                    .ToList();
+                var editorRecipesById = editorRecipeIds.Count > 0
+                    ? await recipeReader.GetByIdsAsync(editorRecipeIds, ct)
+                    : new Dictionary<Guid, RecipeReadModel>();
+
+                foreach (var d in meal.PlannedDishes.OrderBy(d => d.Ordinal))
+                {
+                    if (d.RecipeId.HasValue)
+                    {
+                        var r = editorRecipesById.GetValueOrDefault(d.RecipeId.Value);
+                        // plantry-9cgp: remains per-dish (see comment above the batch resolution block).
+                        var enr = await recipeReader.GetEnrichmentAsync(d.RecipeId.Value, d.Servings ?? 0, today, ct);
+                        decimal? costPerServing = enr?.TotalCost is { } total && d.Servings > 0 ? total / d.Servings : null;
+                        dishes.Add(new EditorDishVm(DishKind.Recipe, d.RecipeId.Value, r?.Name ?? "Unknown recipe",
+                            d.Servings ?? 0, d.Ordinal, enr?.FulfillmentPercent, costPerServing, r?.HasPhoto ?? false));
+                    }
+                    else if (d.ProductId.HasValue)
+                    {
+                        dishes.Add(new EditorDishVm(DishKind.Product, d.ProductId.Value,
+                            productNames.GetValueOrDefault(d.ProductId.Value, DishDisplayPlaceholders.UnknownProductName),
+                            d.Servings ?? 0, d.Ordinal,
+                            UnitCode: d.UnitId is { } savedUnit
+                                && savedUnit != Guid.Empty
+                                ? savedUnitCodes.GetValueOrDefault(savedUnit, DishDisplayPlaceholders.UnresolvedUnitCode)
+                                : DishDisplayPlaceholders.UnresolvedUnitCode,
+                            Quantity: d.Quantity,
+                            UnitId: d.UnitId is { } unit && unit != Guid.Empty ? unit : null,
+                            UnitOptions: planningInfo.GetValueOrDefault(d.ProductId.Value)?.UnitOptions,
+                            Dimension: planningInfo.GetValueOrDefault(d.ProductId.Value)?.UnitOptions
+                                .FirstOrDefault(o => o.UnitId == d.UnitId)?.Dimension
+                                ?? planningInfo.GetValueOrDefault(d.ProductId.Value)?.Dimension));
+                    }
+                }
+
+                int? initFulfillment = null;
+                decimal? initCost = null;
+                bool initCostPartial = false;
+                if (meal.Note is null && meal.PlannedDishes.Count > 0)
+                {
+                    var initFulfillmentResult = await fulfillmentService.RollUpMealAsync(meal, today, ct);
+                    var initCostResult = await costingService.RollUpMealAsync(meal, ct);
+                    initFulfillment = initFulfillmentResult.FulfillmentPercent;
+                    initCost = initCostResult.Amount;
+                    initCostPartial = initCostResult.Completeness == CostCompleteness.Partial;
+                }
+
+                vm = new MealEditorVm(meal.Id.Value, parsedDate, slot.Label, slot.DefaultAttendees,
+                    meal.AttendeesOverride, meal.Note, dishes, IsEditing: true,
+                    InitialFulfillmentPercent: initFulfillment, InitialTotalCost: initCost, InitialCostIsPartial: initCostPartial);
+            }
+        }
+
+        if (mealId.HasValue) return vm;
+
+        var key = await SessionKeyAsync(parsedDate, ct);
+        var ghost = (await pendingProposalStore.GetAsync(key, ct))
+            .FirstOrDefault(p => p.Date == parsedDate && p.MealSlotId == slot.Id);
+        var draft = new List<EditorDishVm>();
+        if (ghost is not null)
+        {
+            var recipes = await recipeReader.GetByIdsAsync(ghost.Dishes.Select(d => d.RecipeId).Distinct().ToList(), ct);
+            foreach (var dish in ghost.Dishes.OrderBy(d => d.Ordinal))
+            {
+                var recipe = recipes.GetValueOrDefault(dish.RecipeId);
+                draft.Add(new EditorDishVm(DishKind.Recipe, dish.RecipeId, recipe?.Name ?? "Unknown recipe",
+                    dish.Servings, dish.Ordinal, HasPhoto: recipe?.HasPhoto ?? false));
+            }
+        }
+        return new MealEditorVm(null, parsedDate, slot.Label, slot.DefaultAttendees, null, null, draft, IsEditing: false);
+    }
+
+    public async Task<string?> AssignAsync(DateOnly date, AssignJsonInput input, CancellationToken ct)
+    {
+        var userId = await GetCurrentUserIdAsync(ct);
+        var sid = MealSlotId.From(input.SlotId);
+        var mid = input.MealId.HasValue ? PlannedMealId.From(input.MealId.Value) : (PlannedMealId?)null;
+        var attendees = input.AttendeesOverridden ? input.Att : null;
+        var key = await SessionKeyAsync(date, ct);
+        AssignMealResult result;
+        if (input.Mode == "note")
+        {
+            if (string.IsNullOrWhiteSpace(input.Note))
+                throw new InvalidOperationException("Note is required.");
+            result = await assignService.AssignNoteAsync(Household, date, sid, input.Note, attendees, userId, mid, ct);
+        }
+        else
+        {
+            var specs = BuildDishSpecsFromJson(input.Dishes);
+            if (specs.Count == 0) throw new InvalidOperationException("At least one dish is required.");
+            result = await assignService.AssignDishesAsync(Household, date, sid, specs, attendees, userId, mid, ct);
+        }
+        // Edit on a suggestion is a manual replacement. Only remove it after a successful save.
+        await pendingProposalStore.RemoveAsync(key, date, sid, ct);
+        logger.LogInformation("Saved planner meal on {Date}, slot {SlotId}.", date, sid.Value);
+        return result.HardStanceWarning;
+    }
+
+    public async Task ClearAsync(DateOnly date, Guid mealId, CancellationToken ct)
+    {
+        await assignService.ClearMealAsync(Household, date, PlannedMealId.From(mealId), ct);
+        logger.LogInformation("Cleared planned meal {MealId}.", mealId);
+    }
+
+    public async Task<EditorRollupVm> PreviewAsync(RollupJsonInput input, CancellationToken ct)
+    {
+        var currency = await displayCurrency.GetAsync(ct);
+        if (input.Mode == "note") return new(true, false, DisplayCurrency: currency);
+        var specs = BuildDishSpecsFromJson(input.Dishes);
+        if (specs.Count == 0) return new(false, false, DisplayCurrency: currency);
+        specs = (await ProductDishValidator.NormalizeAsync(catalogReader, specs, ct)).ToList();
+        // Build a transient in-memory meal for rollup projection only.
+        // No SaveChangesAsync → no DB write.
+        var householdId = Household;
+        var today = LocalToday();
+        // Use today as date for the rollup (not date-specific since we just need fulfillment)
+        var rollupDate = today;
+        var rollupSid = MealSlotId.From(Guid.NewGuid()); // ephemeral slot id — rollup only
+        var tempPlan = DomainMealPlan.Start(householdId, DomainMealPlan.NormalizeToMonday(rollupDate), clock);
+        tempPlan.AssignMeal(rollupDate, rollupSid, specs, null, "rollup-preview", Guid.Empty, clock);
+
+        var meal = tempPlan.PlannedMeals.Single();
+        var fulfillment = await fulfillmentService.RollUpMealAsync(meal, today, ct);
+        var cost = await costingService.RollUpMealAsync(meal, ct);
+        return new(false, true, fulfillment.FulfillmentPercent, cost.Amount, cost.Completeness == CostCompleteness.Partial, currency);
+    }
+
+    public sealed record PlannerSearchHit(
+        string Kind, Guid ItemId, string Name, int DefaultServings, bool IsPlated,
+        int? FulfillmentPercent, decimal? CostPerServing, bool HasPhoto, string? PhotoUrl,
+        decimal? Quantity = null, Guid? UnitId = null, string? UnitCode = null,
+        string? Dimension = null, IReadOnlyList<MealPlanUnitOption>? UnitOptions = null);
+
+    public async Task<List<PlannerSearchHit>> SearchAsync(string q, CancellationToken ct)
+    {
+        var today = LocalToday();
+        var recipes = await recipeReader.SearchAsync(q, 6, ct);
+        var hits = new List<PlannerSearchHit>();
+        foreach (var r in recipes)
+        {
+            var enr = await recipeReader.GetEnrichmentAsync(r.RecipeId, r.DefaultServings, today, ct);
+            decimal? cost = enr?.TotalCost is { } total && r.DefaultServings > 0 ? total / r.DefaultServings : null;
+            hits.Add(new("recipe", r.RecipeId, r.Name, r.DefaultServings, r.IsPlated,
+                enr?.FulfillmentPercent, cost, r.HasPhoto, r.HasPhoto ? $"/api/v1/recipes/{r.RecipeId}/photo" : null));
+        }
+        foreach (var p in await catalogReader.SearchAsync(q, 5, ct))
+            hits.Add(new("product", p.ProductId, p.Name, 1, false, null, null, false, null,
+                1m, p.DefaultUnitId, p.UnitCode, p.Dimension, p.UnitOptions));
+        return hits;
+    }
+
+    public async Task<bool> RecipesExistAsync(IEnumerable<DishJsonItem>? dishes, CancellationToken ct)
+    {
+        var ids = dishes?.Where(d => string.Equals(d?.Kind, "recipe", StringComparison.OrdinalIgnoreCase)).Select(d => d.ItemId).Distinct().ToList();
+        if (ids is not { Count: > 0 }) return true;
+        var recipes = await recipeReader.GetByIdsAsync(ids, ct);
+        return ids.All(recipes.ContainsKey);
+    }
+
+    public async Task LoadWeekAsync(string? weekParam, CancellationToken ct)
+    {
+        var today = LocalToday();
+        ThisWeekStart = DomainMealPlan.NormalizeToMonday(today);
+
+        WeekStart = weekParam is not null && DateOnly.TryParse(weekParam, out var parsed)
+            ? DomainMealPlan.NormalizeToMonday(parsed)
+            : ThisWeekStart;
+
+        PrevWeekStart = WeekStart.AddDays(-7);
+        NextWeekStart = WeekStart.AddDays(7);
+
+        var end = WeekStart.AddDays(6);
+        WeekLabel = WeekStart.Month == end.Month
+            ? $"{WeekStart:MMM d} – {end.Day}, {WeekStart:yyyy}"
+            : $"{WeekStart:MMM d} – {end:MMM d}, {WeekStart:yyyy}";
+
+        WeekDays = Enumerable.Range(0, 7)
+            .Select(i =>
+            {
+                var d = WeekStart.AddDays(i);
+                return new DayColumn(d.ToString("ddd"), d.Day.ToString(), d.ToString("yyyy-MM-dd"), d == today);
+            })
+            .ToList();
+
+        var householdId = Household;
+        var config = await slotConfigRepo.FindByHouseholdAsync(householdId, ct);
+
+        if (config is not null)
+        {
+            Slots = config.Slots
+                .Where(s => s.IsActive)
+                .OrderBy(s => s.Ordinal)
+                .Select(s => new SlotRow(s.Id, s.Label, s.DefaultAttendees))
+                .ToList();
+        }
+
+        HasSlots = Slots.Count > 0;
+
+        // Resolve persisted planning settings (budget + weights) for the viewed week.
+        // Runs on every request path (GET + all OOB refreshes) so WeekBudgetTarget is always populated.
+        await LoadPlanningSettingsAsync(householdId, ct);
+
+        // Load planned meals for this week.
+        DomainMealPlan? loadedPlan = null;
+        if (HasSlots)
+        {
+            loadedPlan = await mealPlanRepo.FindByWeekAsync(householdId, WeekStart, ct);
+        }
+
+        // Load pending AI proposals for this week from the store (needed before read model load
+        // so ghost-cell recipe IDs are included in the flat query).
+        await LoadPendingProposalsAsync(ct);
+
+        // ── ADR-021 flat read model load ──────────────────────────────────────
+        // Gather all distinct recipe/product IDs from both planned meals AND pending proposals
+        // so the read model can load everything in a single pass.
+        var recipeIds = new HashSet<Guid>();
+        var productIds = new HashSet<Guid>();
+
+        if (loadedPlan is not null)
+        {
+            foreach (var meal in loadedPlan.PlannedMeals)
+                foreach (var dish in meal.PlannedDishes)
+                {
+                    if (dish.RecipeId.HasValue) recipeIds.Add(dish.RecipeId.Value);
+                    else if (dish.ProductId.HasValue) productIds.Add(dish.ProductId.Value);
+                }
+        }
+
+        foreach (var proposal in PendingProposals.Values)
+            foreach (var dish in proposal.Dishes)
+            {
+                recipeIds.Add(dish.RecipeId);
+            }
+
+        var bag = await weekReadModel.LoadAsync(recipeIds.ToList(), productIds.ToList(), ct);
+        var expiringSoonDays = await expiringSoonHorizon.GetDaysAsync(ct);
+        var enricher = new WeekBagEnricher(
+            bag, recipesFulfillmentService, recipesCostingService, recipesExpansionService, clock,
+            expiringSoonDays, loggerFactory.CreateLogger<WeekBagEnricher>());
+
+        // Populate recipe name cache so _WeekGrid.cshtml ghost-cell name resolution
+        // uses the in-memory bag instead of per-recipe GetByIdAsync calls (ADR-021).
+        _recipeNameCache = bag.Recipes.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.Name);
+        var unresolved = PendingProposals.Values.SelectMany(p => p.Dishes)
+            .Select(d => d.RecipeId).Except(_recipeNameCache.Keys).ToList();
+        if (unresolved.Count > 0)
+        {
+            foreach (var (id, recipe) in await recipeReader.GetByIdsAsync(unresolved, ct))
+                _recipeNameCache[id] = recipe.Name;
+        }
+
+        // ── Enrich planned meals and build MealsByCell ────────────────────────
+        // Reset on every call (mirrors PendingProposals/GhostEnrichments below) — LoadWeekAsync runs
+        // TWICE within a single mutation request (pre- and post-mutation, e.g. Accept/Reject/Eat/UndoEat),
+        // and without this reset a meal that survives both loads (unchanged identity, only its derived
+        // cook status differs) would accumulate a second, stale MealCellVm in the same cell's list
+        // instead of the second load replacing the first.
+        MealsByCell = [];
+        WeekTotalCost = null;
+        WeekCostIsPartial = false;
+        if (loadedPlan is not null)
+        {
+            // Accumulate per-meal cost to derive week total by summation (no separate RollUpWeekAsync).
+            decimal weekCostTotal = 0m;
+            bool weekCostAnyPriced = false;
+            bool weekCostAnyPartial = false;
+            bool weekCostAnyUnpriced = false;
+
+            // Cook strip (plantry-0eut): one batched cook-status query for every planned dish in the
+            // week, up front — never per-dish/per-meal. A dish id absent from the result is pending.
+            var allPlannedDishIds = loadedPlan.PlannedMeals
+                .SelectMany(m => m.PlannedDishes)
+                .Select(d => d.Id.Value)
+                .ToList();
+            var cookStatusByDish = allPlannedDishIds.Count > 0
+                ? await cookStatusReader.GetStatusesAsync(allPlannedDishIds, ct)
+                : new Dictionary<Guid, DishCookStatus>();
+
+            // Actual-eaten unit codes (plantry-vqa7): one batched resolution for every DISTINCT
+            // ConsumedUnitId the cook-status query returned this week, up front — never per-dish
+            // inside the dishVms projection below (same batching discipline as productUnitCodes).
+            var consumedUnitIds = cookStatusByDish.Values
+                .Select(s => s.ConsumedUnitId)
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .Distinct()
+                .ToList();
+            // Product dish name/unit resolution (plantry-vj6z): one batched pair of catalogReader
+            // calls for every product dish in the whole week, up front — never per-meal. Recipe
+            // names come from the in-memory bag (no DB call); product dishes are rare and not on
+            // the O(meals×dishes×ingredients) hot path.
+            var allProductDishIds = loadedPlan.PlannedMeals
+                .SelectMany(m => m.PlannedDishes)
+                .Where(d => d.ProductId.HasValue)
+                .Select(d => d.ProductId!.Value)
+                .Distinct()
+                .ToList();
+            IReadOnlyDictionary<Guid, string> productNames =
+                allProductDishIds.Count > 0
+                    ? await catalogReader.ResolveNamesAsync(allProductDishIds, ct)
+                    : new Dictionary<Guid, string>();
+
+            // Product dish unit codes (plantry-ri26), batched alongside productNames above —
+            // never per-dish inside the dishVms projection below (same O(meals×dishes) hot-path
+            // constraint as the name resolution it sits next to).
+            IReadOnlyDictionary<Guid, string> productUnitCodes =
+                allProductDishIds.Count > 0
+                    ? await catalogReader.ResolveDefaultUnitCodesAsync(allProductDishIds, ct)
+                    : new Dictionary<Guid, string>();
+            var allSavedUnitIds = loadedPlan.PlannedMeals
+                .SelectMany(m => m.PlannedDishes)
+                .Where(d => d.ProductId.HasValue && d.UnitId.HasValue && d.UnitId.Value != Guid.Empty)
+                .Select(d => d.UnitId!.Value)
+                .Distinct()
+                .ToList();
+            // Saved planned units and consumed journal units share one week-wide lookup. Keeping
+            // both sets in the same batch preserves the one-call invariant while allowing every
+            // product display path to resolve its persisted unit rather than inferring a default.
+            var allUnitIds = consumedUnitIds
+                .Concat(allSavedUnitIds)
+                .Distinct()
+                .ToList();
+            IReadOnlyDictionary<Guid, string> allUnitCodes = allUnitIds.Count > 0
+                ? await catalogReader.ResolveUnitCodesAsync(allUnitIds, ct)
+                : new Dictionary<Guid, string>();
+            var consumedUnitCodes = allUnitCodes;
+            var savedProductUnitCodes = allUnitCodes;
+
+            // Product-dish photo inheritance (plantry-f4dt), batched alongside productNames/
+            // productUnitCodes above — same O(meals×dishes) hot-path constraint. Maps a product id
+            // to the id of its sole photo-bearing producer-recipe; a product absent from the
+            // dictionary (zero/many producer-recipes, or its sole producer has no photo) falls
+            // through to the gradient placeholder in the dish-building loop below.
+            IReadOnlyDictionary<Guid, Guid> soleYieldPhotoRecipeIds =
+                allProductDishIds.Count > 0
+                    ? await recipeReader.FindSoleYieldPhotoRecipeIdsAsync(allProductDishIds, ct)
+                    : new Dictionary<Guid, Guid>();
+
+            // plantry-yuy3: on-hand cache for the Eat auto-trigger check below, memoized per
+            // LoadWeekAsync CALL (not request-scoped) — a product referenced by more than one pending
+            // dish in the same call is only queried once. Deliberately NOT hoisted to a request-scoped
+            // field: CellFragmentAsync re-runs LoadWeekAsync AFTER EatAsync has already consumed stock
+            // (Eat/EatConfirm/UndoEat all reload post-write to re-render the cell), so a request-scoped
+            // cache would serve that re-render stale pre-write on-hand instead of the real post-write
+            // figure. Also a SEPARATE read from the one PlanFulfillmentService.RollUpMealAsync issues
+            // per product dish further below for the fulfillment%/cost roll-up (that service only
+            // returns a derived percent, not the raw AvailableQuantity the sliver check needs) —
+            // reusing that private figure would mean widening PlanFulfillmentService's public surface
+            // for a rare, non-hot-path dish kind, which isn't warranted here (interpretation, see
+            // bd comment on plantry-yuy3).
+            var stockCache = new Dictionary<Guid, MealPlanProductStock?>();
+            async Task<MealPlanProductStock?> GetCachedStockAsync(Guid productId)
+            {
+                if (!stockCache.TryGetValue(productId, out var cached))
+                {
+                    cached = await stockReader.FindStockAsync(productId, ct);
+                    stockCache[productId] = cached;
+                }
+                return cached;
+            }
+
+            foreach (var meal in loadedPlan.PlannedMeals.OrderBy(m => m.Ordinal))
+            {
+                var key = CellKey(meal.Date, meal.MealSlotId);
+                if (!MealsByCell.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    MealsByCell[key] = list;
+                }
+
+                // Cook strip renders only for dish-based meals dated today or earlier (plantry-0eut) —
+                // never for note meals, never for future dates (cooking ahead is out of scope). Computed
+                // here (before dishVms) so the Eat-sheet auto-trigger check below can gate on it too.
+                var showCookStrip = meal.Note is null && meal.Date <= today;
+
+                // Cook strip per-dish data (plantry-0eut): identity, kind, servings, and derived
+                // done state, sharing the same name resolution as dishNames below in one pass.
+                var dishVms = new List<MealCardDishVm>();
+                foreach (var d in meal.PlannedDishes.OrderBy(d => d.Ordinal))
+                {
+                    string name;
+                    DishKind kind;
+                    Guid itemId;
+                    bool hasPhoto;
+                    string? unitCode = null;
+                    Guid? photoRecipeId = null;
+                    var hasResolvedRecipeName = false;
+                    if (d.RecipeId.HasValue)
+                    {
+                        var resolvedName = enricher.GetRecipeName(d.RecipeId.Value);
+                        hasResolvedRecipeName = !string.IsNullOrWhiteSpace(resolvedName);
+                        name = resolvedName ?? "Unknown recipe";
+                        kind = DishKind.Recipe;
+                        itemId = d.RecipeId.Value;
+                        hasPhoto = enricher.GetRecipeHasPhoto(d.RecipeId.Value);
+                    }
+                    else if (d.ProductId.HasValue)
+                    {
+                        name = productNames.GetValueOrDefault(d.ProductId.Value, DishDisplayPlaceholders.UnknownProductName);
+                        kind = DishKind.Product;
+                        itemId = d.ProductId.Value;
+                        unitCode = d.UnitId is { } savedUnit && savedUnit != Guid.Empty
+                            ? savedProductUnitCodes.GetValueOrDefault(savedUnit, DishDisplayPlaceholders.UnresolvedUnitCode)
+                            : DishDisplayPlaceholders.UnresolvedUnitCode;
+                        // plantry-f4dt: a product-dish photo is inherited from its sole photo-bearing
+                        // producer-recipe (see soleYieldPhotoRecipeIds above); absent → no photo,
+                        // same gradient-placeholder fallback as before (plantry-tyvg).
+                        photoRecipeId = soleYieldPhotoRecipeIds.TryGetValue(d.ProductId.Value, out var pr) ? pr : null;
+                        hasPhoto = photoRecipeId is not null;
+                    }
+                    else
+                    {
+                        name = "Unknown";
+                        kind = DishKind.Recipe;
+                        itemId = Guid.Empty;
+                        hasPhoto = false;
+                    }
+
+                    var status = cookStatusByDish.GetValueOrDefault(d.Id.Value);
+
+                    // plantry-yuy3: auto-trigger decision for the Eat confirm sheet — only a still-
+                    // pending (not yet eaten) product dish in a cook-strip-eligible meal needs the
+                    // on-hand check; recipe dishes and already-done dishes never wire the sheet at all.
+                    var needsEatConfirm = false;
+                    if (kind == DishKind.Product && showCookStrip && status is null)
+                    {
+                        var stock = await GetCachedStockAsync(itemId);
+                        if (stock is not null
+                            && d.UnitId is { } plannedUnit
+                            && plannedUnit != Guid.Empty
+                            && d.Quantity is > 0m)
+                        {
+                            var availableInPlannedUnit = stock.AvailableQuantity;
+                            if (stock.DefaultUnitId != plannedUnit)
+                            {
+                                var converted = unitConverter is null
+                                    ? Result<decimal>.Failure(Error.Custom("MealPlanning.UnitConversionUnavailable", "Stock cannot be converted to the planned unit."))
+                                    : await unitConverter.ConvertAsync(itemId, stock.AvailableQuantity, stock.DefaultUnitId, plannedUnit, ct);
+                                availableInPlannedUnit = converted.IsSuccess ? converted.Value : 0m;
+                            }
+                            needsEatConfirm = UseUpZone.IsInUseUpZone(
+                                availableInPlannedUnit, d.Quantity.Value);
+                        }
+                    }
+
+                    var cookedAtLocalTime = status?.At is { } cookedAt
+                        ? clock.ToLocal(cookedAt).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant()
+                        : null;
+
+                    // plantry-vqa7: the done row shows what was ACTUALLY eaten (status.ConsumedQuantity,
+                    // journal-derived), not the planned Servings — null for a recipe dish and for a
+                    // mixed-unit product dish, either of which falls back to no quantity in the view.
+                    var consumedUnitCode = status?.ConsumedUnitId is { } cuid
+                        ? consumedUnitCodes.GetValueOrDefault(cuid, DishDisplayPlaceholders.UnresolvedUnitCode)
+                        : null;
+                    dishVms.Add(new MealCardDishVm(
+                        d.Id.Value, kind, itemId, name, d.Servings ?? 0, status?.At, hasPhoto, unitCode,
+                        needsEatConfirm, photoRecipeId, cookedAtLocalTime,
+                        status?.ConsumedQuantity, consumedUnitCode, d.Quantity, d.UnitId, hasResolvedRecipeName));
+                }
+                var dishNames = dishVms.Select(v => v.Name).ToList();
+
+                // Compute per-meal fulfillment and cost enrichment using the bag enricher
+                // (memoized per (recipeId, servings) — a recipe appearing in multiple cells
+                // is computed exactly once).
+                MealFulfillmentVm? enrichment = null;
+                if (meal.Note is null && meal.PlannedDishes.Count > 0)
+                {
+                    int totalFulfillmentPct = 0;
+                    bool hasExpiring = false;
+                    decimal? mealCostAmount = null;
+                    bool mealCostPartial = false;
+                    bool mealAnyPriced = false;
+                    bool mealAnyUnpriced = false;
+
+                    foreach (var dish in meal.PlannedDishes)
+                    {
+                        // plantry-2ics: a dish already cooked/eaten must not contribute to the
+                        // "Use soon" badge — its expiring ingredients have already been consumed.
+                        // A dish id present in cookStatusByDish is done (see
+                        // IMealPlanCookStatusReader.GetStatusesAsync); only the badge gate is
+                        // affected — fulfillment% and cost still roll up every dish in the meal
+                        // regardless of cook status.
+                        var dishIsConsumed = cookStatusByDish.ContainsKey(dish.Id.Value);
+
+                        if (dish.RecipeId.HasValue)
+                        {
+                            var dishEnr = await enricher.EnrichAsync(dish.RecipeId.Value, dish.Servings ?? 0, today, ct);
+                            if (dishEnr is not null)
+                            {
+                                totalFulfillmentPct += dishEnr.FulfillmentPercent;
+                                if (dishEnr.HasExpiringIngredients && !dishIsConsumed) hasExpiring = true;
+                                if (dishEnr.TotalCost.HasValue)
+                                {
+                                    mealCostAmount = (mealCostAmount ?? 0m) + dishEnr.TotalCost.Value;
+                                    mealAnyPriced = true;
+                                    if (dishEnr.CostIsPartial) mealCostPartial = true;
+                                }
+                                else
+                                {
+                                    mealAnyUnpriced = true;
+                                }
+                            }
+                            else
+                            {
+                                // Recipe not in bag (archived?) — treat as 0% / unpriced.
+                                mealAnyUnpriced = true;
+                            }
+                        }
+                        else if (dish.ProductId.HasValue)
+                        {
+                            // Product dishes: fulfillment via existing MealPlanStockReader path;
+                            // cost via existing MealPlanPriceReader path. These are rare —
+                            // not on the high-fan-out recipe path — so port calls are acceptable.
+                            var singleDishMeal = MakeSingleDishMeal(householdId, meal.Date, meal.MealSlotId, dish);
+                            if (singleDishMeal is not null)
+                            {
+                                var dishFulfillment = await fulfillmentService.RollUpMealAsync(singleDishMeal, today, ct);
+                                var dishCost = await costingService.RollUpMealAsync(singleDishMeal, ct);
+
+                                totalFulfillmentPct += dishFulfillment.FulfillmentPercent;
+                                if (dishFulfillment.HasExpiringIngredients && !dishIsConsumed) hasExpiring = true;
+                                if (dishCost.Amount.HasValue)
+                                {
+                                    mealCostAmount = (mealCostAmount ?? 0m) + dishCost.Amount.Value;
+                                    mealAnyPriced = true;
+                                    if (dishCost.Completeness == CostCompleteness.Partial) mealCostPartial = true;
+                                }
+                                else
+                                {
+                                    mealAnyUnpriced = true;
+                                }
+                            }
+                            else
+                            {
+                                mealAnyUnpriced = true;
+                            }
+                        }
+                    }
+
+                    int dishCount = meal.PlannedDishes.Count;
+                    var mealFulfillPct = dishCount > 0 ? (int)Math.Round((double)totalFulfillmentPct / dishCount) : 0;
+
+                    enrichment = new MealFulfillmentVm(
+                        mealFulfillPct,
+                        hasExpiring,
+                        mealCostAmount,
+                        mealCostPartial || (mealAnyPriced && mealAnyUnpriced));
+
+                    // Accumulate into week cost totals.
+                    if (mealCostAmount.HasValue)
+                    {
+                        weekCostTotal += mealCostAmount.Value;
+                        weekCostAnyPriced = true;
+                        if (mealCostPartial || (mealAnyPriced && mealAnyUnpriced))
+                            weekCostAnyPartial = true;
+                    }
+                    else if (dishCount > 0 && meal.Note is null)
+                    {
+                        weekCostAnyUnpriced = true;
+                    }
+                }
+
+                // showCookStrip was already computed above (before dishVms) so the Eat-sheet
+                // auto-trigger check could gate on it too.
+
+                // The Cook deep-link's eatingTonight param (plantry-iejb's leftover-prefill seam):
+                // attendee count for THIS meal = AttendeesOverride ?? slot default_attendees, counted
+                // by the plan link (Cook.cshtml.cs EatingTonight doc comment). Computed here so both
+                // the strip and the plan retain sole ownership of MealPlanning knowledge.
+                var slot = Slots.FirstOrDefault(s => s.Id == meal.MealSlotId);
+                var eatingTonight = (meal.AttendeesOverride ?? slot?.DefaultAttendees ?? []).Count;
+
+                list.Add(new MealCellVm(meal.Id.Value, meal.Note, dishNames, meal.AttendeesOverride ?? slot?.DefaultAttendees ?? [], enrichment,
+                    dishVms, showCookStrip, eatingTonight, IsToday: meal.Date == today));
+            }
+
+            // Derive week total from summed per-meal results (no separate RollUpWeekAsync pass).
+            if (weekCostAnyPriced)
+            {
+                WeekTotalCost = weekCostTotal;
+                WeekCostIsPartial = weekCostAnyPartial || (weekCostAnyPriced && weekCostAnyUnpriced);
+            }
+        }
+
+        Members = (await memberReader.ListMembersAsync(ct)).ToList();
+
+        // Compute HasEmptyCells (used to enable/disable Auto-fill button) and the open-cell count.
+        int emptyCells = 0;
+        if (HasSlots)
+        {
+            foreach (var d in WeekDays)
+            {
+                foreach (var s in Slots)
+                {
+                    var key = CellKey(DateOnly.Parse(d.DateIso), s.Id);
+                    if (!MealsByCell.ContainsKey(key)) emptyCells++;
+                }
+            }
+            HasEmptyCells = emptyCells > 0;
+        }
+
+        // Compute rolled-up fulfillment/cost for all ghost cells (P3-6b enriched ghost cells)
+        // using the same enricher (memoized — shared with committed-meal enrichment above).
+        await LoadGhostEnrichmentsAsync(enricher, ct);
+
+        // Compute projected week cost = confirmed + sum of pending ghost costs (plantry-5lp).
+        // Runs AFTER LoadGhostEnrichmentsAsync so GhostEnrichments is fully populated.
+        {
+            decimal sum = WeekTotalCost ?? 0m;
+            bool anyConfirmed = WeekTotalCost.HasValue;
+            bool projectedPartial = WeekCostIsPartial;
+            bool anyPending = false;
+            foreach (var g in GhostEnrichments.Values)
+            {
+                if (g.TotalCost.HasValue)
+                {
+                    sum += g.TotalCost.Value;
+                    anyPending = true;
+                    if (g.CostIsPartial) projectedPartial = true;
+                }
+                else
+                {
+                    // An unpriced pending cell makes the projection an under-estimate.
+                    projectedPartial = true;
+                }
+            }
+            ProjectedWeekCost = (anyConfirmed || anyPending) ? sum : (decimal?)null;
+            ProjectedWeekCostIsPartial = projectedPartial && ProjectedWeekCost.HasValue;
+        }
+
+        await BuildInsightsAsync(loadedPlan, emptyCells, ct);
+    }
+
+    /// <summary>
+    /// Builds a single-dish transient PlannedMeal for product-dish fulfillment/cost
+    /// computation via the existing port-backed services. Product dishes are rare (not on the
+    /// recipe×ingredient hot path), so a port call per product dish is acceptable.
+    /// Returns null when the aggregate does not produce a meal (should not occur in practice).
+    /// </summary>
+    private PlannedMeal? MakeSingleDishMeal(
+        HouseholdId householdId,
+        DateOnly date,
+        MealSlotId slotId,
+        PlannedDish dish)
+    {
+        var tempPlan = DomainMealPlan.Start(householdId, DomainMealPlan.NormalizeToMonday(date), clock);
+        var spec = dish.ProductId.HasValue
+            ? DishSpec.ForProduct(dish.ProductId.Value, dish.Quantity ?? 0m, dish.UnitId ?? Guid.Empty)
+            : DishSpec.ForRecipe(dish.RecipeId!.Value, dish.Servings ?? 0);
+        tempPlan.AssignMeal(date, slotId, [spec], null, "rollup-single-dish", Guid.Empty, clock);
+        return tempPlan.PlannedMeals.FirstOrDefault(m => m.Date == date && m.MealSlotId == slotId);
+    }
+
+    /// <summary>
+    /// Builds advisory rail callouts from the already-loaded week using
+    /// <see cref="PlanInsightsService"/> (P3-5).
+    /// </summary>
+    private async Task BuildInsightsAsync(
+        DomainMealPlan? plan,
+        int emptyCells,
+        CancellationToken ct)
+    {
+        Insights = [];
+        // Plan Insights are only meaningful for the current or upcoming week.
+        // Suppress computation entirely for historical weeks (plantry-lb9t).
+        if (!HasSlots || IsHistoricalWeek) return;
+
+        // Build the full cell key list (date × slot) for the unfilled-slot rule.
+        var allCells = new List<string>();
+        foreach (var d in WeekDays)
+        {
+            foreach (var s in Slots)
+                allCells.Add(CellKey(DateOnly.Parse(d.DateIso), s.Id));
+        }
+
+        // When the plan aggregate hasn't been created yet (new week, no meals), use an
+        // empty plan so the unfilled-slot and expiring-stock rules still fire correctly.
+        var effectivePlan = plan ?? DomainMealPlan.Start(
+            Household,
+            WeekStart,
+            clock);
+
+        var today = LocalToday();
+        var insights = await planInsightsService.InspectAsync(
+            effectivePlan,
+            allCells,
+            weekTotalCost: WeekTotalCost,
+            budgetTarget: WeekBudgetTarget, // user-entered from tune popover (null when not provided)
+            today,
+            ct);
+
+        Insights = insights.Insights
+            .Select(i => new InsightCallout(i.Tone, i.Icon, i.Title, i.Body, i.ActionUrl))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Resolves the effective planning settings for the viewed week by merging the household
+    /// default with the per-week override. Populates WeekBudgetTarget and WeekPlanningWeights.
+    /// Called on every request path (GET + all OOB refreshes) so the budget chip and insights
+    /// survive reloads, navigation, and cell operations.
+    /// </summary>
+    private async Task LoadPlanningSettingsAsync(HouseholdId householdId, CancellationToken ct)
+    {
+        var settings = await planningSettingsRepo.FindByHouseholdAsync(householdId, ct);
+        var weekOverride = await weekOverrideRepo.FindAsync(householdId, WeekStart, ct);
+        var (budget, weights) = PlanningSettingsResolver.Resolve(settings, weekOverride);
+
+        WeekBudgetTarget = budget?.ToDecimal();
+        // The budget is a Money — keep its own currency for display (plantry-2x6e.2), independent of the
+        // household display currency the cost figures use.
+        WeekBudgetCurrency = budget?.Currency;
+        WeekPlanningWeights = weights;
+        HasWeekPlanningWeightsOverride = weekOverride?.WeightsOverride is not null;
+
+        // Household display currency for every bare-decimal cost figure on the page — resolved once here (the
+        // universal load path for GET + all OOB refreshes) and cached for the request by the accessor.
+        CurrentDisplayCurrency = await displayCurrency.GetAsync(ct);
+    }
+
+    private async Task LoadPendingProposalsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var storeKey = await SessionKeyAsync(WeekStart, ct);
+            var pending = await pendingProposalStore.GetAsync(storeKey, ct);
+            PendingProposals = pending.ToDictionary(
+                p => CellKey(p.Date, p.MealSlotId),
+                p => p);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Planner suggestions unavailable for {Week}.", WeekStart);
+            // Session may not be available in all contexts (e.g. non-session requests); degrade gracefully
+            PendingProposals = [];
+        }
+    }
+
+    /// <summary>
+    /// Computes rolled-up fulfillment/cost for all pending ghost cells (P3-6b, ADR-013 §4/§5)
+    /// using the pre-loaded <paramref name="enricher"/> (no further DB round-trips per ghost cell).
+    /// Best-effort: log failures and keep the ghost cell visible.
+    /// </summary>
+    private async Task LoadGhostEnrichmentsAsync(WeekBagEnricher enricher, CancellationToken ct)
+    {
+        GhostEnrichments = [];
+        if (PendingProposals.Count == 0) return;
+
+        var today = LocalToday();
+        foreach (var (key, proposal) in PendingProposals)
+        {
+            var enrichment = await BuildGhostEnrichmentFromBagAsync(enricher, proposal, today, ct);
+            if (enrichment is not null) GhostEnrichments[key] = enrichment;
+        }
+    }
+
+    /// <summary>
+    /// Computes ghost-cell enrichment from the pre-loaded bag (no further DB round-trips per ghost
+    /// cell — expansion, when needed, runs purely over already-loaded bag facts, ADR-021 rule 1).
+    /// Best-effort: returns null on an empty proposal or when no recipe facts are in the bag.
+    /// </summary>
+    private async Task<MealFulfillmentVm?> BuildGhostEnrichmentFromBagAsync(
+        WeekBagEnricher enricher, ProposedMeal pending, DateOnly today, CancellationToken ct)
+    {
+        if (pending.Dishes.Count == 0) return null;
+        try
+        {
+            int totalFulfillPct = 0;
+            bool hasExpiring = false;
+            decimal? totalCost = null;
+            bool anyPartial = false;
+            bool anyPriced = false;
+            bool anyUnpriced = false;
+
+            foreach (var dish in pending.Dishes)
+            {
+                var enr = await enricher.EnrichAsync(dish.RecipeId, dish.Servings, today, ct);
+                if (enr is null) continue;
+
+                totalFulfillPct += enr.FulfillmentPercent;
+                if (enr.HasExpiringIngredients) hasExpiring = true;
+                if (enr.TotalCost.HasValue)
+                {
+                    totalCost = (totalCost ?? 0m) + enr.TotalCost.Value;
+                    anyPriced = true;
+                    if (enr.CostIsPartial) anyPartial = true;
+                }
+                else
+                {
+                    anyUnpriced = true;
+                }
+            }
+
+            var dishCount = pending.Dishes.Count;
+            var avgFulfill = dishCount > 0 ? (int)Math.Round((double)totalFulfillPct / dishCount) : 0;
+
+            // Mirrors MealCost.Aggregate: partial when any dish has a partial cost OR when
+            // some dishes are priced and others are not (under-estimate of the true total).
+            var costIsPartial = anyPartial || (anyPriced && anyUnpriced);
+            return new MealFulfillmentVm(avgFulfill, hasExpiring, totalCost, costIsPartial);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Enrichment is best-effort — degrade gracefully if computation fails.
+            logger.LogWarning(ex,
+                "Ghost enrichment (bag path) failed for household {HouseholdId}, recipes {RecipeIds}; degrading to no-overlay",
+                tenant.HouseholdId,
+                string.Join(",", pending.Dishes.Select(d => d.RecipeId)));
+            return null;
+        }
+    }
+    private static List<DishSpec> BuildDishSpecsFromJson(List<DishJsonItem>? dishes)
+    {
+        if (dishes is null || dishes.Count == 0) return [];
+        var result = new List<DishSpec>(dishes.Count);
+        foreach (var d in dishes)
+        {
+            if (d is null || string.IsNullOrEmpty(d.Kind) || d.ItemId == Guid.Empty) throw new InvalidOperationException("A dish item is required.");
+            if (d.Kind.Equals("recipe", StringComparison.OrdinalIgnoreCase))
+            {
+                if (d.Servings is not >= 1 || d.Quantity.HasValue || d.UnitId.HasValue)
+                    throw new InvalidOperationException("Recipe dishes require integer servings only.");
+                result.Add(DishSpec.ForRecipe(d.ItemId, d.Servings.Value));
+            }
+            else if (d.Kind.Equals("product", StringComparison.OrdinalIgnoreCase))
+            {
+                if (d.Quantity is not > 0m || d.UnitId is not { } unitId || unitId == Guid.Empty || d.Servings.HasValue)
+                    throw new InvalidOperationException("Product dishes require a positive quantity and unit.");
+                result.Add(DishSpec.ForProduct(d.ItemId, d.Quantity.Value, unitId));
+            }
+            else
+            {
+                throw new InvalidOperationException("Unknown dish kind.");
+            }
+        }
+        return result;
+    }
+
+    private async Task<MealSlot?> GetSlotAsync(HouseholdId householdId, MealSlotId slotId, CancellationToken ct)
+    {
+        var config = await slotConfigRepo.FindByHouseholdAsync(householdId, ct);
+        return config?.Slots.FirstOrDefault(s => s.Id == slotId && s.IsActive);
+    }
+
+    private async Task<Guid> GetCurrentUserIdAsync(CancellationToken ct)
+    {
+        var user = await userManager.GetUserAsync(HttpContext.User);
+        return user is not null ? Guid.Parse(user.Id) : Guid.Empty;
+    }
+
+    private DateOnly LocalToday() => clock.ToLocalDate(clock.UtcNow);
+
+    private DateOnly DefaultWeekStart() => DomainMealPlan.NormalizeToMonday(LocalToday());
+
+    public static string CellKey(DateOnly date, MealSlotId slotId) => $"{date:yyyy-MM-dd}_{slotId.Value:N}";
+
+    public string RecipeName(Guid recipeId) =>
+        _recipeNameCache.GetValueOrDefault(recipeId, "Unknown recipe");
+
+    public sealed record DayColumn(string DayName, string DateLabel, string DateIso, bool IsToday);
+    public sealed record SlotRow(MealSlotId Id, string Label, List<Guid> DefaultAttendees);
+
+    /// <summary>
+    /// An advisory insight rendered in the planner rail. Tone: warn|info|good. Icon: sprite suffix.
+    /// ActionUrl: optional href for the callout's action link (e.g. "/Recipes?filter=use-soon").
+    /// </summary>
+    public sealed record InsightCallout(string Tone, string Icon, string Title, string Body, string? ActionUrl = null);
+
+    /// <summary>Per-meal fulfillment/cost enrichment for the grid cell (P3-4).</summary>
+    public sealed record MealFulfillmentVm(
+        int FulfillmentPercent,
+        bool HasExpiringIngredients,
+        decimal? TotalCost,
+        bool CostIsPartial);
+
+    public sealed record MealCellVm(
+        Guid MealId,
+        string? Note,
+        List<string> DishNames,
+        List<Guid> EffectiveAttendees,
+        MealFulfillmentVm? Enrichment = null,
+        /// <summary>Per-dish Cook-strip data (plantry-0eut): identity, kind, servings, done state.</summary>
+        List<MealCardDishVm>? Dishes = null,
+        /// <summary>True for a dish-based meal dated today or earlier — gates the Cook strip render.</summary>
+        bool ShowCookStrip = false,
+        /// <summary>
+        /// Attendee count for THIS meal — AttendeesOverride ?? slot default_attendees — carried onto
+        /// the Cook strip's deep-link as plantry-iejb's <c>eatingTonight</c> param (Cook.cshtml.cs),
+        /// the leftover-prefill subtraction seam. Zero for a meal with no resolvable slot/attendees.
+        /// </summary>
+        int EatingTonight = 0,
+        /// <summary>
+        /// True when this meal is dated exactly today (household-local) — gates the product-dish
+        /// Undo button (plantry-zcbx): Undo stays available all of today, never on a past date, even
+        /// though the strip itself (<see cref="ShowCookStrip"/>) renders for today-or-earlier.
+        /// </summary>
+        bool IsToday = false);
+
+    /// <summary>
+    /// Per-dish data for the Cook strip on _MealCard.cshtml (plantry-0eut): identity, name, servings,
+    /// and derived cooked/eaten state. <see cref="CookedAt"/> is null while the dish is pending; once
+    /// set the dish renders as done — a recipe dish's latest matching CookEvent's CookedAt, or a
+    /// product dish's latest net-consuming Inventory journal movement's OccurredAt.
+    /// </summary>
+    /// <param name="HasPhoto">
+    /// True when this dish resolves a renderable photo — a recipe dish with a stored photo
+    /// (plantry-tyvg), or (plantry-f4dt) a product dish whose <see cref="PhotoRecipeId"/> is set.
+    /// False for recipes with no photo and for product dishes with no inherited photo. Gates the
+    /// real <c>&lt;img&gt;</c> on the meal tile vs. the gradient placeholder.
+    /// </param>
+    public sealed record MealCardDishVm(
+        Guid DishId, DishKind Kind, Guid ItemId, string Name, int Servings, DateTimeOffset? CookedAt,
+        bool HasPhoto = false,
+        /// <summary>
+        /// The product's default unit's display code — null for a recipe dish, which keeps
+        /// rendering "servings" (plantry-ri26). "?" when a product dish's unit could not be resolved.
+        /// </summary>
+        string? UnitCode = null,
+        /// <summary>
+        /// True when consuming the planned quantity would leave a &lt;=10%-of-on-hand sliver
+        /// (plantry-yuy3, <see cref="Plantry.Planning.Domain.UseUpZone.IsInUseUpZone"/>) — computed
+        /// once, at render time, in <c>LoadWeekAsync</c>. Always false for a recipe dish, an already-
+        /// eaten dish, or a dish outside the cook strip's today-or-earlier window. Gates which handler
+        /// the Eat button itself posts to: true wires it to <c>OnGetEatSheetAsync</c> (opens the confirm
+        /// sheet) instead of <c>OnPostEatAsync</c> (direct one-tap consume) — see _MealCard.cshtml.
+        /// </summary>
+        bool NeedsEatConfirm = false,
+        /// <summary>
+        /// plantry-f4dt: for a product dish (<see cref="DishKind.Product"/>) whose product is the sole
+        /// declared cook-yield of a recipe that has a stored photo, the id of that recipe — the meal
+        /// card resolves its photo via the same <c>/Recipes/{id}?handler=Photo</c> endpoint a recipe
+        /// dish uses, never a duplicated copy. Null for a recipe dish (use <see cref="ItemId"/>
+        /// instead) and for a product dish with zero/multiple producer-recipes or a photo-less sole
+        /// producer. Distinct from <see cref="ItemId"/>, which stays the product id for a product
+        /// dish (consumed elsewhere, e.g. the Eat handler's <c>hit.Dish.ItemId</c>).
+        /// </summary>
+        Guid? PhotoRecipeId = null,
+        /// <summary>
+        /// <see cref="CookedAt"/> resolved to a clock-local "h:mm tt" display string (missing-seam:iclock-web)
+        /// — null while the dish is pending. <c>_MealCard.cshtml</c> is a DI-less partial, so this is
+        /// precomputed here (alongside <see cref="NeedsEatConfirm"/>) rather than converted in the view.
+        /// </summary>
+        string? CookedAtLocalTime = null,
+        /// <summary>
+        /// plantry-vqa7: for a done product dish whose journal movements all shared one unit, the
+        /// amount ACTUALLY consumed (<see cref="DishCookStatus.ConsumedQuantity"/>) — the done row
+        /// renders this instead of the planned <see cref="Servings"/>. Null for a recipe dish (always,
+        /// "Cooked · N srv" keeps rendering planned Servings) and for a mixed-unit product dish (the
+        /// done row then shows no quantity at all rather than a number that could be wrong).
+        /// </summary>
+        decimal? ConsumedQuantity = null,
+        /// <summary>
+        /// The display code <see cref="ConsumedQuantity"/> is denominated in — set exactly when
+        /// <see cref="ConsumedQuantity"/> is. "?" when the unit id could not be resolved.
+        /// </summary>
+        string? ConsumedUnitCode = null,
+        /// <summary>Explicit planned product quantity; null for recipe dishes.</summary>
+        decimal? Quantity = null,
+        /// <summary>Explicit planned product unit; null for recipe dishes.</summary>
+        Guid? UnitId = null,
+        bool HasResolvedRecipeName = false)
+    {
+    }
+
+    /// <summary>
+    /// View model for the Eat confirm sheet (plantry-yuy3, _EatSheet.cshtml) — the product-dish
+    /// counterpart to Cook's "use it up" affordance. <see cref="Quantity"/> is the planned quantity,
+    /// prefilled and editable (clamped client-side to <see cref="OnHand"/>); confirming posts
+    /// <see cref="OnPostEatConfirmAsync"/> with whatever quantity the user settles on.
+    /// </summary>
+    public sealed record EatSheetVm(
+        Guid PlannedDishId, string DateIso, Guid SlotId, string CellId, string? Week,
+        string ProductName, decimal Quantity, decimal OnHand, string UnitCode);
+
+    public sealed record MealEditorVm(
+        Guid? MealId,
+        DateOnly Date,
+        string SlotLabel,
+        List<Guid> SlotDefaultAttendees,
+        List<Guid>? AttendeesOverride,
+        string? Note,
+        List<EditorDishVm> Dishes,
+        bool IsEditing,
+        /// <summary>
+        /// Server-computed initial rollup for the editor footer. Populated when opening an
+        /// existing dish-based meal so the footer is meaningful on open (ADR-013 §4/§5 —
+        /// the deleted client 'roll' getter used to compute this; now the server does it).
+        /// Null when creating a new meal or when editing a note-only meal.
+        /// </summary>
+        int? InitialFulfillmentPercent = null,
+        decimal? InitialTotalCost = null,
+        bool InitialCostIsPartial = false);
+
+    public sealed record EditorDishVm(
+        DishKind Kind, Guid ItemId, string Name, int Servings, int Ordinal,
+        int? FulfillmentPercent = null, decimal? CostPerServing = null, bool HasPhoto = false,
+        /// <summary>
+        /// The product's default unit's display code — null for a recipe dish (plantry-ri26).
+        /// </summary>
+        string? UnitCode = null,
+        decimal? Quantity = null,
+        Guid? UnitId = null,
+        IReadOnlyList<MealPlanUnitOption>? UnitOptions = null,
+        string? Dimension = null);
+
+    public sealed record EditorRollupVm(
+        bool IsNote,
+        bool HasDishes,
+        int? FulfillmentPercent = null,
+        decimal? TotalCost = null,
+        bool CostIsPartial = false,
+        /// <summary>Household display currency for the est. cost figure (plantry-2x6e.2).</summary>
+        string DisplayCurrency = "USD");
+    /// <summary>A typed dish item in a JSON island request.</summary>
+    public sealed class DishJsonItem
+    {
+        public string Kind { get; set; } = "recipe";
+        public Guid ItemId { get; set; }
+        public int? Servings { get; set; }
+        public decimal? Quantity { get; set; }
+        public Guid? UnitId { get; set; }
+    }
+
+    public sealed class AssignJsonInput
+    {
+        public string Date { get; set; } = "";
+        public Guid SlotId { get; set; }
+        public string Mode { get; set; } = "dishes";
+        public string? Note { get; set; }
+        public List<DishJsonItem>? Dishes { get; set; }
+        public List<Guid>? Att { get; set; }
+        public bool AttendeesOverridden { get; set; }
+        public Guid? MealId { get; set; }
+    }
+
+    public sealed class RollupJsonInput
+    {
+        public string Mode { get; set; } = "dishes";
+        public List<DishJsonItem>? Dishes { get; set; }
+    }
+}

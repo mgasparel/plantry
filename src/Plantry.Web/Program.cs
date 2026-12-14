@@ -756,6 +756,10 @@ builder.Services.AddScoped<RecipeBrowseService>();
 builder.Services.AddScoped<RecipeDetailService>();
 builder.Services.AddScoped<RecipeEditorService>();
 builder.Services.AddScoped<CookSessionService>();
+builder.Services.AddScoped<MealPlanService>();
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter<DishKind>(
+        System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
 
 // Per-user recipe ratings (plantry-zlwp.1, epic plantry-zlwp): upsert/clear commands over the
 // RecipeRating aggregate, and the per-member breakdown query for the rating popover/Details summary.

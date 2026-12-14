@@ -10,6 +10,8 @@
 @await Html.PartialAsync("_MealCell", Model.Cell)
 @await Html.PartialAsync("_PlanRail", Model.Rail)
 @await Html.PartialAsync("_PlanBarNav", Model.BarNav)
+@await Html.PartialAsync("_ShopButton", Model.Shop)
+@await Html.PartialAsync("_PendingBar", Model.Planner, new ViewDataDictionary(ViewData) { ["PendingOob"] = true })
 @if (Model.CloseSheet)
 {
     @* plantry-yuy3: OnPostEatConfirmAsync's form targets the cell directly (not #sheet-host, which

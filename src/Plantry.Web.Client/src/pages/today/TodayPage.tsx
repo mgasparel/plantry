@@ -27,9 +27,9 @@ function MealSlotRow({ slot }: { slot: TodayMealSlotDto }) {
           <span className={uiStyles.eyebrow}>{slot.slotLabel}</span>
           <span className={uiStyles.hint}>Nothing planned yet</span>
         </div>
-        <a href="/MealPlan" className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}>
+        <Link to="/meal-plan" className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}>
           Plan a meal
-        </a>
+        </Link>
       </div>
     );
   }
@@ -123,12 +123,12 @@ function MealSlotRow({ slot }: { slot: TodayMealSlotDto }) {
             Cook
           </Link>
         ) : (
-          <a
-            href="/MealPlan"
+          <Link
+            to="/meal-plan"
             className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
           >
             View plan
-          </a>
+          </Link>
         )}
       </div>
     </div>
@@ -161,9 +161,9 @@ export function TodayPage() {
               <Link to="/pantry" className={`${uiStyles.btn} ${uiStyles.btnSecondary}`}>
                 Pantry
               </Link>
-              <a href="/MealPlan" className={`${uiStyles.btn} ${uiStyles.btnPrimary}`}>
+              <Link to="/meal-plan" className={`${uiStyles.btn} ${uiStyles.btnPrimary}`}>
                 Weekly plan
-              </a>
+              </Link>
             </>
           ) : null
         }
@@ -201,13 +201,13 @@ export function TodayPage() {
                 Add your household favourites and see what you can cook with what you have.
               </span>
             </Link>
-            <a href="/MealPlan" className={uiStyles.hubCard}>
+            <Link to="/meal-plan" className={uiStyles.hubCard}>
               <span className={uiStyles.eyebrow}>Step 3</span>
               <span className={uiStyles.hubCardTitle}>Plan your week</span>
               <span className={uiStyles.hubCardDesc}>
                 Build a weekly plan and generate a shopping list for what&apos;s missing.
               </span>
-            </a>
+            </Link>
           </div>
         </Card>
       )}
@@ -260,12 +260,12 @@ export function TodayPage() {
                   ) : null
                 }
                 headerActions={
-                  <a
-                    href="/MealPlan"
+                  <Link
+                    to="/meal-plan"
                     className={`${uiStyles.btn} ${uiStyles.btnSecondary} ${uiStyles.btnSm}`}
                   >
                     Open weekly plan
-                  </a>
+                  </Link>
                 }
                 flush
               >

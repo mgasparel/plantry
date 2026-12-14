@@ -1,4 +1,4 @@
-@model Plantry.Web.Pages.MealPlan.IndexModel
+@model Plantry.Web.MealPlanning.MealPlanService
 
 @if (!Model.HasSlots)
 {
@@ -123,20 +123,20 @@ else
                 @foreach (var day in Model.WeekDays)
                 {
                     var cellDate = DateOnly.Parse(day.DateIso);
-                    var key = Plantry.Web.Pages.MealPlan.IndexModel.CellKey(cellDate, slot.Id);
+                    var key = Plantry.Web.MealPlanning.MealPlanService.CellKey(cellDate, slot.Id);
                     var meals = Model.MealsByCell.GetValueOrDefault(key) ?? [];
                     var pending = Model.PendingProposals.GetValueOrDefault(key);
 
                     // Resolve ghost dish names + rolled-up enrichment for the full-grid render so the
                     // delegated _MealCell shows the same "% in pantry · $cost" the fragment swap does.
                     List<string>? ghostDishNames = null;
-                    Plantry.Web.Pages.MealPlan.IndexModel.MealFulfillmentVm? ghostEnr = null;
+                    Plantry.Web.MealPlanning.MealPlanService.MealFulfillmentVm? ghostEnr = null;
                     if (pending is not null)
                     {
                         ghostDishNames = new List<string>();
                         foreach (var d in pending.Dishes.OrderBy(x => x.Ordinal))
                         {
-                            ghostDishNames.Add(await Plantry.Web.Pages.MealPlan.IndexModel.ResolveRecipeName(d.RecipeId, Model));
+                            ghostDishNames.Add(Model.RecipeName(d.RecipeId));
                         }
                         ghostEnr = Model.GhostEnrichments.GetValueOrDefault(key);
                     }
@@ -163,9 +163,6 @@ else
         DisplayCurrency: Model.CurrentDisplayCurrency))
 
     @* Pending bar — visible when there are staged AI suggestions *@
-    @if (Model.PendingCount > 0)
-    {
-        @await Html.PartialAsync("_PendingBar", Model)
-    }
+    @await Html.PartialAsync("_PendingBar", Model)
     </div>
 }
