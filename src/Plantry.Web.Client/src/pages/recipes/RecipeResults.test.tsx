@@ -211,7 +211,13 @@ it('keeps data aligned and tag and rating actions independent in both layouts', 
     within(soupRow)
       .getAllByRole('cell')
       .map((c) => c.textContent),
-  ).toEqual(['50%1 of 2 in stock', '—', '—', '—', '4']);
+  ).toEqual([
+    'Pantry match50%1 of 2 in stock',
+    'Cost per serving—',
+    'Cook time—',
+    'Rating—',
+    'Serves4',
+  ]);
   expect(within(stewRow).getByRole('link')).toHaveAttribute('href', '/recipes/stew');
   expect(stewRow.querySelector('img')).toHaveAttribute('src', '/api/v1/recipes/stew/photo');
   expect(stewRow).toHaveTextContent('≥ ');

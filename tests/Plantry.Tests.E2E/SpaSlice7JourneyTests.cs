@@ -112,6 +112,21 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         var row = table.GetByRole(AriaRole.Row).Filter(new() { Has = Link("Tomato sauce") });
         await row.Locator("summary").ClickAsync();
         await Expect(row.GetByText("You · 4")).ToBeVisibleAsync();
+        foreach (var width in new[] { 320, 390 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            await row.ScrollIntoViewIfNeededAsync();
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            await Expect(row.GetByRole(AriaRole.Rowheader)).ToBeInViewportAsync(new() { Ratio = 1 });
+            var fields = row.GetByRole(AriaRole.Cell);
+            var labels = new[] { "Pantry match", "Cost per serving", "Cook time", "Rating", "Serves" };
+            for (var i = 0; i < labels.Length; i++)
+            {
+                await Expect(fields.Nth(i)).ToBeInViewportAsync(new() { Ratio = 1 });
+                await Expect(fields.Nth(i).GetByText(labels[i], new() { Exact = true })).ToBeVisibleAsync();
+            }
+        }
+        await page.SetViewportSizeAsync(1280, 900);
         var serves = row.GetByRole(AriaRole.Cell).Last;
         await serves.ScrollIntoViewIfNeededAsync();
         var box = await serves.BoundingBoxAsync();
