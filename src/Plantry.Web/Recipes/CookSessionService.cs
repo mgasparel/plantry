@@ -65,7 +65,7 @@ public sealed class CookSessionService(
             .ToList();
         var unitCodes = await catalog.ResolveUnitCodesAsync(unitIds, ct);
 
-        // Resolve variant product names and unit codes.
+        // Resolve variant names and the source unit IDs used to convert stock to the recipe unit.
         var variantIds = catalogById.Values
             .Where(p => p.IsParent)
             .SelectMany(p => p.VariantProductIds)
@@ -103,12 +103,6 @@ public sealed class CookSessionService(
             ? await catalog.ResolveUnitCodesAsync(stockUnitIds, ct)
             : new Dictionary<Guid, string>();
 
-        // Unit codes for variant products.
-        var variantUnitIds = variantDefaultUnits.Values.Distinct().ToList();
-        var variantUnitCodes = variantUnitIds.Count > 0
-            ? await catalog.ResolveUnitCodesAsync(variantUnitIds, ct)
-            : new Dictionary<Guid, string>();
-
         // Substitution (plantry-aqpa.3, C11 amendment): batch-resolve one-hop edges targeting any of this
         // recipe's line products, plus the catalog/stock facts needed to price each substitute's own
         // available stock and the ratio-converted deduction amount. Kept as an independent block (not
@@ -132,7 +126,7 @@ public sealed class CookSessionService(
 
         var renderContext = new CookRenderContext(
             catalogById, unitCodes, variantSummaries, variantDefaultUnits,
-            stockById, stockUnitCodes, variantUnitCodes,
+            stockById, stockUnitCodes,
             substitutionsByTarget, subCatalogById, subStockById, subVariantSummaries, subStockUnitCodes);
 
         // Inclusion group metadata (sub name + effective servings) via a household-scoped walk of the
@@ -390,10 +384,6 @@ public sealed class CookSessionService(
                     if (conv.IsSuccess) variantAvailableInIngUnit = conv.Value;
                 }
 
-                var variantUnitCode = ctx.VariantDefaultUnits.TryGetValue(variantId, out var vUnitId)
-                    ? ctx.VariantUnitCodes.GetValueOrDefault(vUnitId)
-                    : unitCode;
-
                 // FEFO best-selection: prefer in-stock (available >= required), then by highest available.
                 if (isCompatible && variantAvailableInIngUnit > bestAvailable)
                 {
@@ -405,7 +395,7 @@ public sealed class CookSessionService(
                     VariantId: variantId,
                     VariantName: variantName,
                     AvailableQuantity: variantAvailableInIngUnit,
-                    UnitCode: variantUnitCode ?? unitCode,
+                    UnitCode: unitCode, // available quantity was converted to the ingredient unit above
                     IsCompatible: isCompatible,
                     IsAutoSelected: false)); // filled in below
             }
@@ -836,7 +826,6 @@ public sealed class CookSessionService(
         IReadOnlyDictionary<Guid, Guid> VariantDefaultUnits,
         IReadOnlyDictionary<Guid, Plantry.Recipes.Application.ProductStock> StockById,
         IReadOnlyDictionary<Guid, string> StockUnitCodes,
-        IReadOnlyDictionary<Guid, string> VariantUnitCodes,
         IReadOnlyDictionary<Guid, IReadOnlyList<SubstitutionEdge>> SubstitutionsByTarget,
         IReadOnlyDictionary<Guid, CatalogProduct> SubCatalogById,
         IReadOnlyDictionary<Guid, Plantry.Recipes.Application.ProductStock> SubStockById,

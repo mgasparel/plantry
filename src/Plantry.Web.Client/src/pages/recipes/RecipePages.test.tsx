@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { recipeApi, type CookLine } from '../../api/slice7';
-import { initialRows, assembleDraft } from './RecipeEditorPage';
+import { initialRows, assembleDraft, placeRow } from './RecipeEditorPage';
 import { cookChanges, useUpZone, RecipeCookPage } from './RecipeCookPage';
 import { scaledAmount } from './RecipeShared';
 
@@ -59,6 +59,34 @@ describe('Recipe authoring', () => {
     ]);
     expect(draft.inclusions).toMatchObject([{ ordinal: 1, subRecipeId: 'sauce', servings: 2 }]);
   });
+  it('moves ingredients and inclusions into the target section and preserves siblings on reload', () => {
+    const rows = initialRows({
+      lines: [
+        { ordinal: 0, productId: 'salt', groupHeading: 'Sauce' },
+        { ordinal: 2, productId: 'oil', groupHeading: 'Filling' },
+        { ordinal: 3, productId: 'herbs', groupHeading: 'Filling' },
+        { ordinal: 4, productId: 'water', groupHeading: null },
+      ],
+      inclusions: [{ ordinal: 1, subRecipeId: 'broth', groupHeading: 'Sauce', servings: 2 }],
+    });
+    const moved = placeRow(rows, 'line-0', 'line-2', false);
+    const result = placeRow(moved, 'included-0', 'line-2', true);
+    const draft = assembleDraft({}, result);
+    expect(draft.lines).toMatchObject([
+      { ordinal: 0, productId: 'water' },
+      { ordinal: 1, productId: 'oil', groupHeading: 'Filling' },
+      { ordinal: 2, productId: 'salt', groupHeading: 'Filling' },
+      { ordinal: 3, productId: 'herbs', groupHeading: 'Filling' },
+    ]);
+    expect(draft.inclusions).toMatchObject([
+      { ordinal: 4, subRecipeId: 'broth', groupHeading: 'Filling' },
+    ]);
+    expect(assembleDraft({}, initialRows(draft))).toEqual(draft);
+    const ungrouped = placeRow(result, 'included-0', 'line-3', false);
+    expect(assembleDraft({}, ungrouped).inclusions).toMatchObject([
+      { ordinal: 0, groupHeading: '' },
+    ]);
+  });
   it('shows common kitchen fractions without losing unsupported amounts', () => {
     expect(scaledAmount(1.5, true)).toBe('1½');
     expect(scaledAmount(1.5, false)).toBe('1.5');
@@ -66,7 +94,59 @@ describe('Recipe authoring', () => {
   });
 });
 
+function renderCook(lines: CookLine[]) {
+  vi.spyOn(recipeApi, 'cook').mockResolvedValue({
+    units: [],
+    cook: {
+      recipeId: 'soup',
+      recipeName: 'Soup',
+      desiredServings: 2,
+      defaultServings: 2,
+      scale: 1,
+      lines,
+      inclusionGroups: [],
+      yield: {
+        productName: 'Soup',
+        unitCode: 'servings',
+        suggestedQuantity: 1,
+        hasDeclaredYield: true,
+        prefillHint: 'Eating one',
+      },
+    },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/recipes/soup/cook?plannedDishId=dish&eatingTonight=1']}>
+        <Routes>
+          <Route path="/recipes/:id/cook" element={<RecipeCookPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 describe('Cooking', () => {
+  it('labels converted variant stock with its recipe unit in the picker', async () => {
+    renderCook([
+      {
+        ...line,
+        isParent: true,
+        productName: 'Plant Milk',
+        isUseUpEligible: false,
+        variantOptions: [
+          {
+            variantId: 'oat',
+            variantName: 'Oat Milk',
+            availableQuantity: 1000,
+            unitCode: 'g',
+            isCompatible: true,
+            isAutoSelected: true,
+          },
+        ],
+      },
+    ]);
+    expect(await screen.findByRole('option', { name: 'Oat Milk · 1000 g' })).toBeEnabled();
+  });
   it('skips whole descendants, preserves similarly named siblings and scopes repeated ingredients', () => {
     const { count, changes } = cookChanges(
       [line, nested('a'), nested('a/b'), nested('aa'), nested('c')],
@@ -95,35 +175,8 @@ describe('Cooking', () => {
     expect(useUpZone(5, 5)).toBe(false);
   });
   it('can undo use-up, caps quantity at stock, and submits the planned dish with leftovers', async () => {
-    vi.spyOn(recipeApi, 'cook').mockResolvedValue({
-      units: [],
-      cook: {
-        recipeId: 'soup',
-        recipeName: 'Soup',
-        desiredServings: 2,
-        defaultServings: 2,
-        scale: 1,
-        lines: [line],
-        inclusionGroups: [],
-        yield: {
-          productName: 'Soup',
-          unitCode: 'servings',
-          suggestedQuantity: 1,
-          hasDeclaredYield: true,
-          prefillHint: 'Eating one',
-        },
-      },
-    });
+    renderCook([line]);
     const confirm = vi.spyOn(recipeApi, 'confirm').mockRejectedValue(new Error('Pantry changed'));
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter initialEntries={['/recipes/soup/cook?plannedDishId=dish&eatingTonight=1']}>
-          <Routes>
-            <Route path="/recipes/:id/cook" element={<RecipeCookPage />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
     fireEvent.click(await screen.findByText('Use it up'));
     fireEvent.click(screen.getByText(/Using all 10/));
     const input = screen.getByLabelText('Use Basil') as HTMLInputElement;

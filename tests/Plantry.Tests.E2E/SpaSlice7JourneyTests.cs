@@ -69,6 +69,27 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await page.GotoAsync($"{appHost.BaseUrl}/app/pantry");
         await Expect(page.GetByText("Soup", new() { Exact = false }).First).ToBeVisibleAsync();
 
+        // Moving an inclusion into the filling must persist its new heading and shared ordinal.
+        await page.GotoAsync(soup + "/edit");
+        await page.GetByLabel("Section", new() { Exact = true }).FillAsync("Sauce");
+        await Button("Create product").ClickAsync();
+        await page.GetByLabel("Product name").FillAsync("Carrot");
+        await SelectAsync("Stock unit", "ea");
+        var sections = page.GetByLabel("Section", new() { Exact = true });
+        await sections.First.FillAsync("Filling");
+        var ingredient = page.GetByRole(AriaRole.Region, new() { Name = "Recipe row 1" });
+        var inclusion = page.GetByRole(AriaRole.Region, new() { Name = "Recipe row 2" });
+        await inclusion.Locator("[draggable=true]").DragToAsync(ingredient.Locator("[draggable=true]"));
+        await Expect(ingredient.GetByLabel("Included servings")).ToBeVisibleAsync();
+        await Expect(sections.First).ToHaveValueAsync("Filling");
+        await Button("Save recipe").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Filling" })).ToBeVisibleAsync();
+        await Link("Edit recipe").ClickAsync();
+        await page.ReloadAsync();
+        await Expect(ingredient.GetByLabel("Included servings")).ToBeVisibleAsync();
+        await Expect(sections.First).ToHaveValueAsync("Filling");
+        await Expect(sections.Last).ToHaveValueAsync("Filling");
+
         await page.GotoAsync(sauce);
         await Expect(Button("Rate 4 stars")).ToHaveAttributeAsync("aria-pressed", "true");
         await Button("Archive recipe").ClickAsync();

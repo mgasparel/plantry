@@ -2,7 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
+using Plantry.SharedKernel;
 using Plantry.Tests.Web.Infrastructure;
 using Plantry.Web.Api;
 
@@ -100,6 +105,51 @@ public sealed class Slice7ApiTests
 
         Assert.Equal(originalPhoto, factory.Recipe.Photo!.Content);
         Assert.Equal("Tomato Pasta", (await client.GetFromJsonAsync<RecipeDetailResponse>(url))!.Name);
+    }
+
+    [Fact]
+    public async Task Cook_variant_shows_one_kilogram_of_stock_as_one_thousand_grams_in_the_recipe_unit()
+    {
+        using var fixture = new CookInclusionFactory();
+        var oat = CookInclusionFixture.OatMilkId;
+        var kg = Guid.NewGuid();
+        var products = new Dictionary<Guid, CatalogProduct>(CookInclusionFixture.Products());
+        products[oat] = products[oat] with { DefaultUnitId = kg };
+        var stock = new Dictionary<Guid, ProductStock>(CookInclusionFixture.Stock())
+        {
+            [oat] = new(oat, 1m, kg, null),
+        };
+        var codes = new Dictionary<Guid, string>(CookInclusionFixture.UnitCodes()) { [kg] = "kg" };
+        using var factory = fixture.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ICatalogProductReader>();
+            services.AddSingleton<ICatalogProductReader>(new FakeCookCatalogReader(products, codes));
+            services.RemoveAll<IInventoryStockReader>();
+            services.AddSingleton<IInventoryStockReader>(new FakeCookStockReader(stock));
+            services.RemoveAll<IUnitConverter>();
+            services.AddSingleton<IUnitConverter>(new KilogramConverter(kg));
+        }));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, CookInclusionFixture.HouseholdAId.ToString());
+
+        var result = await client.GetFromJsonAsync<RecipeCookResponse>($"/api/v1/recipes/{fixture.RecipeId}/cook");
+        Assert.NotNull(result);
+        var variant = result.Cook.InclusionGroups.SelectMany(g => g.Lines)
+            .SelectMany(l => l.VariantOptions).Single(v => v.VariantId == oat);
+        Assert.True(variant.IsCompatible);
+        Assert.Equal(1000m, variant.AvailableQuantity);
+        Assert.Equal("g", variant.UnitCode);
+    }
+
+    private sealed class KilogramConverter(Guid kg) : IUnitConverter
+    {
+        private readonly FakeCookUnitConverter _fallback = new();
+
+        public Task<Result<decimal>> ConvertAsync(
+            Guid productId, decimal amount, Guid fromUnitId, Guid toUnitId, CancellationToken ct = default) =>
+            fromUnitId == kg && toUnitId == CookInclusionFixture.GramUnitId
+                ? Task.FromResult(Result<decimal>.Success(amount * 1000m))
+                : _fallback.ConvertAsync(productId, amount, fromUnitId, toUnitId, ct);
     }
 
     private static async Task AddCsrfAsync(HttpClient client, RecipeDetailFragmentFactory factory)

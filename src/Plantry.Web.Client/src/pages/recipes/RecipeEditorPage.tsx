@@ -13,6 +13,38 @@ type Draft = Schema['RecipeEditInput'];
 type Inclusion = Schema['InclusionRowInput'];
 type Row = { key: string; line: EditorLine } | { key: string; inclusion: Inclusion };
 
+function sectionOf(row: Row) {
+  return ('line' in row ? row.line : row.inclusion).groupHeading?.trim() ?? '';
+}
+
+function inSection(row: Row, groupHeading: string): Row {
+  return 'line' in row
+    ? { ...row, line: { ...row.line, groupHeading } }
+    : { ...row, inclusion: { ...row.inclusion, groupHeading } };
+}
+
+// Details displays ungrouped rows first and then sections in first-appearance order.
+// Group the union of ingredients and included recipes before assigning their shared ordinals.
+function sectionOrder(rows: Row[]) {
+  const sections = new Map<string, Row[]>([['', []]]);
+  for (const row of rows) {
+    const heading = sectionOf(row);
+    const section = sections.get(heading);
+    if (section) section.push(row);
+    else sections.set(heading, [row]);
+  }
+  return Array.from(sections.values()).flat();
+}
+
+export function placeRow(rows: Row[], sourceKey: string, targetKey: string, after: boolean) {
+  const source = rows.find((row) => row.key === sourceKey);
+  const target = rows.find((row) => row.key === targetKey);
+  if (!source || !target || source === target) return rows;
+  const rest = rows.filter((row) => row !== source);
+  rest.splice(rest.indexOf(target) + (after ? 1 : 0), 0, inSection(source, sectionOf(target)));
+  return sectionOrder(rest);
+}
+
 export function initialRows(input: Draft): Row[] {
   const ingredients = (input.lines ?? []).map((line, i) => ({ key: 'line-' + i, line }));
   const inclusions = (input.inclusions ?? []).map((inclusion, i) => ({
@@ -20,13 +52,13 @@ export function initialRows(input: Draft): Row[] {
     inclusion,
   }));
   const ordinal = (r: Row) => Number(('line' in r ? r.line : r.inclusion).ordinal ?? 0);
-  return [...ingredients, ...inclusions].sort((a, b) => ordinal(a) - ordinal(b));
+  return sectionOrder([...ingredients, ...inclusions].sort((a, b) => ordinal(a) - ordinal(b)));
 }
 
 export function assembleDraft(input: Draft, rows: Row[]): Draft {
   const lines: EditorLine[] = [];
   const inclusions: Inclusion[] = [];
-  rows.forEach((row, ordinal) => {
+  sectionOrder(rows).forEach((row, ordinal) => {
     if ('line' in row) {
       const line = { ...row.line, ordinal };
       if (line.conversionLeftAmount != null && line.conversionRightAmount != null) {
@@ -63,7 +95,7 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
   const [input, update] = useState(editor.input);
   const [photo, setPhoto] = useState<File>();
   const [rows, setRows] = useState(() => initialRows(editor.input));
-  const [dragging, setDragging] = useState<number>();
+  const [dragging, setDragging] = useState<string>();
   const [include, setInclude] = useState(false);
   const [search, setSearch] = useState('');
   const term = useDebounced(search);
@@ -90,21 +122,18 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
   const gaps = save.error instanceof ApiError ? save.error.problem?.ordinals : null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    setRows(sectionOrder(rows));
     if (!save.isPending) save.mutate();
   };
-  const move = (from: number, to: number) => {
-    const next = [...rows];
-    const [row] = next.splice(from, 1);
-    if (!row) return;
-    next.splice(to, 0, row);
-    setRows(next);
+  const move = (sourceKey: string, target: Row | undefined, after: boolean) => {
+    if (target) setRows((prev) => placeRow(prev, sourceKey, target.key, after));
   };
   const servingsChanged = !!id && Number(input.defaultServings) !== Number(editor.originalServings);
   function addLine(create: boolean) {
     const line: EditorLine = create
       ? { newStapleName: '', newIsTracked: true, quantity: 1 }
       : { quantity: 1 };
-    setRows([...rows, { key: crypto.randomUUID(), line }]);
+    setRows(sectionOrder([...rows, { key: crypto.randomUUID(), line }]));
   }
   return (
     <form onSubmit={submit} className={css.stack}>
@@ -206,7 +235,10 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
-                    if (dragging != null) move(dragging, i);
+                    if (dragging != null) {
+                      const { top, height } = e.currentTarget.getBoundingClientRect();
+                      move(dragging, row, e.clientY >= top + height / 2);
+                    }
                     setDragging(undefined);
                   }}
                 >
@@ -216,7 +248,7 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
                       draggable
                       onDragStart={(e) => {
                         e.dataTransfer.setData('text/plain', row.key);
-                        setDragging(i);
+                        setDragging(row.key);
                       }}
                       onDragEnd={() => setDragging(undefined)}
                     >
@@ -226,7 +258,7 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
                       type="button"
                       className={ghost}
                       disabled={!i}
-                      onClick={() => move(i, i - 1)}
+                      onClick={() => move(row.key, rows[i - 1], false)}
                       aria-label="Move up"
                     >
                       ↑
@@ -235,7 +267,7 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
                       type="button"
                       className={ghost}
                       disabled={i === rows.length - 1}
-                      onClick={() => move(i, i + 1)}
+                      onClick={() => move(row.key, rows[i + 1], true)}
                       aria-label="Move down"
                     >
                       ↓
@@ -255,12 +287,7 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
                       value={item.groupHeading ?? ''}
                       placeholder="Optional section heading"
                       onChange={(e) => {
-                        const groupHeading = e.target.value;
-                        replace(
-                          'line' in row
-                            ? { ...row, line: { ...row.line, groupHeading } }
-                            : { ...row, inclusion: { ...row.inclusion, groupHeading } },
-                        );
+                        replace(inSection(row, e.target.value));
                       }}
                     />
                   </label>
@@ -328,18 +355,20 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
                     type="button"
                     className={secondary}
                     onClick={() => {
-                      setRows([
-                        ...rows,
-                        {
-                          key: crypto.randomUUID(),
-                          inclusion: {
-                            subRecipeId: opt.id,
-                            subName: opt.name,
-                            subDefaultServings: opt.defaultServings,
-                            servings: opt.defaultServings,
+                      setRows(
+                        sectionOrder([
+                          ...rows,
+                          {
+                            key: crypto.randomUUID(),
+                            inclusion: {
+                              subRecipeId: opt.id,
+                              subName: opt.name,
+                              subDefaultServings: opt.defaultServings,
+                              servings: opt.defaultServings,
+                            },
                           },
-                        },
-                      ]);
+                        ]),
+                      );
                       setInclude(false);
                       setSearch('');
                     }}
