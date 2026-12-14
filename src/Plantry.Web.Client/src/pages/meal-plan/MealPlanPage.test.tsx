@@ -164,4 +164,43 @@ describe('Meal plan', () => {
       expect(screen.getByText('Shop for week').hasAttribute('disabled')).toBe(true),
     );
   });
+  it('opens the Use soon filter from the expiring ingredient insight', async () => {
+    setup({
+      ...base,
+      insights: [
+        {
+          title: 'Expiring soon',
+          body: 'Use your carrots',
+          tone: 'warn',
+          icon: 'clock',
+          actionUrl: '/Recipes?filter=use-soon',
+        },
+      ],
+    });
+    fireEvent.click(await screen.findByText('Plan insights (1)'));
+    expect(screen.getByText('View recipes').getAttribute('href')).toBe('/recipes?soon=true');
+  });
+  it.each([
+    ['0.0001', 100, 0.001],
+    ['200', 100, 100],
+    ['25.1239', 100, 25.124],
+    ['200', 100.1239, 100.123],
+  ] as const)(
+    'bounds edited quantity %s for stock %s before sending',
+    async (value, onHand, expected) => {
+      const fetch = setup({ ...base, cells: [{ ...cell, meals: [meal] }], canShop: true });
+      fetch.mockResolvedValueOnce(
+        Response.json({ productName: 'Rice', quantity: 90, onHand, unitCode: 'g' }),
+      );
+      fireEvent.click(await screen.findByText('Eat'));
+      const input = await screen.findByLabelText('Amount eaten (g)');
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+      expect((input as HTMLInputElement).value).toBe(String(expected));
+      fetch.mockResolvedValueOnce(Response.json(base));
+      fireEvent.click(screen.getByText('Confirm eat'));
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+      expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ quantity: expected });
+    },
+  );
 });

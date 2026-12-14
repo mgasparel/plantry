@@ -315,13 +315,24 @@ public sealed class MealPlanService(
             return new(false, null);
 
         var user = await GetCurrentUserIdAsync(ct);
-        if (undo)
+        try
         {
-            await eatWriter.UndoEatAsync(dishId, hit.Dish.ItemId, hit.Dish.Quantity.Value, unit, user, ct);
-            return new(true, null);
+            if (undo)
+            {
+                await eatWriter.UndoEatAsync(dishId, hit.Dish.ItemId, hit.Dish.Quantity.Value, unit, user, ct);
+                return new(true, null);
+            }
+            var consumed = await eatWriter.EatAsync(dishId, hit.Dish.ItemId, quantity ?? hit.Dish.Quantity.Value, unit, user, ct);
+            return new(true, consumed ? null : $"No {hit.Dish.Name} in stock — nothing to eat.");
         }
-        var consumed = await eatWriter.EatAsync(dishId, hit.Dish.ItemId, quantity ?? hit.Dish.Quantity.Value, unit, user, ct);
-        return new(true, consumed ? null : $"No {hit.Dish.Name} in stock — nothing to eat.");
+        catch (InvalidOperationException ex)
+        {
+            logger.LogWarning(ex, "Inventory rejected {Action} for planned dish {DishId}, product {ProductId}, unit {UnitId}.",
+                undo ? "Undo eat" : "Eat", dishId, hit.Dish.ItemId, unit);
+            return new(false, undo
+                ? "Could not restore this item. Check your storage locations and try again."
+                : "Could not consume this item. Check its stock and unit conversions and try again.");
+        }
     }
 
     public sealed record EatOutcome(bool Valid, string? Warning);

@@ -249,7 +249,15 @@ function Overview({ week }: { week: Week }) {
             <p key={i}>
               <strong>{insight.title}</strong> {insight.body}{' '}
               {insight.actionUrl && (
-                <Link to={insight.actionUrl.replace('/Recipes', '/recipes')}>View recipes</Link>
+                <Link
+                  to={
+                    insight.actionUrl === '/Recipes?filter=use-soon'
+                      ? '/recipes?soon=true'
+                      : '/recipes'
+                  }
+                >
+                  View recipes
+                </Link>
               )}
             </p>
           ))}
@@ -324,34 +332,73 @@ function EatSheet({
   const [quantity, setQuantity] = useState<string>();
   if (error) return <ErrorMessage error={error} />;
   if (!data) return <p>Checking stock…</p>;
-  const amount = quantity ?? String(data.quantity);
+  // Conversion to the planned unit can yield a fractional thousandth. Never round
+  // the ceiling above what is on hand, even when the user chooses Use all.
+  const onHand = Number(data.onHand);
+  const rounded = Number(onHand.toFixed(3));
+  const maximum = rounded > onHand ? Number((rounded - 0.001).toFixed(3)) : rounded;
+  const clamp = (value: number) => Math.min(maximum, Math.max(0.001, Number(value.toFixed(3))));
+  const amount = quantity ?? String(clamp(Number(data.quantity)));
+  const canConfirm = maximum >= 0.001 && amount !== '' && Number.isFinite(Number(amount));
   return (
     <form
       className={css.form}
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        commit((p) => p.eat(mealId, dishId, Number(amount)));
+        if (canConfirm) commit((p) => p.eat(mealId, dishId, clamp(Number(amount))));
       }}
     >
       <strong>{data.productName}</strong>
       <span>
         Planned {data.quantity} {data.unitCode} · On hand {data.onHand} {data.unitCode}
       </span>
-      <label>
-        Amount eaten ({data.unitCode})
+      <label htmlFor="eat-amount">Amount eaten ({data.unitCode})</label>
+      <div className={css.stepper}>
+        <button
+          type="button"
+          className={secondary}
+          aria-label="Decrease quantity"
+          disabled={Number(amount) <= 0.001}
+          onClick={() => setQuantity(String(clamp(Number(amount) - 1)))}
+        >
+          -
+        </button>
         <input
+          id="eat-amount"
           type="number"
-          min="0"
+          min="0.001"
+          max={maximum}
           required
-          step="any"
+          step="0.001"
           value={amount}
           onChange={(e) => setQuantity(e.target.value)}
+          onBlur={() => {
+            if (canConfirm) setQuantity(String(clamp(Number(amount))));
+          }}
         />
-      </label>
-      <button className={secondary} type="button" onClick={() => setQuantity(String(data.onHand))}>
+        <button
+          type="button"
+          className={secondary}
+          aria-label="Increase quantity"
+          disabled={Number(amount) >= maximum}
+          onClick={() => setQuantity(String(clamp(Number(amount) + 1)))}
+        >
+          +
+        </button>
+      </div>
+      {maximum < 0.001 && (
+        <span role="alert">Not enough stock remains to confirm this amount.</span>
+      )}
+      <button
+        className={secondary}
+        type="button"
+        disabled={maximum < 0.001}
+        onClick={() => setQuantity(String(maximum))}
+      >
         Use all
       </button>
-      <button className={primary} disabled={Number(amount) <= 0}>
+      <button className={primary} disabled={!canConfirm}>
         Confirm eat
       </button>
     </form>

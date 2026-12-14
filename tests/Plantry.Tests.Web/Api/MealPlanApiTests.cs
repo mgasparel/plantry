@@ -18,7 +18,7 @@ public sealed class MealPlanApiTests
 
     private const string Week = "/api/v1/meal-plan/weeks/2026-06-15";
 
-    private static async Task<HttpClient> ClientAsync(SessionKeyedStoreFactory factory, Guid household)
+    private static async Task<HttpClient> ClientAsync(MealPlanFragmentFactory factory, Guid household)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, household.ToString());
@@ -138,5 +138,50 @@ public sealed class MealPlanApiTests
         Assert.Equal(invalid, (await client.PostAsJsonAsync(Week + "/meals", request)).StatusCode);
         Assert.Equal(invalid, (await client.PostAsJsonAsync(Week + "/rollup-preview", request)).StatusCode);
         Assert.Empty((await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!.Cells.SelectMany(c => c.Meals));
+    }
+
+    private static string EatUrl(EatActionFactory factory) =>
+        $"/api/v1/meal-plan/weeks/current/meals/{factory.Repo.Plan.PlannedMeals.Single().Id.Value}/dishes/{factory.Repo.ProductDishId}/eat";
+
+    [Fact]
+    public async Task Edited_amount_requires_thousandth_precision_and_available_stock_before_writing()
+    {
+        await using var factory = new EatActionFactory(onHand: 2.1m);
+        using var client = await ClientAsync(factory, EatActionFixture.HouseholdId);
+        var url = EatUrl(factory);
+        foreach (var quantity in new[] { 0.0001m, 1.1234m, 2.101m })
+        {
+            var rejected = await client.PostAsJsonAsync(url, new { quantity });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        }
+        Assert.Empty(factory.Writer.EatCalls);
+        (await client.PostAsJsonAsync(url, new { quantity = 2.099m })).EnsureSuccessStatusCode();
+        Assert.Equal(2.099m, Assert.Single(factory.Writer.EatCalls).Quantity);
+    }
+
+    [Fact]
+    public async Task One_tap_allows_shortfall_and_returns_safe_problem_for_inventory_rejections()
+    {
+        await using var factory = new EatActionFactory(onHand: 1m);
+        using var client = await ClientAsync(factory, EatActionFixture.HouseholdId);
+        var url = EatUrl(factory);
+        factory.Writer.RejectWrite = true;
+        var rejected = await client.PostAsJsonAsync(url, new { });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        Assert.Equal("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
+        var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("unit conversions", problem.GetProperty("detail").GetString());
+        Assert.DoesNotContain("private details", problem.ToString());
+        var week = await client.GetFromJsonAsync<PlannerWeek>("/api/v1/meal-plan/weeks/current", Options);
+        Assert.Null(Assert.Single(week!.Cells.SelectMany(c => c.Meals).SelectMany(m => m.Dishes!)).CookedAt);
+
+        factory.Writer.RejectWrite = false;
+        (await client.PostAsJsonAsync(url, new { })).EnsureSuccessStatusCode();
+        Assert.Equal(2m, Assert.Single(factory.Writer.EatCalls).Quantity);
+        factory.Writer.RejectWrite = true;
+        var undo = await client.DeleteAsync(url);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, undo.StatusCode);
+        Assert.Contains("storage locations", await undo.Content.ReadAsStringAsync());
+        Assert.Empty(factory.Writer.UndoCalls);
     }
 }

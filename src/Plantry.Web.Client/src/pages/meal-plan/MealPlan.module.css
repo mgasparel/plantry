@@ -129,3 +129,10 @@
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 }
+
+.stepper {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+}

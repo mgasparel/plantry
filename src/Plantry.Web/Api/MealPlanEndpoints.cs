@@ -165,8 +165,18 @@ internal static class MealPlanEndpoints
         if (cell is null) return Missing();
         var dish = cell.Meals.Single(m => m.MealId == mealId).Dishes!.Single(d => d.DishId == dishId);
         if (undo != dish.CookedAt.HasValue) return Invalid("This dish has already changed. Refresh the week.");
+        // Only explicit edits are bounded by the current stock in the planned unit.
+        // One-tap Eat still consumes whatever is available, including a partial shortfall.
+        if (quantity is { } amount)
+        {
+            if (amount < 0.001m || decimal.Round(amount, 3) != amount)
+                return Invalid("Enter at least 0.001 with up to three decimal places.");
+            var sheet = await service.EatSheetAsync(cell.Date, cell.SlotId, dishId, ct);
+            if (sheet is null || amount > sheet.OnHand)
+                return Invalid("Choose an amount within the stock on hand.");
+        }
         var result = await service.EatAsync(cell.Date, cell.SlotId, dishId, quantity, undo, ct);
-        if (!result.Valid) return Invalid("Check the quantity and meal date. Undo is available only today.");
+        if (!result.Valid) return Invalid(result.Warning ?? "Check the quantity and meal date. Undo is available only today.");
         var updated = await ReadAsync(weekStart, service, ct);
         return TypedResults.Ok(updated with { Warning = result.Warning });
     }
