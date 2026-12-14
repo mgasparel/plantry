@@ -3,11 +3,12 @@ import type { Week } from '../../api/slice8';
 import css from './MealPlan.module.css';
 
 interface Props {
-  children: ReactNode;
+  children: (toggle: (() => void) | undefined) => ReactNode;
   days: Week['days'];
 }
 
 export function WeekCalendar({ children, days }: Props) {
+  const [jump, setJump] = useState(false);
   const calendar = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<{ first: number; last: number } | null>(null);
 
@@ -37,7 +38,7 @@ export function WeekCalendar({ children, days }: Props) {
 
   return (
     <>
-      {range && (
+      {range && jump && (
         <nav className={css.dayNavigation} aria-label="Jump to day">
           {days.map((day, index) => (
             <button
@@ -69,7 +70,7 @@ export function WeekCalendar({ children, days }: Props) {
         aria-label="Weekly meals"
         tabIndex={0}
       >
-        {children}
+        {children(range ? () => setJump(!jump) : undefined)}
       </div>
     </>
   );
