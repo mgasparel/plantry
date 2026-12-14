@@ -86,6 +86,28 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await page.ReloadAsync();
         await Expect(page.GetByText("123.00", new() { Exact = false })).ToBeVisibleAsync();
         await Expect(Button("Eat")).ToBeVisibleAsync();
+
+        // Measured products must round-trip at the exact planned_dishes.quantity scale.
+        await page.GotoAsync($"{appHost.BaseUrl}/app/catalog/products/create");
+        await page.GetByLabel("Name").FillAsync("Rolled Oats");
+        await SelectAsync("Default unit", "kg");
+        await Button("Create product").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Rolled Oats" })).ToBeVisibleAsync();
+        await page.GotoAsync(selectedWeek);
+        await Button("Add meal").First.ClickAsync();
+        await page.GetByLabel("Search recipes and products").FillAsync("Rolled Oats");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Rolled Oats Product" }).ClickAsync();
+        foreach (var invalid in new[] { "0.0001", "1.1234", "1000000000" })
+        {
+            await amount.FillAsync(invalid);
+            await Expect(Button("Save meal")).ToBeDisabledAsync();
+        }
+        await amount.FillAsync("1.123");
+        await Button("Save meal").ClickAsync();
+        await Expect(dialog).ToHaveCountAsync(0);
+        await page.ReloadAsync();
+        await Expect(page.GetByRole(AriaRole.Article).Filter(new() { HasText = "Rolled Oats" }))
+            .ToContainTextAsync("1.123 kg");
         Assert.Empty(errors);
 
         async Task AddRecipeAsync()

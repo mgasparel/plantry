@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Plantry.Planning.Application;
+using Plantry.Planning.Domain;
 using Plantry.Tests.Web.Infrastructure;
 using Plantry.Tests.Web.MealPlanning;
 using Plantry.Web.Api;
@@ -183,5 +185,44 @@ public sealed class MealPlanApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, undo.StatusCode);
         Assert.Contains("storage locations", await undo.Content.ReadAsStringAsync());
         Assert.Empty(factory.Writer.UndoCalls);
+    }
+
+    private sealed class MeasuredDishFactory : MealPlanFragmentFactory
+    {
+        protected override IMealPlanRepository MealPlanRepo { get; } = new SessionKeyedMealPlanRepo();
+        protected override IMealPlanCatalogProductReader CatalogProductReader => new ProductValidationCatalogReader();
+    }
+
+    [Fact]
+    public async Task Measured_dishes_must_fit_storage_precision_for_preview_and_save()
+    {
+        await using var factory = new MeasuredDishFactory();
+        using var client = await ClientAsync(factory, WeekGridFixture.HouseholdId);
+        var week = (await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!;
+        object Request(decimal quantity) => new
+        {
+            date = week.WeekStart,
+            slotId = week.Slots.First().Id,
+            dishes = new[] { new { kind = "product", itemId = ProductValidationFixture.ProductId,
+                unitId = ProductValidationFixture.MassUnitId, quantity } }
+        };
+
+        foreach (var amount in new[] { 0.0001m, 1.1234m, 1_000_000_000m })
+        {
+            foreach (var path in new[] { "/rollup-preview", "/meals" })
+            {
+                var response = await client.PostAsJsonAsync(Week + path, Request(amount));
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+                Assert.Contains("three decimal places", await response.Content.ReadAsStringAsync());
+            }
+        }
+        Assert.Empty((await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!.Cells.SelectMany(c => c.Meals));
+
+        (await client.PostAsJsonAsync(Week + "/rollup-preview", Request(1.123m))).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync(Week + "/meals", Request(1.123m))).EnsureSuccessStatusCode();
+        var saved = (await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!;
+        var dish = Assert.Single(saved.Cells.SelectMany(c => c.Meals).SelectMany(m => m.Dishes!));
+        Assert.Equal(ProductValidationFixture.MassUnitId, dish.UnitId);
+        Assert.Equal(1.123m, dish.Quantity);
     }
 }

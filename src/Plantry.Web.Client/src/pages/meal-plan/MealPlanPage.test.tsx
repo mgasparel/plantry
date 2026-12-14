@@ -203,4 +203,45 @@ describe('Meal plan', () => {
       expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ quantity: expected });
     },
   );
+  it('blocks out-of-range and over-precise product edits before posting', async () => {
+    const fetch = setup(base);
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        date,
+        mealId: null,
+        dishes: [{ ...dish, unitId: 'kg', unitCode: 'kg', quantity: 1 }],
+        note: null,
+        slotDefaultAttendees: [],
+        attendeesOverride: null,
+        slotLabel: 'Dinner',
+        isEditing: false,
+      }),
+    );
+    // The initial editor requests a rollup immediately.
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        isNote: false,
+        hasDishes: true,
+        costIsPartial: false,
+        displayCurrency: 'CAD',
+      }),
+    );
+    fireEvent.click(await screen.findByText('Add meal'));
+    const input = await screen.findByLabelText('Quantity');
+    const save = screen.getByText('Save meal') as HTMLButtonElement;
+    for (const value of ['0.0001', '1.2345', '1000000000']) {
+      fireEvent.change(input, { target: { value } });
+      expect(save.disabled).toBe(true);
+      expect(screen.getByRole('alert').textContent).toContain('three decimal places');
+    }
+    for (const value of ['0.001', '999999999.999', '1.005']) {
+      fireEvent.change(input, { target: { value } });
+      expect(save.disabled).toBe(false);
+    }
+    fetch.mockResolvedValueOnce(Response.json(base));
+    fireEvent.click(save);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+    expect(fetch.mock.calls[3]![0]).toContain('/meals');
+    expect(JSON.parse(fetch.mock.calls[3]![1].body).dishes[0].quantity).toBe(1.005);
+  });
 });

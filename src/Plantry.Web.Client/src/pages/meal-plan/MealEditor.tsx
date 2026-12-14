@@ -19,6 +19,14 @@ export function MealEditor(props: Props) {
   return editor.data ? <Editor {...props} initial={editor.data} /> : <p>Loading meal…</p>;
 }
 
+const minQuantity = 0.001;
+const maxQuantity = 999_999_999.999;
+
+function validQuantity(quantity: Dish['quantity']) {
+  const amount = Number(quantity);
+  return amount >= minQuantity && amount <= maxQuantity && Number(amount.toFixed(3)) === amount;
+}
+
 function requestDish(dish: Dish): Schema['DishJsonItem'] {
   const { kind, itemId, quantity, unitId, servings } = dish;
   return kind === 'product'
@@ -50,7 +58,7 @@ function Editor({ week, target, commit, initial }: Props & { initial: Schema['Me
       : dishes.length > 0 &&
         dishes.every((d) =>
           d.kind === 'product'
-            ? Number(d.quantity) > 0 && !!d.unitId
+            ? validQuantity(d.quantity) && !!d.unitId
             : Number.isInteger(Number(d.servings)) && Number(d.servings) > 0,
         );
   const rollup = useQuery({
@@ -167,8 +175,9 @@ function Editor({ week, target, commit, initial }: Props & { initial: Schema['Me
                     Quantity
                     <input
                       type="number"
-                      min="0"
-                      step="any"
+                      min={minQuantity}
+                      max={maxQuantity}
+                      step={minQuantity}
                       required
                       value={dish.quantity ?? ''}
                       onChange={(e) => update(index, { quantity: e.target.value })}
@@ -192,6 +201,11 @@ function Editor({ week, target, commit, initial }: Props & { initial: Schema['Me
                       ))}
                     </select>
                   </label>
+                  {!validQuantity(dish.quantity) && (
+                    <small role="alert">
+                      Use 0.001 to 999999999.999 with up to three decimal places.
+                    </small>
+                  )}
                 </div>
               ) : (
                 <>

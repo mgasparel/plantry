@@ -1236,7 +1236,11 @@ public sealed class MealPlanService(
             {
                 if (d.Quantity is not > 0m || d.UnitId is not { } unitId || unitId == Guid.Empty || d.Servings.HasValue)
                     throw new InvalidOperationException("Product dishes require a positive quantity and unit.");
-                result.Add(DishSpec.ForProduct(d.ItemId, d.Quantity.Value, unitId));
+                // Match planned_dishes.quantity numeric(12,3) before either preview or save.
+                var quantity = d.Quantity.Value;
+                if (quantity is < 0.001m or > 999_999_999.999m || decimal.Round(quantity, 3) != quantity)
+                    throw new InvalidOperationException("Enter a quantity from 0.001 to 999999999.999 with up to three decimal places.");
+                result.Add(DishSpec.ForProduct(d.ItemId, quantity, unitId));
             }
             else
             {

@@ -419,6 +419,7 @@ internal static class ProductValidationFixture
 {
     public static readonly Guid ProductId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     public static readonly Guid CountUnitId = Guid.Parse("22222222-3333-4444-5555-666666666666");
+    public static readonly Guid MassUnitId = Guid.Parse("44444444-5555-6666-7777-888888888888");
     public static readonly Guid UnreachableUnitId = Guid.Parse("33333333-4444-5555-6666-777777777777");
 }
 
@@ -428,7 +429,8 @@ internal sealed class ProductValidationCatalogReader : IMealPlanCatalogProductRe
         ProductValidationFixture.ProductId,
         ProductValidationFixture.CountUnitId,
         "Count",
-        [new MealPlanUnitOption(ProductValidationFixture.CountUnitId, "ea", "Count")]);
+        [new MealPlanUnitOption(ProductValidationFixture.CountUnitId, "ea", "Count"),
+         new MealPlanUnitOption(ProductValidationFixture.MassUnitId, "kg", "Mass")]);
 
     public Task<bool> ExistsAsync(Guid productId, CancellationToken ct = default)
         => Task.FromResult(productId == ProductValidationFixture.ProductId);
