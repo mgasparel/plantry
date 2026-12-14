@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { planner, type Change, type Commit, type Week } from '../../api/slice8';
 import { refreshRecipes } from '../../api/slice7';
-import { Badge, Card, PageHeader, Sheet, SegmentedControl } from '../../components/ui/Primitives';
+import { Badge, Sheet, SegmentedControl } from '../../components/ui/Primitives';
 import { ErrorMessage, primary, secondary, ghost } from '../recipes/RecipeShared';
 import { MealEditor, money } from './MealEditor';
 import { WeekGrid, type Panel } from './WeekGrid';
@@ -40,7 +40,10 @@ function Planner({ week, start }: { week: Week; start: string }) {
       setPanel(null);
     },
   });
-  const shop = useMutation({ mutationFn: api.shop, onSuccess: () => refreshRecipes(client) });
+  const shop = useMutation({
+    mutationFn: api.shop,
+    onSuccess: () => refreshRecipes(client),
+  });
   const busy = shop.isPending || update.isPending;
   const commit: Commit = (action) => {
     if (!busy) {
@@ -54,56 +57,58 @@ function Planner({ week, start }: { week: Week; start: string }) {
       setPanel(next);
     }
   }
+  const today = week.days.find((day) => day.isToday);
   return (
-    <>
-      <PageHeader
-        title="Meal Plan"
-        eyebrow={week.weekLabel}
-        actions={
-          <div className={css.row}>
+    <fieldset className={css.main} disabled={busy} aria-busy={busy}>
+      <div className={css.workspace}>
+        <header className={css.toolbar}>
+          <nav className={css.navigation} aria-label="Week navigation">
             <button
               className={secondary}
-              disabled={busy}
+              aria-label="Previous week"
+              title="Previous week"
               onClick={() => setParams({ week: week.prevWeekStart })}
             >
-              Previous week
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+                <path d="m10 3-5 5 5 5" stroke="currentColor" strokeWidth="1.75" fill="none" />
+              </svg>
             </button>
-            <button className={ghost} disabled={busy} onClick={() => setParams({})}>
-              This week
-            </button>
+            <h1 aria-label={'Meal Plan · ' + week.weekLabel}>{week.weekLabel}</h1>
             <button
               className={secondary}
-              disabled={busy}
+              aria-label="Next week"
+              title="Next week"
               onClick={() => setParams({ week: week.nextWeekStart })}
             >
-              Next week
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+                <path d="m6 3 5 5-5 5" stroke="currentColor" strokeWidth="1.75" fill="none" />
+              </svg>
             </button>
-          </div>
-        }
-      />
-      <fieldset className={css.main} disabled={busy} aria-busy={busy}>
-        <Card>
-          <div className={css.row}>
+            <button className={ghost} onClick={() => setParams({})}>
+              This week
+            </button>
+          </nav>
+          <div className={css.actions}>
             <button
-              className={primary}
+              className={secondary}
               disabled={!week.hasEmptyCells}
               onClick={() => commit((p) => p.generate())}
             >
               Auto-fill week
             </button>
-            {week.days.some((d) => d.isToday) && (
+            {today && (
               <button
                 className={secondary}
-                onClick={() => commit((p) => p.generate(week.days.find((d) => d.isToday)!.dateIso))}
+                onClick={() => commit((p) => p.generate(today.dateIso))}
               >
                 Auto-fill today
               </button>
             )}
-            <button className={secondary} onClick={() => open({ type: 'tune' })}>
+            <button className={ghost} onClick={() => open({ type: 'tune' })}>
               Tune
             </button>
             <button
-              className={secondary}
+              className={primary}
               disabled={!week.canShop || shop.isSuccess}
               onClick={() => {
                 update.reset();
@@ -112,32 +117,23 @@ function Planner({ week, start }: { week: Week; start: string }) {
             >
               Shop for week
             </button>
-            {shop.data && (
-              <span role="status">
-                Added {shop.data.itemsAdded} items. <Link to="/shopping">View shopping list</Link>
-              </span>
-            )}
           </div>
-          <ErrorMessage error={shop.error} />
           <Overview week={week} />
-          {Number(week.pendingCount) > 0 && (
-            <div className={css.row}>
-              <strong>{week.pendingCount} pending</strong>
-              <button className={primary} onClick={() => commit((p) => p.bulk('accept-all'))}>
-                Accept all
-              </button>
-              <button className={secondary} onClick={() => commit((p) => p.bulk('discard'))}>
-                Discard
-              </button>
-            </div>
+          {shop.data && (
+            <span role="status">
+              Added {shop.data.itemsAdded} items. <Link to="/shopping">View shopping list</Link>
+            </span>
           )}
+          <ErrorMessage error={shop.error} />
           {week.noPlatedRecipesAvailable && (
             <p>
               No plated recipes available. <Link to="/recipes/new">Create a recipe</Link>
             </p>
           )}
           {Number(week.acceptedCount) > 0 && (
-            <p role="status">Accepted {week.acceptedCount} meals.</p>
+            <p role="status">
+              Accepted {week.acceptedCount} {Number(week.acceptedCount) === 1 ? 'meal' : 'meals'}.
+            </p>
           )}
           {week.acceptanceRejections.map((r, index) => (
             <p key={index} role="alert">
@@ -145,70 +141,84 @@ function Planner({ week, start }: { week: Week; start: string }) {
             </p>
           ))}
           {week.warning && <p role="alert">{week.warning}</p>}
-        </Card>
+        </header>
         {!panel && <ErrorMessage error={update.error} />}
         <WeekGrid week={week} open={open} commit={commit} />
-        <div className={css.row}>
-          <Link to="/settings/meal-slots">Manage slots</Link>
-          <Link to="/settings/preferences">Dietary preferences</Link>
-          <Link to="/settings/meal-planning">Planning defaults</Link>
-        </div>
-        {panel && (
-          <Sheet
-            open
-            title={
-              panel.type === 'edit'
-                ? panel.target.mealId
-                  ? 'Edit meal'
-                  : 'Plan a meal'
-                : panel.type === 'move'
-                  ? 'Move meal'
-                  : panel.type === 'eat'
-                    ? 'Confirm amount'
-                    : 'Tune week'
-            }
-            onClose={() => open(null)}
-          >
-            <ErrorMessage error={update.error} />
-            {panel.type === 'edit' && (
-              <MealEditor target={panel.target} week={week} commit={commit} />
-            )}
-            {panel.type === 'move' && (
-              <div className={css.stack}>
-                {week.days.map((day) => (
-                  <div className={css.row} key={day.dateIso}>
-                    <strong>
-                      {day.dayName} {day.dateLabel}
-                    </strong>
-                    {week.slots.map((slot) => (
-                      <button
-                        key={slot.id}
-                        className={secondary}
-                        disabled={week.cells.some(
-                          (c) =>
-                            c.date === day.dateIso &&
-                            c.slotId === slot.id &&
-                            c.meals.some((m) => m.mealId === panel.mealId),
-                        )}
-                        onClick={() =>
-                          commit((p) =>
-                            p.move(panel.mealId, { date: day.dateIso, slotId: slot.id }),
-                          )
-                        }
-                      >
-                        {slot.label}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
-            {panel.type === 'eat' && <EatSheet {...panel} week={week} commit={commit} />}
-            {panel.type === 'tune' && <Tune week={week} commit={commit} />}
-          </Sheet>
+        {Number(week.pendingCount) > 0 && (
+          <div className={css.batch} role="group" aria-label="Pending suggestions">
+            <strong aria-live="polite">{week.pendingCount} pending</strong>
+            <button className={secondary} onClick={() => commit((p) => p.bulk('discard'))}>
+              Discard
+            </button>
+            <button className={primary} onClick={() => commit((p) => p.bulk('accept-all'))}>
+              Accept all
+            </button>
+          </div>
         )}
-      </fieldset>
-    </>
+      </div>
+      <div className={css.row}>
+        <Link to="/settings/meal-slots">Manage slots</Link>
+        <Link to="/settings/preferences">Dietary preferences</Link>
+        <Link to="/settings/meal-planning">Planning defaults</Link>
+      </div>
+      {panel && (
+        <Sheet
+          open
+          title={
+            panel.type === 'edit'
+              ? panel.target.mealId
+                ? 'Edit meal'
+                : 'Plan a meal'
+              : panel.type === 'move'
+                ? 'Move meal'
+                : panel.type === 'eat'
+                  ? 'Confirm amount'
+                  : 'Tune week'
+          }
+          onClose={() => open(null)}
+        >
+          <ErrorMessage error={update.error} />
+          {panel.type === 'edit' && (
+            <MealEditor target={panel.target} week={week} commit={commit} />
+          )}
+          {panel.type === 'move' && (
+            <div className={css.stack}>
+              {week.days.map((day) => (
+                <div className={css.row} key={day.dateIso}>
+                  <strong>
+                    {day.dayName} {day.dateLabel}
+                  </strong>
+                  {week.slots.map((slot) => (
+                    <button
+                      key={slot.id}
+                      className={secondary}
+                      disabled={week.cells.some(
+                        (c) =>
+                          c.date === day.dateIso &&
+                          c.slotId === slot.id &&
+                          c.meals.some((m) => m.mealId === panel.mealId),
+                      )}
+                      onClick={() =>
+                        commit((p) =>
+                          p.move(panel.mealId, {
+                            date: day.dateIso,
+                            slotId: slot.id,
+                          }),
+                        )
+                      }
+                    >
+                      {slot.label}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+          {panel.type === 'eat' && <EatSheet {...panel} week={week} commit={commit} />}
+          {panel.type === 'tune' && <Tune week={week} commit={commit} />}
+        </Sheet>
+      )}
+    </fieldset>
   );
 }
 
@@ -224,7 +234,7 @@ function WeekCost({ week, pending }: { week: Week; pending: boolean }) {
     budgetCurrency === week.currency &&
     Number(cost) > Number(week.budget);
   return (
-    <div className={css.row}>
+    <div className={css.cost}>
       {pending ? (
         <SegmentedControl
           ariaLabel="Week cost"
@@ -248,7 +258,7 @@ function WeekCost({ week, pending }: { week: Week; pending: boolean }) {
 function Overview({ week }: { week: Week }) {
   const pending = Number(week.pendingCount) > 0;
   return (
-    <>
+    <div className={css.overview}>
       {/* Preserve the selection within a batch, reset it when the last suggestion clears. */}
       <WeekCost key={pending ? 'pending' : 'confirmed'} week={week} pending={pending} />
       {!week.isHistoricalWeek && (
@@ -273,7 +283,7 @@ function Overview({ week }: { week: Week }) {
           ))}
         </details>
       )}
-    </>
+    </div>
   );
 }
 

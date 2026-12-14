@@ -85,6 +85,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('Meal plan', () => {
+  it('keeps week navigation and review actions distinct and reports partially accepted batches', async () => {
+    const fetch = setup({ ...base, pendingCount: 2 });
+    const nav = within(await screen.findByRole('navigation', { name: 'Week navigation' }));
+    expect(nav.getByRole('heading', { name: 'Meal Plan · June 15-21' })).toBeTruthy();
+    expect(nav.getByRole('button', { name: 'Previous week' })).toBeTruthy();
+    expect(nav.getByRole('button', { name: 'Next week' })).toBeTruthy();
+    const pending = within(screen.getByRole('group', { name: 'Pending suggestions' }));
+    expect(pending.getByText('2 pending')).toBeTruthy();
+    expect(pending.getByRole('button', { name: 'Discard' })).toBeTruthy();
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        ...base,
+        acceptedCount: 1,
+        acceptanceRejections: [{ date, slotLabel: 'Dinner', reason: 'Slot already filled' }],
+      }),
+    );
+    fireEvent.click(pending.getByRole('button', { name: 'Accept all' }));
+    expect((await screen.findByRole('status')).textContent).toContain('Accepted 1');
+    expect(screen.getByRole('alert').textContent).toContain('Dinner · Slot already filled');
+    expect(screen.queryByRole('group', { name: 'Pending suggestions' })).toBeNull();
+    expect(fetch.mock.calls[1]![0]).toContain('/weeks/' + date + '/proposals/accept-all');
+  });
   it('groups by slot in calendar order and keeps default attendees separate from meal overrides', async () => {
     const tomorrow = '2026-06-16';
     const lunch = { ...cell, slotId: 'lunch' };
