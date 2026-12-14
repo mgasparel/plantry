@@ -90,6 +90,13 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await Expect(sections.First).ToHaveValueAsync("Filling");
         await Expect(sections.Last).ToHaveValueAsync("Filling");
 
+        // Tidy Up links use persisted ordinals shared by nested and direct ingredients.
+        await page.GotoAsync(soup.Replace("/recipes/", "/Recipes/") + "/Edit#ingredient-1");
+        var linked = page.Locator("#ingredient-1");
+        await Expect(linked).ToHaveAttributeAsync("data-highlighted", "true");
+        await Expect(linked).ToHaveAttributeAsync("aria-label", "Recipe row 2");
+        await Expect(linked).ToBeInViewportAsync();
+
         await page.GotoAsync(sauce);
         await Expect(Button("Rate 4 stars")).ToHaveAttributeAsync("aria-pressed", "true");
         await Button("Archive recipe").ClickAsync();

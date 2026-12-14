@@ -76,8 +76,24 @@ public sealed class SpaSlice3JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByRole(AriaRole.Heading, new() { Name = "Chicken Breast" }).WaitForAsync();
 
         // 3. Pantry: switch to Everything scope -> see Chicken Breast ("Not stocked") -> Add stock expiring tomorrow
-        await page.GotoAsync($"{BaseUrl}/pantry");
-        await page.GetByRole(AriaRole.Radio, new() { Name = "Everything" }).ClickAsync();
+        var all = page.GetByRole(AriaRole.Radio, new() { Name = "Everything" });
+        var inStock = page.GetByRole(AriaRole.Radio, new() { Name = "In stock", Exact = true });
+        var chicken = page.GetByRole(AriaRole.Link, new() { Name = "Chicken Breast", Exact = true });
+        await page.GotoAsync($"{BaseUrl}/Pantry/Index?Scope=Everything");
+        await Assertions.Expect(all).ToHaveAttributeAsync("aria-checked", "true");
+        await chicken.WaitForAsync();
+        await inStock.ClickAsync();
+        await page.GetByText("Nothing here yet").WaitForAsync();
+        await Assertions.Expect(chicken).ToHaveCountAsync(0);
+        await page.GoBackAsync();
+        await chicken.WaitForAsync();
+        await page.GotoAsync($"{BaseUrl}/Pantry?scope=unknown");
+        await Assertions.Expect(inStock).ToHaveAttributeAsync("aria-checked", "true");
+        await page.GetByText("Nothing here yet").WaitForAsync();
+        await Assertions.Expect(chicken).ToHaveCountAsync(0);
+        await all.ClickAsync();
+        await page.WaitForURLAsync("**/Pantry?scope=everything");
+        await page.ReloadAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Chicken Breast", Exact = true }).WaitForAsync();
         await page.GetByText("Not stocked").First.WaitForAsync();
 

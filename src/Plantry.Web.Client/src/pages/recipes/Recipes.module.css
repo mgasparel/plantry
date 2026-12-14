@@ -139,6 +139,11 @@
   padding: 0.8rem 0;
   overflow-wrap: anywhere;
 }
+.row[data-highlighted] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
 .row:last-child {
   border-bottom: 0;
 }

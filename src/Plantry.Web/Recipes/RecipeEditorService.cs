@@ -182,15 +182,12 @@ public sealed class RecipeEditorService(
             // FindAsync N+1.
             var productDefaults = await products.FindManyAsync(productIds, ct);
 
-            // Canonicalise ingredient order to match the sectioned editor + Details render
-            // (plantry-vff8): ungrouped ingredients first, then each GroupHeading in first-appearance
-            // order (preserving ordinal order within a section), then reassign contiguous ordinals.
-            // Doing this on load means even a no-change save reconciles a legacy recipe's stored order
-            // with the editor's Ungrouped-first layout — closing the editor-vs-detail snap-back.
+            // Keep Tidy Up anchors tied to persisted ordinals. The editor assigns
+            // contiguous ordinals across both row types when it submits the draft.
             var canonicalIngredients = CanonicaliseSectionOrder(recipe.Ingredients);
 
             Input.Lines = canonicalIngredients
-                .Select((ing, idx) =>
+                .Select(ing =>
                 {
                     productLookup.TryGetValue(ing.ProductId, out var p);
                     productDefaults.TryGetValue(ing.ProductId, out var pd);
@@ -211,7 +208,7 @@ public sealed class RecipeEditorService(
                     var unitCode = unitId.HasValue ? unitCodeLookup.GetValueOrDefault(unitId.Value) : null;
                     return new IngredientRowInput
                     {
-                        Ordinal = recipe.Inclusions.Count == 0 ? idx : ing.Ordinal,
+                        Ordinal = ing.Ordinal,
                         ProductId = ing.ProductId,
                         ProductName = p?.Name ?? "",
                         Quantity = ing.Quantity,
