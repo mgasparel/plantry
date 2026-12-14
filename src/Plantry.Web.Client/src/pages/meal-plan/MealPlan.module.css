@@ -123,6 +123,40 @@
   }
 }
 
+.dayNavigation {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+.dayNavigation button {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-height: 2.75rem;
+  padding: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-xs);
+  line-height: 1.15;
+  cursor: pointer;
+}
+.dayNavigation strong {
+  font-size: var(--font-size-sm);
+}
+.dayNavigation button[aria-description] {
+  color: var(--color-text-on-accent);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.dayNavigation button[aria-current] {
+  font-weight: 700;
+  border-color: var(--color-accent);
+}
+.dayNavigation button:hover {
+  border-color: var(--color-accent);
+}
+
 /* Keep one set of column tracks even when one meal is taller than its neighbours. */
 .calendar {
   --dates-height: 4.5rem;
@@ -202,7 +236,8 @@
 }
 @container (width < 60rem) {
   .grid {
-    min-width: 77rem;
+    /* Fit two complete date columns on phones. */
+    min-width: clamp(60rem, 350cqi, 87.5rem);
   }
 }
 

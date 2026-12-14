@@ -65,9 +65,31 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
                     }
                     """));
         }
+        var jump = page.GetByRole(AriaRole.Navigation, new() { Name = "Jump to day" });
+        var dayButtons = jump.GetByRole(AriaRole.Button);
+        foreach (var width in new[] { 320, 390, 430 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            await Expect(dayButtons).ToHaveCountAsync(7);
+            await Expect(jump.Locator("[aria-current=date]")).ToHaveCountAsync(1);
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            for (var i = 0; i < 7; i++)
+            {
+                var target = dayButtons.Nth(i);
+                await Expect(target).ToBeInViewportAsync(new() { Ratio = 1 });
+                if (i % 2 == 0) await target.PressAsync("Enter");
+                else await target.ClickAsync();
+                await Expect(target).ToHaveAttributeAsync("aria-description", "In view");
+                await Expect(calendar.Locator("time").Nth(i)).ToBeInViewportAsync(new() { Ratio = 1 });
+            }
+            await calendar.EvaluateAsync("el => el.scrollLeft = 0");
+            await Expect(dayButtons.First).ToHaveAttributeAsync("aria-description", "In view");
+            await Expect(dayButtons.Last).Not.ToHaveAttributeAsync("aria-description", "In view");
+        }
         await Button("Discard").PressAsync("Enter");
         await Expect(batch).ToHaveCountAsync(0);
         await page.SetViewportSizeAsync(1280, 900);
+        await Expect(jump).ToHaveCountAsync(0);
         await Button("Previous week").ClickAsync();
         await page.WaitForURLAsync("**/meal-plan?week=*");
         var selectedWeek = page.Url;
@@ -84,6 +106,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         foreach (var width in new[] { 1600, 390, 1280 })
         {
             await page.SetViewportSizeAsync(width, 900);
+            await Expect(dayButtons).ToHaveCountAsync(width == 390 ? 7 : 0);
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             Assert.Equal(width == 390, await calendar.EvaluateAsync<bool>("el => el.scrollWidth > el.clientWidth"));
             var dates = await calendar.Locator("time").AllAsync();
@@ -101,6 +124,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
             }
             if (width == 390)
             {
+                await Expect(jump.Locator("[aria-current=date]")).ToHaveCountAsync(0);
                 await lunch.GetByRole(AriaRole.Region).Last.ScrollIntoViewIfNeededAsync();
                 await Expect(lunch.GetByRole(AriaRole.Heading)).ToBeInViewportAsync();
                 await Expect(dates.Last()).ToBeInViewportAsync();

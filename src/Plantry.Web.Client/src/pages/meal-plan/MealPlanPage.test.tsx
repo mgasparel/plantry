@@ -85,6 +85,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('Meal plan', () => {
+  it('identifies today in the day strip and keeps the meal slot when jumping or scrolling', async () => {
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((dayName, i) => ({
+      dayName,
+      dateLabel: String(i + 15),
+      dateIso: '2026-06-' + (i + 15),
+      isToday: i === 6,
+    }));
+    const fetch = setup({ ...base, days, cells: days.map((d) => ({ ...cell, date: d.dateIso })) });
+    const calendar = await screen.findByRole('region', { name: 'Weekly meals' });
+    // jsdom has no layout. Supply seven 150px tracks, with two in view.
+    Object.defineProperties(calendar, {
+      clientWidth: { value: 300 },
+      scrollWidth: { value: 1050 },
+    });
+    calendar.scrollTop = 120;
+    fireEvent.scroll(calendar);
+    const nav = within(screen.getByRole('navigation', { name: 'Jump to day' }));
+    const buttons = nav.getAllByRole('button');
+    expect(buttons).toHaveLength(7);
+    expect(nav.getByRole('button', { name: /Today 21, Sun/ }).getAttribute('aria-current')).toBe(
+      'date',
+    );
+    fireEvent.click(buttons[4]!);
+    expect(calendar.scrollLeft).toBe(600);
+    expect(calendar.scrollTop).toBe(120);
+    calendar.scrollLeft = 750;
+    fireEvent.scroll(calendar);
+    expect(buttons.filter((b) => b.getAttribute('aria-description') === 'In view')).toEqual(
+      buttons.slice(-2),
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it('keeps week navigation and review actions distinct and reports partially accepted batches', async () => {
     const fetch = setup({ ...base, pendingCount: 2 });
     const nav = within(await screen.findByRole('navigation', { name: 'Week navigation' }));
