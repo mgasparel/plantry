@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
@@ -12,7 +13,7 @@ namespace Plantry.Tests.Integration.Inventory;
 /// L3 integration tests for <see cref="WasteJournalReader"/> (plantry-h9z9) — the household-wide
 /// discard read behind the Today "did you know" stats widget. Proves, against a real Postgres schema,
 /// that it counts/finds only <see cref="StockReason.Discarded"/> movements, respects the trailing-window
-/// boundary, and is scoped to the signed-in household by the <c>PantryDbContext</c> RLS query filter.
+/// boundary, and is scoped to the signed-in household by the <c>PlantryDbContext</c> RLS query filter.
 /// Mirrors <c>PurchaseJournalReaderTests</c>'s shape (same journal table, same RLS seam).
 /// </summary>
 [Collection(nameof(PostgresCollection))]
@@ -172,14 +173,14 @@ public sealed class WasteJournalReaderTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(latest, await reader.MostRecentDiscardAsync());
     }
 
-    private DbContextOptions<PantryDbContext> InventoryOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> InventoryOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewInventoryDb() => NewInventoryDbFor(_household);
+    private PlantryDbContext NewInventoryDb() => NewInventoryDbFor(_household);
 
-    private PantryDbContext NewInventoryDbFor(HouseholdId household)
+    private PlantryDbContext NewInventoryDbFor(HouseholdId household)
     {
-        var ctx = new PantryDbContext(InventoryOptions());
+        var ctx = new PlantryDbContext(InventoryOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
@@ -226,12 +227,12 @@ public sealed class UnitSystemTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(4.8m, edited.FactorToBase);   // hand-edited tbsp (4.8 ≠ 14.7868) untouched
     }
 
-    private DbContextOptions<PantryDbContext> CatalogOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> CatalogOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(CatalogOptions());
+        var ctx = new PlantryDbContext(CatalogOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

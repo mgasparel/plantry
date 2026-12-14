@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -282,7 +283,7 @@ public sealed class SubstitutionTests(PostgresFixture db) : IAsyncLifetime
         tenant.Set(_householdA.Value);
 
         var opts = BuildRecipesOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var recipesDb = new RecipesDbContext(opts);
+        await using var recipesDb = new PlantryDbContext(opts);
 
         var edges = await recipesDb.Substitutions.IgnoreQueryFilters().ToListAsync();
 
@@ -304,7 +305,7 @@ public sealed class SubstitutionTests(PostgresFixture db) : IAsyncLifetime
         var tenant = new TenantContext(); // never set
 
         var opts = BuildRecipesOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var recipesDb = new RecipesDbContext(opts);
+        await using var recipesDb = new PlantryDbContext(opts);
 
         var edges = await recipesDb.Substitutions.IgnoreQueryFilters().ToListAsync();
 
@@ -410,19 +411,19 @@ public sealed class SubstitutionTests(PostgresFixture db) : IAsyncLifetime
 
     // ── Helpers ────────────────────────────────────────────────────────────────
 
-    private DbContextOptions<RecipesDbContext> RecipesOptions() =>
-        new DbContextOptionsBuilder<RecipesDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> RecipesOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private static DbContextOptions<RecipesDbContext> BuildRecipesOptions(string connStr, IInterceptor? interceptor = null)
+    private static DbContextOptions<PlantryDbContext> BuildRecipesOptions(string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<RecipesDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
 
-    private RecipesDbContext NewRecipesDb(HouseholdId household)
+    private PlantryDbContext NewRecipesDb(HouseholdId household)
     {
-        var ctx = new RecipesDbContext(RecipesOptions());
+        var ctx = new PlantryDbContext(RecipesOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -99,7 +100,7 @@ public sealed class ProductRlsIsolationTests(PostgresFixture db) : IAsyncLifetim
         tenant.Set(_householdA.Value);
 
         var opts = BuildCatalogOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var catalogDb = new PantryDbContext(opts);
+        await using var catalogDb = new PlantryDbContext(opts);
 
         var products = await catalogDb.Products
             .IgnoreQueryFilters()
@@ -124,7 +125,7 @@ public sealed class ProductRlsIsolationTests(PostgresFixture db) : IAsyncLifetim
         var tenant = new TenantContext(); // never set
 
         var opts = BuildCatalogOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var catalogDb = new PantryDbContext(opts);
+        await using var catalogDb = new PlantryDbContext(opts);
 
         var products = await catalogDb.Products.IgnoreQueryFilters().ToListAsync();
 
@@ -147,19 +148,19 @@ public sealed class ProductRlsIsolationTests(PostgresFixture db) : IAsyncLifetim
         Assert.DoesNotContain(seenIds, id => id == forbiddenHouseholdId);
     }
 
-    private DbContextOptions<PantryDbContext> CatalogOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> CatalogOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private static DbContextOptions<PantryDbContext> BuildCatalogOptions(string connStr, IInterceptor? interceptor = null)
+    private static DbContextOptions<PlantryDbContext> BuildCatalogOptions(string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
 
-    private PantryDbContext NewCatalogDb(HouseholdId household)
+    private PlantryDbContext NewCatalogDb(HouseholdId household)
     {
-        var ctx = new PantryDbContext(CatalogOptions());
+        var ctx = new PlantryDbContext(CatalogOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

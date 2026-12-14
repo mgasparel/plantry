@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
@@ -33,11 +34,7 @@ public sealed class FakeDataSeeder(
     IHouseholdRepository householdRepo,
     IEnumerable<IReferenceDataSeeder> seeders,
     TenantContext tenant,
-    PantryDbContext pantryDb,
-    PlantryIdentityDbContext identityDb,
-    RecipesDbContext recipesDb,
-    PlanningDbContext planningDb,
-    MarketDbContext marketDb,
+    PlantryDbContext db,
     IStoreRepository storeRepo,
     ConfirmDeal confirmDeal,
     RejectDeal rejectDeal,
@@ -161,9 +158,9 @@ public sealed class FakeDataSeeder(
 
     private async Task SeedProductsAsync(HouseholdId householdId, CancellationToken ct)
     {
-        var units = await pantryDb.Units.ToDictionaryAsync(u => u.Code, ct);
-        var categories = await pantryDb.Categories.ToDictionaryAsync(c => c.Name, ct);
-        var locations = await pantryDb.Locations.ToDictionaryAsync(l => l.Name, ct);
+        var units = await db.Units.ToDictionaryAsync(u => u.Code, ct);
+        var categories = await db.Categories.ToDictionaryAsync(c => c.Name, ct);
+        var locations = await db.Locations.ToDictionaryAsync(l => l.Name, ct);
 
         // Build the flat product list first (SKUs + conversions, no variant links yet).
         var allProducts = BuildProducts(householdId, units, categories, locations);
@@ -188,8 +185,8 @@ public sealed class FakeDataSeeder(
 
         if (parents.Count > 0)
         {
-            await pantryDb.Products.AddRangeAsync(parents.Values, ct);
-            await pantryDb.SaveChangesAsync(ct);
+            await db.Products.AddRangeAsync(parents.Values, ct);
+            await db.SaveChangesAsync(ct);
         }
 
         // Now link variants. Parents are in the DB so the FK is satisfied.
@@ -206,16 +203,16 @@ public sealed class FakeDataSeeder(
                 parent.SetHasVariants(true, clock);
         }
 
-        await pantryDb.Products.AddRangeAsync(allProducts, ct);
-        await pantryDb.SaveChangesAsync(ct);
+        await db.Products.AddRangeAsync(allProducts, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task SeedRecipesAsync(HouseholdId householdId, CancellationToken ct)
     {
         // Resolve the products + tags this household already has (seeded above / by the reference
         // seeder). Both reads honour the armed query filter, so they only ever see this household.
-        var products = await pantryDb.Products.ToDictionaryAsync(p => p.Name, ct);
-        var tags = await recipesDb.Tags.ToDictionaryAsync(t => t.Name, ct);
+        var products = await db.Products.ToDictionaryAsync(p => p.Name, ct);
+        var tags = await db.Tags.ToDictionaryAsync(t => t.Name, ct);
 
         var recipes = new List<Recipe>();
         foreach (var seed in RecipeSeeds)
@@ -265,8 +262,8 @@ public sealed class FakeDataSeeder(
         // Recipe to reference (RecipeLineSet.Create's N1/N2 + the shared ordinal space, recipe-composition.md §3).
         recipes.AddRange(BuildInclusionScenario(householdId, products, tags, clock));
 
-        await recipesDb.Recipes.AddRangeAsync(recipes, ct);
-        await recipesDb.SaveChangesAsync(ct);
+        await db.Recipes.AddRangeAsync(recipes, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -445,7 +442,7 @@ public sealed class FakeDataSeeder(
     private async Task SeedInventoryAsync(HouseholdId householdId, Guid userId, CancellationToken ct)
     {
         // Load only leaf products — parents (HasVariants = true) cannot hold stock directly.
-        var products = await pantryDb.Products
+        var products = await db.Products
             .Where(p => !p.HasVariants)
             .ToDictionaryAsync(p => p.Name, ct);
 
@@ -497,15 +494,15 @@ public sealed class FakeDataSeeder(
             stocks.Add(stock);
         }
 
-        await pantryDb.ProductStocks.AddRangeAsync(stocks, ct);
-        await pantryDb.SaveChangesAsync(ct);
+        await db.ProductStocks.AddRangeAsync(stocks, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task SeedMealPlanAsync(HouseholdId householdId, Guid userId, bool seedAttendees, CancellationToken ct)
     {
         // The slot config (Breakfast/Lunch/Dinner) was created by MealPlanningReferenceDataSeeder
         // during RegisterHouseholdCommand. Load it to resolve slot ids by label.
-        var config = await planningDb.MealSlotConfigs
+        var config = await db.MealSlotConfigs
             .Include(c => c.Slots)
             .FirstOrDefaultAsync(ct);
         if (config is null) return;
@@ -518,7 +515,7 @@ public sealed class FakeDataSeeder(
         List<Guid> allMemberIds = [];
         if (seedAttendees)
         {
-            var memberUsers = await identityDb.Users
+            var memberUsers = await db.Users
                 .Where(u => u.HouseholdId == householdId.Value)
                 .Select(u => u.Id)
                 .ToListAsync(ct);
@@ -537,11 +534,11 @@ public sealed class FakeDataSeeder(
             if (Slot("Lunch") is { } lunchSlot)
                 config.SetDefaultAttendees(lunchSlot.Id, morningCrew, clock);
 
-            await planningDb.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(ct);
         }
 
         // Recipes seeded above, resolved by name.
-        var recipes = await recipesDb.Recipes.ToDictionaryAsync(r => r.Name, ct);
+        var recipes = await db.Recipes.ToDictionaryAsync(r => r.Name, ct);
 
         var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
         var monday = MealPlan.NormalizeToMonday(today);
@@ -580,8 +577,8 @@ public sealed class FakeDataSeeder(
         // Days 6 (Sunday) has no meals — leaves at least one open slot for the "N slots open" insight.
         // The current seed fills 7 of the 21 weekly cells (3 slots × 7 days), so emptyCells > 0 always.
 
-        await planningDb.MealPlans.AddAsync(plan, ct);
-        await planningDb.SaveChangesAsync(ct);
+        await db.MealPlans.AddAsync(plan, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -596,7 +593,7 @@ public sealed class FakeDataSeeder(
     private async Task SeedPriceObservationsAsync(HouseholdId householdId, Guid userId, CancellationToken ct)
     {
         // Load only leaf products (variants/parents are excluded from costing).
-        var products = await pantryDb.Products
+        var products = await db.Products
             .Where(p => !p.HasVariants)
             .ToDictionaryAsync(p => p.Name, ct);
 
@@ -671,8 +668,8 @@ public sealed class FakeDataSeeder(
                 userId));
         }
 
-        await marketDb.PriceObservations.AddRangeAsync(observations, ct);
-        await marketDb.SaveChangesAsync(ct);
+        await db.PriceObservations.AddRangeAsync(observations, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     // ── Deals + flyer-review seeding (plantry-q9zr.14) ──────────────────────────────
@@ -761,8 +758,8 @@ public sealed class FakeDataSeeder(
         // hasNewContent: true — mirrors a genuine IngestFlyer new-import pull (the current-week import staged
         // above), so the seeded row exercises the "Confirmed current" badge path (plantry-fsmb).
         subscription.RecordPull(fixture.Flyer.ExternalId, clock, hasNewContent: true);
-        marketDb.StoreSubscriptions.Add(subscription);
-        await marketDb.SaveChangesAsync(ct);
+        db.StoreSubscriptions.Add(subscription);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -783,8 +780,8 @@ public sealed class FakeDataSeeder(
         if (marked.IsFailure)
             throw new InvalidOperationException($"Seed flyer MarkParsed failed: {marked.Error.Description}");
 
-        marketDb.FlyerImports.Add(import);
-        await marketDb.SaveChangesAsync(ct); // INSERT the import before its deals (composite FK, no navigation)
+        db.FlyerImports.Add(import);
+        await db.SaveChangesAsync(ct); // INSERT the import before its deals (composite FK, no navigation)
 
         var deals = new List<Deal>(fixture.Deals.Count);
         foreach (var fd in fixture.Deals)
@@ -800,11 +797,11 @@ public sealed class FakeDataSeeder(
             var proposal = new MatchProposal(productId, ParseConfidence(fd.Confidence), fd.Reasoning);
 
             var deal = Deal.Stage(householdId, import.Id, storeId, raw, normalized, proposal, clock);
-            marketDb.Deals.Add(deal);
+            db.Deals.Add(deal);
             deals.Add(deal);
         }
 
-        await marketDb.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);
         return deals;
     }
 
@@ -816,7 +813,7 @@ public sealed class FakeDataSeeder(
     private async Task<IReadOnlyDictionary<string, Guid>> ResolveSuggestedProductsAsync(
         HouseholdId householdId, DealFixture fixture, CancellationToken ct)
     {
-        var byName = await pantryDb.Products.ToDictionaryAsync(p => p.Name, p => p.Id.Value, ct);
+        var byName = await db.Products.ToDictionaryAsync(p => p.Name, p => p.Id.Value, ct);
 
         var missing = fixture.Deals
             .Select(d => d.SuggestedProductName)
@@ -828,8 +825,8 @@ public sealed class FakeDataSeeder(
         if (missing.Count == 0)
             return byName;
 
-        var units = await pantryDb.Units.ToDictionaryAsync(u => u.Code, ct);
-        var categories = await pantryDb.Categories.ToDictionaryAsync(c => c.Name, ct);
+        var units = await db.Units.ToDictionaryAsync(u => u.Code, ct);
+        var categories = await db.Categories.ToDictionaryAsync(c => c.Name, ct);
         if (!units.TryGetValue("g", out var grams))
             return byName; // reference data missing — leave those deals unmatched rather than fail the seed
 
@@ -842,8 +839,8 @@ public sealed class FakeDataSeeder(
             created.Add(product);
         }
 
-        await pantryDb.Products.AddRangeAsync(created, ct);
-        await pantryDb.SaveChangesAsync(ct);
+        await db.Products.AddRangeAsync(created, ct);
+        await db.SaveChangesAsync(ct);
         foreach (var p in created)
             byName[p.Name] = p.Id.Value;
 
@@ -946,7 +943,7 @@ public sealed class FakeDataSeeder(
     {
         // Collect all household IDs before deleting anything, so we can arm tenant context
         // per-household to satisfy the strict catalog RLS policy (no carve-out there).
-        var householdIds = await identityDb.Households
+        var householdIds = await db.Households
             .IgnoreQueryFilters()
             .Select(h => h.Id)
             .ToListAsync(ct);
@@ -958,48 +955,48 @@ public sealed class FakeDataSeeder(
             {
                 // Inventory first (its rows soft-reference catalog products by Guid, so no FK forces
                 // an order). Delete child-first to avoid the journal→stock_entry FK firing mid-cascade.
-                await pantryDb.StockJournalEntries.ExecuteDeleteAsync(ct);
-                await pantryDb.StockEntries.ExecuteDeleteAsync(ct);
-                await pantryDb.ProductStocks.ExecuteDeleteAsync(ct);
+                await db.StockJournalEntries.ExecuteDeleteAsync(ct);
+                await db.StockEntries.ExecuteDeleteAsync(ct);
+                await db.ProductStocks.ExecuteDeleteAsync(ct);
 
                 // Meal plans + slot config soft-reference recipes/products by Guid (no FK), so order
                 // among contexts is free. Aggregate-root cascades clear PlannedMeals/PlannedDishes and
                 // MealSlots respectively.
-                await planningDb.MealPlans.ExecuteDeleteAsync(ct);
-                await planningDb.MealSlotConfigs.ExecuteDeleteAsync(ct);
-                await planningDb.UserPreferences.ExecuteDeleteAsync(ct);
-                await planningDb.TagStances.ExecuteDeleteAsync(ct);
+                await db.MealPlans.ExecuteDeleteAsync(ct);
+                await db.MealSlotConfigs.ExecuteDeleteAsync(ct);
+                await db.UserPreferences.ExecuteDeleteAsync(ct);
+                await db.TagStances.ExecuteDeleteAsync(ct);
 
                 // Recipes (their ingredients soft-reference catalog products by Guid). Cook events
                 // first — they FK → recipe; the recipe cascade then clears ingredients/tags/photo.
-                await recipesDb.CookEvents.ExecuteDeleteAsync(ct);
+                await db.CookEvents.ExecuteDeleteAsync(ct);
                 // A sub-recipe is referenced with RESTRICT even when both recipes are being removed.
-                await recipesDb.Inclusions.ExecuteDeleteAsync(ct);
-                await recipesDb.Recipes.ExecuteDeleteAsync(ct);
-                await recipesDb.Tags.ExecuteDeleteAsync(ct);
+                await db.Inclusions.ExecuteDeleteAsync(ct);
+                await db.Recipes.ExecuteDeleteAsync(ct);
+                await db.Tags.ExecuteDeleteAsync(ct);
 
                 // Price observations are append-only (no children) — delete before catalog so
                 // there is no dangling product_id soft-ref concern.
-                await marketDb.PriceObservations.ExecuteDeleteAsync(ct);
+                await db.PriceObservations.ExecuteDeleteAsync(ct);
 
                 // Deals (plantry-q9zr.14): child deals FIRST — deal → flyer_import is a RESTRICT FK, so a
                 // flyer_import cannot be deleted while its deals exist — then the flat subscription/memory
                 // roots. All soft-reference catalog store/product by Guid (no FK), so ordering vs catalog is
                 // free. ExecuteDelete honours the armed RLS query filter, staying within this household.
-                await marketDb.Deals.ExecuteDeleteAsync(ct);
-                await marketDb.FlyerImports.ExecuteDeleteAsync(ct);
-                await marketDb.DealMatchMemories.ExecuteDeleteAsync(ct);
-                await marketDb.StoreSubscriptions.ExecuteDeleteAsync(ct);
+                await db.Deals.ExecuteDeleteAsync(ct);
+                await db.FlyerImports.ExecuteDeleteAsync(ct);
+                await db.DealMatchMemories.ExecuteDeleteAsync(ct);
+                await db.StoreSubscriptions.ExecuteDeleteAsync(ct);
 
                 // Product cascade FK handles product_skus and product_conversions.
-                await pantryDb.Products.ExecuteDeleteAsync(ct);
-                await pantryDb.Locations.ExecuteDeleteAsync(ct);
-                await pantryDb.Categories.ExecuteDeleteAsync(ct);
-                await pantryDb.Units.ExecuteDeleteAsync(ct);
+                await db.Products.ExecuteDeleteAsync(ct);
+                await db.Locations.ExecuteDeleteAsync(ct);
+                await db.Categories.ExecuteDeleteAsync(ct);
+                await db.Units.ExecuteDeleteAsync(ct);
                 // Stores are minted by the deal seed (plantry-q9zr.14). The deals rows that soft-ref a store
                 // by Guid are already deleted above, and nothing in catalog hard-FKs to Store, so ordering is
                 // free — delete them here so /Dev/Reset does not accumulate an orphaned store row per reset.
-                await pantryDb.Stores.ExecuteDeleteAsync(ct);
+                await db.Stores.ExecuteDeleteAsync(ct);
             }
             finally
             {
@@ -1009,29 +1006,21 @@ public sealed class FakeDataSeeder(
 
         // Identity tables: carve-out allows all rows visible with no tenant context.
         // User FK cascade handles AspNetUserClaims, AspNetUserTokens, etc.
-        await identityDb.Users.IgnoreQueryFilters().ExecuteDeleteAsync(ct);
-        await identityDb.Households.IgnoreQueryFilters().ExecuteDeleteAsync(ct);
+        await db.Users.IgnoreQueryFilters().ExecuteDeleteAsync(ct);
+        await db.Households.IgnoreQueryFilters().ExecuteDeleteAsync(ct);
     }
 
     // Arms both layers of tenant isolation that RlsMiddleware normally sets per-request.
     private void ArmTenant(Guid id)
     {
         tenant.Set(id);
-        pantryDb.SetHouseholdId(id);
-        identityDb.SetHouseholdId(id);
-        recipesDb.SetHouseholdId(id);
-        planningDb.SetHouseholdId(id);
-        marketDb.SetHouseholdId(id);
+        db.SetHouseholdId(id);
     }
 
     private void DisarmTenant()
     {
         tenant.Clear();
-        pantryDb.SetHouseholdId(Guid.Empty);
-        identityDb.SetHouseholdId(Guid.Empty);
-        recipesDb.SetHouseholdId(Guid.Empty);
-        planningDb.SetHouseholdId(Guid.Empty);
-        marketDb.SetHouseholdId(Guid.Empty);
+        db.SetHouseholdId(Guid.Empty);
     }
 
     // ── Static seed data ──────────────────────────────────────────────────────────

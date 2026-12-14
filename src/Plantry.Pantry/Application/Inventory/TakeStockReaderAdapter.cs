@@ -15,7 +15,7 @@ namespace Plantry.Pantry.Application;
 /// </list>
 /// An intra-context Pantry collaboration now that Catalog and Inventory live in one assembly
 /// (ADR-024, plantry-g3da.6) — same pattern as <see cref="CatalogReadFacade"/>. Since plantry-g3da.10
-/// unified <c>CatalogDbContext</c>/<c>InventoryDbContext</c> into one <c>PantryDbContext</c>, every
+/// unified <c>CatalogDbContext</c>/<c>InventoryDbContext</c> into one <c>PlantryDbContext</c>, every
 /// repository above shares a single scoped DbContext instance — all queries here run strictly
 /// sequentially (EF Core's single-threaded constraint), never "in parallel" via an unawaited Task.
 /// </summary>
@@ -45,7 +45,7 @@ public sealed class TakeStockReaderAdapter(
 
         var household = HouseholdId.From(householdId);
 
-        // All repositories share one scoped PantryDbContext (plantry-g3da.10) — every query below
+        // All repositories share one scoped PlantryDbContext (plantry-g3da.10) — every query below
         // must run sequentially, not concurrently (EF Core DbContext is single-threaded).
         var allStock = await stocks.ListForHouseholdAsync(household, ct);
         var allProducts = await products.ListActiveAsync(ct);
@@ -158,7 +158,7 @@ public sealed class TakeStockReaderAdapter(
 
         var household = HouseholdId.From(householdId);
 
-        // All repositories share one scoped PantryDbContext (plantry-g3da.10) — every query below
+        // All repositories share one scoped PlantryDbContext (plantry-g3da.10) — every query below
         // must run sequentially, not concurrently (EF Core DbContext is single-threaded).
         var allStock = await stocks.ListForHouseholdAsync(household, ct);
         var allProducts = await products.ListActiveAsync(ct);

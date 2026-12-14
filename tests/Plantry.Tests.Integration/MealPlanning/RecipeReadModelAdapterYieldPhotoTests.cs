@@ -1,3 +1,5 @@
+using Plantry.Planning.Infrastructure;
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
@@ -13,7 +15,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 /// <summary>
 /// L3 integration tests for <see cref="RecipeReadModelAdapter.FindSoleYieldPhotoRecipeIdsAsync"/>
 /// (plantry-f4dt) — the meal-plan card's product-dish photo-inheritance lookup. Exercises the real
-/// grouping/HasPhoto query over a Postgres-backed <see cref="RecipesDbContext"/>: exactly one
+/// grouping/HasPhoto query over a Postgres-backed <see cref="PlantryDbContext"/>: exactly one
 /// producer-recipe with a photo → included; zero, many, or a photo-less sole producer → omitted.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
@@ -224,7 +226,7 @@ public sealed class RecipeReadModelAdapterYieldPhotoTests(PostgresFixture db) : 
         Assert.Equal(nonArchivedRecipeId.Value, pair.Value);
     }
 
-    private RecipeReadModelAdapter BuildAdapter(RecipesDbContext ctx)
+    private RecipeReadModelAdapter BuildAdapter(PlantryDbContext ctx)
     {
         // The photo lookup path never touches expansion/fulfillment/costing, but the adapter's
         // constructor requires them — construct with the shared (unused) port fakes over the same
@@ -237,12 +239,12 @@ public sealed class RecipeReadModelAdapterYieldPhotoTests(PostgresFixture db) : 
         return new RecipeReadModelAdapter(ctx, expansion, fulfillment, costing, Clock, new RecipeRatingRepository(ctx), catalog);
     }
 
-    private RecipesDbContext NewContext()
+    private PlantryDbContext NewContext()
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new RecipesDbContext(opts);
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

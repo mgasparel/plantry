@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using System.Collections.Concurrent;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Tenancy;
@@ -16,7 +17,7 @@ namespace Plantry.Web.Housekeeping;
 /// The work item creates its own fresh DI scope (via the queue/<c>QueuedHostedService</c>, plantry-qll2.4)
 /// and arms tenancy with no ambient HTTP request, exactly as <c>RecipeConversionBackfillCycle.RunForHouseholdAsync</c>
 /// does: <see cref="TenantContext"/> (read by IStockFactsReadModel/IRecipeFactsReadModel's own RLS-arming,
-/// ADR-024 Phase A) plus <c>SetHouseholdId</c> on <see cref="HousekeepingDbContext"/> for the Dismissal
+/// ADR-024 Phase A) plus <c>SetHouseholdId</c> on <see cref="PlantryDbContext"/> for the Dismissal
 /// repository — the only EF context the detector catalogue still touches; the 7 detectors now load their
 /// facts via raw cross-schema SQL, not EF. It then delegates to <c>GetTidyUpPageQuery</c> — the single
 /// place that ever writes a real count into the cache — so the refreshed badge can never diverge from
@@ -75,7 +76,7 @@ public sealed class TidyUpBadgeRefresher(IBackgroundTaskQueue queue, ILogger<Tid
     private static async Task RefreshOneAsync(IServiceProvider sp, Guid householdId, CancellationToken ct)
     {
         sp.GetRequiredService<TenantContext>().Set(householdId);                  // arms Postgres RLS (app.household_id GUC) — read by every detector's read model
-        sp.GetRequiredService<HousekeepingDbContext>().SetHouseholdId(householdId); // dismissal tombstones (the only EF context left)
+        sp.GetRequiredService<PlantryDbContext>().SetHouseholdId(householdId); // dismissal tombstones (the only EF context left)
 
         var query = sp.GetRequiredService<GetTidyUpPageQuery>();
         await query.ExecuteAsync(ct); // the only writer of a fresh count (badgeCache.SetAsync as a side effect)

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Application;
 using Plantry.Planning.Domain;
@@ -166,8 +167,7 @@ public sealed class RecentMealHistoryReaderAdapterTests(PostgresFixture db) : IA
     private async Task<RecentMealHistorySnapshot> ReadAsync()
     {
         await using var planning = NewPlanningDb();
-        await using var recipes = NewRecipesDb();
-        var adapter = new RecentMealHistoryReaderAdapter(planning, recipes, Clock);
+        var adapter = new RecentMealHistoryReaderAdapter(planning, Clock);
         return await adapter.ReadAsync(_household, Today, CurrentWeek);
     }
 
@@ -239,22 +239,22 @@ public sealed class RecentMealHistoryReaderAdapterTests(PostgresFixture db) : IA
             _slotId.Value);
     }
 
-    private PlanningDbContext NewPlanningDb()
+    private PlantryDbContext NewPlanningDb()
     {
-        var options = new DbContextOptionsBuilder<PlanningDbContext>()
+        var options = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var context = new PlanningDbContext(options);
+        var context = new PlantryDbContext(options);
         context.SetHouseholdId(_household.Value);
         return context;
     }
 
-    private RecipesDbContext NewRecipesDb()
+    private PlantryDbContext NewRecipesDb()
     {
-        var options = new DbContextOptionsBuilder<RecipesDbContext>()
+        var options = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var context = new RecipesDbContext(options);
+        var context = new PlantryDbContext(options);
         context.SetHouseholdId(_household.Value);
         return context;
     }

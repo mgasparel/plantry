@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
@@ -410,7 +411,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         Assert.Empty(await converter.FindUnconvertiblePathsAsync([]));
     }
 
-    private CatalogWriterAdapter NewWriter(PantryDbContext ctx) =>
+    private CatalogWriterAdapter NewWriter(PlantryDbContext ctx) =>
         new(
             new ProductRepository(ctx),
             new UnitRepository(ctx),
@@ -419,13 +420,13 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
             Clock,
             new TestTenant(_household.Value));
 
-    private RecipesUnitConverterAdapter NewConverter(PantryDbContext ctx) =>
+    private RecipesUnitConverterAdapter NewConverter(PlantryDbContext ctx) =>
         new(new ProductRepository(ctx), new UnitRepository(ctx));
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

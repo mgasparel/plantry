@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Recipes.Domain;
 using Plantry.Recipes.Infrastructure;
@@ -175,10 +176,10 @@ public sealed class TagRepositoryTests(PostgresFixture db) : IAsyncLifetime
         var otherTag = Tag.Create(otherHousehold, "Other Tag", null, _clock);
 
         // Seed both using a context scoped to the superuser (no query filter).
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        await using (var superCtx = new RecipesDbContext(opts))
+        await using (var superCtx = new PlantryDbContext(opts))
         {
             await superCtx.Tags.AddAsync(myTag);
             await superCtx.Tags.AddAsync(otherTag);
@@ -236,10 +237,10 @@ public sealed class TagRepositoryTests(PostgresFixture db) : IAsyncLifetime
         var otherTag = Tag.Create(otherHousehold, "Theirs", null, _clock);
 
         // Seed both via a superuser context (no household query filter).
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        await using (var superCtx = new RecipesDbContext(opts))
+        await using (var superCtx = new PlantryDbContext(opts))
         {
             await superCtx.Tags.AddAsync(myTag);
             await superCtx.Tags.AddAsync(otherTag);
@@ -256,12 +257,12 @@ public sealed class TagRepositoryTests(PostgresFixture db) : IAsyncLifetime
 
     // ── Helpers ────────────────────────────────────────────────────────────────
 
-    private RecipesDbContext NewContext()
+    private PlantryDbContext NewContext()
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new RecipesDbContext(opts);
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

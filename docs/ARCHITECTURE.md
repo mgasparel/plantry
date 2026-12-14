@@ -43,7 +43,7 @@ Application & query services  (Plantry.Core / Plantry.Infrastructure)
   └── Unified persistence  (PlantryDbContext → PostgreSQL, cross-schema joins)
 ```
 
-*(Transitional note: per ADR-026 Phasing, the codebase is migrating from 6 per-context project pairs + `Plantry.Composition` + 7 `DbContext`s to a lean 2-project core — `Plantry.Core` + `Plantry.Infrastructure` — with a single `PlantryDbContext`.)*
+*ADR-026 phase 3 is in place. The six domain projects, SharedKernel and Plantry.Composition remain until the Plantry.Core consolidation in phase 4.*
 
 The [SPA decision](ADRs/ADR-025.md) governs UI migration. Domain invariants stay on the server.
 
@@ -51,7 +51,7 @@ The [SPA decision](ADRs/ADR-025.md) governs UI migration. Domain invariants stay
 
 ## Domain modules
 
-Six feature modules in one process and one PostgreSQL database, sharing a unified `PlantryDbContext` (target state per [ADR-026](ADRs/ADR-026.md)). Existing PostgreSQL schemas (`identity`, `catalog`, `inventory`, `intake`, `pricing`, `deals`, `recipes`, `meal_planning`, `shopping`, `housekeeping`) remain in place for organization and zero-downtime migration; cross-schema joins and cross-module ACID transactions are permitted.
+Six feature modules in one process and one PostgreSQL database, sharing a unified `PlantryDbContext` (per [ADR-026](ADRs/ADR-026.md)). Existing PostgreSQL schemas (`identity`, `catalog`, `inventory`, `intake`, `pricing`, `deals`, `recipes`, `meal_planning`, `shopping`, `housekeeping`) remain in place without moving application data; cross-schema joins and cross-module ACID transactions are permitted.
 
 | Context | Type | Phase | Owns |
 |---|---|---|---|
@@ -103,11 +103,11 @@ Modules communicate via **direct in-process C# calls** and **native cross-schema
 | Context | Aggregate roots |
 |---|---|
 | Identity & Access | `User`, `Household` |
-| Pantry | `Product` (with SKU + conversion children, schema `catalog`), `Location`, `Unit`, `Category` — within-dimension conversion is a `Unit.factor_to_base` column, not an aggregate (ADR-010 amended; DATA-MODEL DM-8). `Product` carries an optional `parent_product_id` (self-referencing FK) — see Product Groups below. `ProductStock` (keyed by `household_id + product_id`, schema `inventory`, holds `StockEntry` lots + emits immutable `StockJournalEntry`) — Catalog and Inventory merged into one bounded context per ADR-024 (2026-08-04); a single `PantryDbContext` owns both the `catalog` and `inventory` schemas (unified plantry-g3da.10) — the schemas themselves did not move or merge. `Product` and `ProductStock` (and their child aggregates) remain separate aggregate roots. |
+| Pantry | `Product` (with SKU + conversion children, schema `catalog`), `Location`, `Unit`, `Category` — within-dimension conversion is a `Unit.factor_to_base` column, not an aggregate (ADR-010 amended; DATA-MODEL DM-8). `Product` carries an optional `parent_product_id` (self-referencing FK) — see Product Groups below. `ProductStock` (keyed by `household_id + product_id`, schema `inventory`, holds `StockEntry` lots + emits immutable `StockJournalEntry`) — Catalog and Inventory merged into one bounded context per ADR-024 (2026-08-04). `Product` and `ProductStock` (and their child aggregates) remain separate aggregate roots. |
 | Intake | `ImportSession` (1:1 `import_receipt` source binary; `ImportLine` children carry the AI proposal in `raw_parse` jsonb + typed resolved fields; per-row match + confidence, status lifecycle) — DATA-MODEL DM-15 |
-| Market | `PriceObservation` (append-only, schema `pricing`); `StoreSubscription`, `FlyerImport` (ACL provenance, `raw_flyer` jsonb quarantine), `Deal` (its own long-lived root), `DealMatchMemory` (schema `deals`) — the merchant *identity* `Store` is **Catalog-owned** (DM-16), referenced by ID (ADR-010 amended; DATA-MODEL DM-22). Pricing and Deals merged into one bounded context per ADR-024 (2026-08-03); a single `MarketDbContext` owns both the `pricing` and `deals` schemas (unified plantry-g3da.7) — the schemas themselves did not move or merge. |
+| Market | `PriceObservation` (append-only, schema `pricing`); `StoreSubscription`, `FlyerImport` (ACL provenance, `raw_flyer` jsonb quarantine), `Deal` (its own long-lived root), `DealMatchMemory` (schema `deals`) — the merchant *identity* `Store` is **Catalog-owned** (DM-16), referenced by ID (ADR-010 amended; DATA-MODEL DM-22). Pricing and Deals merged into one bounded context per ADR-024 (2026-08-03). |
 | Recipes | `Recipe` (with `Ingredient` children); fulfillment and cost are read models, not aggregates |
-| Planning | `MealPlan` (with `Slot` children), `MealSlotConfig`, `MealPlanProposal` (AI staging, schema `meal_planning`); `ShoppingList` (with `Item` children, schema `shopping`) — Meal Planning and Shopping merged into one bounded context per ADR-024 (2026-08-03); a single `PlanningDbContext` owns both the `shopping` and `meal_planning` schemas (unified plantry-g3da.8) — the schemas themselves did not move or merge. `MealPlan` and `ShoppingList` remain separate aggregate roots. |
+| Planning | `MealPlan` (with `Slot` children), `MealSlotConfig`, `MealPlanProposal` (AI staging, schema `meal_planning`); `ShoppingList` (with `Item` children, schema `shopping`) — Meal Planning and Shopping merged into one bounded context per ADR-024 (2026-08-03). `MealPlan` and `ShoppingList` remain separate aggregate roots. |
 
 Entities encapsulate their own invariants via guarded mutation methods. Cross-module reads use flat EF Core projections / cross-schema joins; cross-module writes may share a single database transaction ([ADR-026](ADRs/ADR-026.md)).
 
@@ -183,7 +183,7 @@ PostgreSQL is the single system of record. Notable choices:
 - **jsonb** for semi-structured AI output (proposal rows, parsed receipt data).
 - **`bytea` / large objects** for binary content (receipt images, recipe photos) — stored in the database alongside relational data for a single backup stream.
 - **No complex domain logic in the database** — triggers, stored procedures, and computed columns that duplicate business rules (FEFO, unit conversion, fulfillment math) are out of scope. SQL is encouraged for cross-schema joins, filtering, sorting, pagination, and simple set-based aggregations ([ADR-026](ADRs/ADR-026.md)).
-- **Target persistence layout ([ADR-026](ADRs/ADR-026.md)):** a single `PlantryDbContext` in `Plantry.Infrastructure` mapping all existing schemas (`catalog`, `inventory`, `pricing`, `deals`, `recipes`, `meal_planning`, `shopping`, `intake`, `identity`, `housekeeping`), retiring `Plantry.Composition` and `Plantry.Composition.Infrastructure`. *(Until Phase 3–4 completes, `Plantry.Composition.Infrastructure` continues to host `HousekeepingDbContext`.)*
+- **Persistence ([ADR-026](ADRs/ADR-026.md))** uses one model and one migration owner in `Plantry.Infrastructure`. See the [deployment procedure](Operations/deployment.md#one-time-migration-reconciliation-for-adr-026) before upgrading an existing database.
 
 ---
 

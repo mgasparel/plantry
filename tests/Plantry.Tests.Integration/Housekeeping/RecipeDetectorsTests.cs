@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Pantry.Domain;
@@ -321,10 +322,10 @@ public sealed class RecipeDetectorsTests(PostgresFixture db) : IAsyncLifetime
         return tenant;
     }
 
-    private PantryDbContext NewCatalogDb(HouseholdId household)
+    private PlantryDbContext NewCatalogDb(HouseholdId household)
     {
-        var opts = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
-        var ctx = new PantryDbContext(opts);
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

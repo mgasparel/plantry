@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry;
@@ -95,11 +96,11 @@ public sealed class EfNpgsqlTracingTests(PostgresFixture db) : IAsyncLifetime
         ActivitySource.AddActivityListener(listener);
 
         // Seed one unit so the subsequent SELECT returns a row (exercises the read path).
-        var opts = new DbContextOptionsBuilder<PantryDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
 
-        await using var seedCtx = new PantryDbContext(opts);
+        await using var seedCtx = new PlantryDbContext(opts);
         seedCtx.SetHouseholdId(_household.Value);
         var unit = CatalogUnit.Create(_household, "kg", piiSentinel, Dimension.Mass, 1000m, isBase: false);
         seedCtx.Units.Add(unit);
@@ -109,7 +110,7 @@ public sealed class EfNpgsqlTracingTests(PostgresFixture db) : IAsyncLifetime
         capturedActivities.Clear();
 
         // ── Act ───────────────────────────────────────────────────────────────────────
-        await using var queryCtx = new PantryDbContext(opts);
+        await using var queryCtx = new PlantryDbContext(opts);
         queryCtx.SetHouseholdId(_household.Value);
         _ = await queryCtx.Units.ToListAsync();
 

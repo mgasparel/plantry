@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -92,7 +93,7 @@ public sealed class DealsSchemaTests(PostgresFixture db) : IAsyncLifetime
         // migration extends the policy the same way identity.households already carves out for its own
         // pre-auth cross-tenant read). Every household's subscription is visible.
         var noTenant = new TenantContext();
-        await using (var unarmed = new MarketDbContext(
+        await using (var unarmed = new PlantryDbContext(
             BuildOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(noTenant))))
         {
             var subs = await unarmed.StoreSubscriptions.IgnoreQueryFilters().ToListAsync();
@@ -106,7 +107,7 @@ public sealed class DealsSchemaTests(PostgresFixture db) : IAsyncLifetime
         // read to A's own row only, proving the carve-out never leaks another household's once scoped.
         var tenantA = new TenantContext();
         tenantA.Set(_householdA.Value);
-        await using (var armed = new MarketDbContext(
+        await using (var armed = new PlantryDbContext(
             BuildOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenantA))))
         {
             var subs = await armed.StoreSubscriptions.IgnoreQueryFilters().ToListAsync();
@@ -185,19 +186,19 @@ public sealed class DealsSchemaTests(PostgresFixture db) : IAsyncLifetime
         Assert.Null(persisted.FlyerImportId);
     }
 
-    private DbContextOptions<MarketDbContext> Options() =>
-        new DbContextOptionsBuilder<MarketDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> Options() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private static DbContextOptions<MarketDbContext> BuildOptions(string connStr, IInterceptor? interceptor = null)
+    private static DbContextOptions<PlantryDbContext> BuildOptions(string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<MarketDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
 
-    private MarketDbContext NewDealsDb(HouseholdId household)
+    private PlantryDbContext NewDealsDb(HouseholdId household)
     {
-        var ctx = new MarketDbContext(Options());
+        var ctx = new PlantryDbContext(Options());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

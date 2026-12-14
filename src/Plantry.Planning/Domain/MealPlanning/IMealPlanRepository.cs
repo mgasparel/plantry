@@ -26,7 +26,7 @@ public interface IMealPlanRepository
     /// so the caller can fall back to a generic "for your meal plan" label.
     /// <para>
     /// Formerly the MealPlanning→Shopping ACL read port <c>IShoppingMealPlanReader</c> (implemented by
-    /// <c>ShoppingMealPlanReaderAdapter</c> over <c>MealPlanningDbContext</c> directly) — collapsed to an
+    /// <c>ShoppingMealPlanReaderAdapter</c> over <c>MealPlantryDbContext</c> directly) — collapsed to an
     /// intra-context repository method now that both halves live in Plantry.Planning (ADR-024,
     /// plantry-g3da.5), mirroring how the Market merge folded <c>RecordDealObservationAdapter</c> into
     /// <c>ConfirmDeal</c> calling <c>RecordObservationCommand</c> in-process.

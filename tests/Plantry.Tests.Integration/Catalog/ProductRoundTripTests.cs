@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -228,7 +229,7 @@ public sealed class ProductRoundTripTests(PostgresFixture db) : IAsyncLifetime
 
     // ── Replace-on-confirm round-trips through EF (ADR-022 amendment, plantry-pcfe) ──
     //
-    // The unique expression index is intentionally absent from PantryDbContext's model (an
+    // The unique expression index is intentionally absent from PlantryDbContext's model (an
     // expression index cannot be declared via HasIndex — see the comment there), which means EF
     // Core's model-declared-unique-index ordering guarantee does NOT cover it: when
     // Product.AddConversion replaces an existing row for the same unordered pair, the resulting
@@ -470,12 +471,12 @@ public sealed class ProductRoundTripTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal("Flour", found.Name);
     }
 
-    private DbContextOptions<PantryDbContext> CatalogOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> CatalogOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(CatalogOptions());
+        var ctx = new PlantryDbContext(CatalogOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

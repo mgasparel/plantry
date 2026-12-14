@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Recipes.Domain;
@@ -251,10 +252,10 @@ public sealed class RecipeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         RecipeId otherId;
 
         // Seed the foreign recipe via a superuser context (no household query filter).
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        await using (var superCtx = new RecipesDbContext(opts))
+        await using (var superCtx = new PlantryDbContext(opts))
         {
             var recipe = Recipe.Create(otherHousehold, "Other Household Recipe", 2, _clock).Value;
             recipe.ReplaceIngredients(
@@ -312,10 +313,10 @@ public sealed class RecipeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         RecipeId otherId;
 
         // Seed the foreign recipe via a superuser context (no household query filter).
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        await using (var superCtx = new RecipesDbContext(opts))
+        await using (var superCtx = new PlantryDbContext(opts))
         {
             var recipe = Recipe.Create(otherHousehold, "Other Household Recipe", 4, _clock).Value;
             recipe.ReplaceIngredients(
@@ -407,10 +408,10 @@ public sealed class RecipeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         RecipeId otherParentId;
 
         // Seed a foreign parent + inclusion via a superuser context (no household query filter).
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        await using (var superCtx = new RecipesDbContext(opts))
+        await using (var superCtx = new PlantryDbContext(opts))
         {
             var sub = Recipe.Create(otherHousehold, "Foreign Sub", 4, _clock).Value;
             sub.ReplaceIngredients(
@@ -716,10 +717,10 @@ public sealed class RecipeRepositoryTests(PostgresFixture db) : IAsyncLifetime
 
         // Seed the foreign recipe via a superuser context (no household query filter) — mirrors
         // ResolveExistingIdsAsync_Does_Not_Leak_Across_Households above.
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        await using (var superCtx = new RecipesDbContext(opts))
+        await using (var superCtx = new PlantryDbContext(opts))
         {
             var recipe = Recipe.Create(otherHousehold, "Other household's chili", 4, _clock).Value;
             recipe.ReplaceIngredients([new IngredientLine(productId, 1m, unitId, null, 0)], _clock);
@@ -737,12 +738,12 @@ public sealed class RecipeRepositoryTests(PostgresFixture db) : IAsyncLifetime
 
     // ── Private helpers ────────────────────────────────────────────────────────
 
-    private RecipesDbContext NewContext()
+    private PlantryDbContext NewContext()
     {
-        var opts = new DbContextOptionsBuilder<RecipesDbContext>()
+        var opts = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new RecipesDbContext(opts);
+        var ctx = new PlantryDbContext(opts);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

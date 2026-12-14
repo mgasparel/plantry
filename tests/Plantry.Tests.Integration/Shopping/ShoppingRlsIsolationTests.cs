@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -78,7 +79,7 @@ public sealed class ShoppingRlsIsolationTests(PostgresFixture db) : IAsyncLifeti
         tenant.Set(_householdA.Value);
 
         var opts = BuildShoppingOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var ctx = new PlanningDbContext(opts);
+        await using var ctx = new PlantryDbContext(opts);
 
         var lists = await ctx.ShoppingLists.IgnoreQueryFilters().ToListAsync();
 
@@ -93,7 +94,7 @@ public sealed class ShoppingRlsIsolationTests(PostgresFixture db) : IAsyncLifeti
         var tenant = new TenantContext(); // never set
 
         var opts = BuildShoppingOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenant));
-        await using var ctx = new PlanningDbContext(opts);
+        await using var ctx = new PlantryDbContext(opts);
 
         var lists = await ctx.ShoppingLists.IgnoreQueryFilters().ToListAsync();
 
@@ -147,20 +148,20 @@ public sealed class ShoppingRlsIsolationTests(PostgresFixture db) : IAsyncLifeti
         Assert.DoesNotContain(seenIds, id => id == forbiddenHouseholdId);
     }
 
-    private DbContextOptions<PlanningDbContext> ShoppingOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> ShoppingOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private static DbContextOptions<PlanningDbContext> BuildShoppingOptions(
+    private static DbContextOptions<PlantryDbContext> BuildShoppingOptions(
         string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
 
-    private PlanningDbContext NewShoppingDb(HouseholdId household)
+    private PlantryDbContext NewShoppingDb(HouseholdId household)
     {
-        var ctx = new PlanningDbContext(ShoppingOptions());
+        var ctx = new PlantryDbContext(ShoppingOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Market.Application;
@@ -136,7 +137,7 @@ public sealed class IngestFlyerFailedRetryTests(PostgresFixture db) : IAsyncLife
     }
 
     private async Task<IngestSummary> RunCycleAsync(
-        MarketDbContext ctx, ITenantContext tenant, IDealRepository deals, int contentVersion)
+        PlantryDbContext ctx, ITenantContext tenant, IDealRepository deals, int contentVersion)
     {
         var source = new StubFlyerSource();
         source.Enqueue(ExternalRef, new FlyerPullResult(
@@ -160,17 +161,17 @@ public sealed class IngestFlyerFailedRetryTests(PostgresFixture db) : IAsyncLife
         return await ingest.RunAsync();
     }
 
-    private MarketDbContext ArmedContext(HouseholdId household, out ITenantContext tenant)
+    private PlantryDbContext ArmedContext(HouseholdId household, out ITenantContext tenant)
     {
         var armed = new ArmedTenantContext();
         armed.Set(household.Value);
         tenant = armed;
 
-        var options = new DbContextOptionsBuilder<MarketDbContext>()
+        var options = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.AppUserConnectionString)
             .AddInterceptors(new HouseholdRlsConnectionInterceptor(armed))
             .Options;
-        var ctx = new MarketDbContext(options);
+        var ctx = new PlantryDbContext(options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

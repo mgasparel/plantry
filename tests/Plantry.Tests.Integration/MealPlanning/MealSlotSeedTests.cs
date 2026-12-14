@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Infrastructure;
 using Plantry.SharedKernel;
@@ -71,12 +72,12 @@ public sealed class MealSlotSeedTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(_household, config.HouseholdId);
     }
 
-    private DbContextOptions<PlanningDbContext> MealPlanningOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> MealPlanningOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PlanningDbContext NewMealPlanningDb(HouseholdId household)
+    private PlantryDbContext NewMealPlanningDb(HouseholdId household)
     {
-        var ctx = new PlanningDbContext(MealPlanningOptions());
+        var ctx = new PlantryDbContext(MealPlanningOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

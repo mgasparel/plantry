@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Market.Application;
@@ -1215,19 +1216,19 @@ public sealed class PricingRepositoryTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(replacementId, reloaded.SupersededById); // the mutation genuinely persisted
     }
 
-    private DbContextOptions<MarketDbContext> PricingOptions() =>
-        new DbContextOptionsBuilder<MarketDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> PricingOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private MarketDbContext NewPricingDb()
+    private PlantryDbContext NewPricingDb()
     {
-        var ctx = new MarketDbContext(PricingOptions());
+        var ctx = new PlantryDbContext(PricingOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private MarketDbContext NewPricingDbFor(HouseholdId household)
+    private PlantryDbContext NewPricingDbFor(HouseholdId household)
     {
-        var ctx = new MarketDbContext(PricingOptions());
+        var ctx = new PlantryDbContext(PricingOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

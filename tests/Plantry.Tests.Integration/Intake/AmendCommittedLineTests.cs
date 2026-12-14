@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Pantry.Domain;
@@ -393,34 +394,34 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         return await command.ExecuteAsync();
     }
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private PantryDbContext NewInventoryDb()
+    private PlantryDbContext NewInventoryDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private MarketDbContext NewPricingDb()
+    private PlantryDbContext NewPricingDb()
     {
-        var ctx = new MarketDbContext(
-            new DbContextOptionsBuilder<MarketDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }
 
-    private IntakeDbContext NewIntakeDb()
+    private PlantryDbContext NewIntakeDb()
     {
-        var ctx = new IntakeDbContext(
-            new DbContextOptionsBuilder<IntakeDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

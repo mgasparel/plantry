@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -20,7 +21,7 @@ namespace Plantry.Web.Recipes;
 /// (covered by Plantry.Tests.Unit) — this adapter does not reimplement them.
 /// </summary>
 public sealed class InventoryConsumerAdapter(
-    IProductStockRepository stocks,
+    [FromKeyedServices(typeof(CookLineDriver))] IProductStockRepository stocks,
     ILowStockRuleRepository rules,
     ICatalogReadFacade catalog,
     IProductConversionProvider conversions,

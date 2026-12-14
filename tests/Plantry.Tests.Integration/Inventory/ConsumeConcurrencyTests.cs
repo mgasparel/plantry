@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
@@ -119,12 +120,12 @@ public sealed class ConsumeConcurrencyTests(PostgresFixture db) : IAsyncLifetime
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ctxB.SaveChangesAsync());
     }
 
-    private DbContextOptions<PantryDbContext> InventoryOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> InventoryOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewInventoryDb()
+    private PlantryDbContext NewInventoryDb()
     {
-        var ctx = new PantryDbContext(InventoryOptions());
+        var ctx = new PlantryDbContext(InventoryOptions());
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

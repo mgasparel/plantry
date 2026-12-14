@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -225,7 +226,7 @@ public class RecipeDetailFragmentFactory : WebApplicationFactory<Program>
 
             // Rating repository + household member directory (plantry-zlwp.3): back RateRecipe,
             // ClearRecipeRating, and GetRecipeRatingBreakdownQuery — all resolved by DetailsModel now —
-            // with an in-memory fake seeded from Ratings/Members, no real RecipesDbContext/Identity
+            // with an in-memory fake seeded from Ratings/Members, no real PlantryDbContext/Identity
             // connection required.
             services.RemoveAll<IRecipeRatingRepository>();
             services.AddSingleton<IRecipeRatingRepository>(new FakeDetailRatingRepository(Ratings));

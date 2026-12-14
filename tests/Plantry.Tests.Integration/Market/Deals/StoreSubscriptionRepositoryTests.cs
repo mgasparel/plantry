@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Plantry.Market.Domain;
@@ -120,7 +121,7 @@ public sealed class StoreSubscriptionRepositoryTests(PostgresFixture db) : IAsyn
 
         // No tenant armed — the worker's actual boot path — sees the overall max (household B's later pull).
         var noTenant = new TenantContext();
-        await using (var unarmed = new MarketDbContext(
+        await using (var unarmed = new PlantryDbContext(
             BuildAppUserOptions(new HouseholdRlsConnectionInterceptor(noTenant))))
         {
             var max = await new StoreSubscriptionRepository(unarmed).GetLastPulledAtAcrossHouseholdsAsync();
@@ -131,7 +132,7 @@ public sealed class StoreSubscriptionRepositoryTests(PostgresFixture db) : IAsyn
         // stray tenant-scoped call can never see another household's pull timestamp.
         var tenantA = new TenantContext();
         tenantA.Set(_householdA.Value);
-        await using (var armed = new MarketDbContext(
+        await using (var armed = new PlantryDbContext(
             BuildAppUserOptions(new HouseholdRlsConnectionInterceptor(tenantA))))
         {
             var max = await new StoreSubscriptionRepository(armed).GetLastPulledAtAcrossHouseholdsAsync();
@@ -143,7 +144,7 @@ public sealed class StoreSubscriptionRepositoryTests(PostgresFixture db) : IAsyn
     public async Task GetLastPulledAtAcrossHouseholds_NoPullsRecorded_ReturnsNull()
     {
         var noTenant = new TenantContext();
-        await using var unarmed = new MarketDbContext(
+        await using var unarmed = new PlantryDbContext(
             BuildAppUserOptions(new HouseholdRlsConnectionInterceptor(noTenant)));
 
         var max = await new StoreSubscriptionRepository(unarmed).GetLastPulledAtAcrossHouseholdsAsync();
@@ -151,18 +152,18 @@ public sealed class StoreSubscriptionRepositoryTests(PostgresFixture db) : IAsyn
         Assert.Null(max);
     }
 
-    private MarketDbContext NewRepoContext(HouseholdId household)
+    private PlantryDbContext NewRepoContext(HouseholdId household)
     {
-        var options = new DbContextOptionsBuilder<MarketDbContext>()
+        var options = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new MarketDbContext(options);
+        var ctx = new PlantryDbContext(options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
 
-    private DbContextOptions<MarketDbContext> BuildAppUserOptions(IInterceptor interceptor) =>
-        new DbContextOptionsBuilder<MarketDbContext>()
+    private DbContextOptions<PlantryDbContext> BuildAppUserOptions(IInterceptor interceptor) =>
+        new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.AppUserConnectionString)
             .AddInterceptors(interceptor)
             .Options;

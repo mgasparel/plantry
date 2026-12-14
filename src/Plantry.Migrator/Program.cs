@@ -3,9 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Plantry.Migrator;
 
-// One-shot console tool: applies every migration-owning DbContext's migrations (see
-// MigrationTargets — the single ordered registry, order is load-bearing) with the database
-// owner connection and then reconciles the app_user role password from config.
+// Apply the unified model with owner credentials and reconcile the app_user password.
 // Run this before starting Plantry.Web in non-Development environments (ADR-017).
 //
 // Config keys read (same as Plantry.Web):
@@ -32,9 +30,6 @@ Console.WriteLine("Running migrations with owner credentials.");
 
 try
 {
-    // Apply every migration-owning DbContext's migrations, in registry order. Order is
-    // load-bearing — MigrationTargets.All keeps Identity first because its initial migration
-    // creates the app_user role that every other schema's RLS policies depend on.
     foreach (var target in MigrationTargets.All)
     {
         Console.WriteLine($"  Migrating {target.DisplayName} ({string.Join(", ", target.Schemas)})…");
@@ -59,7 +54,7 @@ try
         await extCmd.ExecuteNonQueryAsync();
     }
 
-    // Reconcile app_user password. The initial Identity migration creates the role with a
+    // Reconcile app_user password. The unified baseline creates the role with a
     // hardcoded literal ('app_user_password'). If the operator configures a different
     // Database:AppUserPassword the role must be updated here so the web runtime can connect.
     Console.WriteLine("Reconciling app_user password…");

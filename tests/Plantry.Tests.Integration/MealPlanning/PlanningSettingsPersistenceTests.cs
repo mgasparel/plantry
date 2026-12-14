@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Planning.Domain;
@@ -38,15 +39,15 @@ public sealed class PlanningSettingsPersistenceTests(PostgresFixture db) : IAsyn
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private DbContextOptions<PlanningDbContext> Options() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> Options() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private DbContextOptions<PlanningDbContext> AppUserOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.AppUserConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> AppUserOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.AppUserConnectionString).Options;
 
-    private PlanningDbContext NewDb(HouseholdId household, bool asAppUser = false)
+    private PlantryDbContext NewDb(HouseholdId household, bool asAppUser = false)
     {
-        var ctx = new PlanningDbContext(asAppUser ? AppUserOptions() : Options());
+        var ctx = new PlantryDbContext(asAppUser ? AppUserOptions() : Options());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

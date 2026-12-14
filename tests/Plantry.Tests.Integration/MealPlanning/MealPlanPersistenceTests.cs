@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Domain;
 using Plantry.Planning.Infrastructure;
@@ -37,12 +38,12 @@ public sealed class MealPlanPersistenceTests(PostgresFixture db) : IAsyncLifetim
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private DbContextOptions<PlanningDbContext> MealPlanningOptions() =>
-        new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> MealPlanningOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PlanningDbContext NewDb(HouseholdId household)
+    private PlantryDbContext NewDb(HouseholdId household)
     {
-        var ctx = new PlanningDbContext(MealPlanningOptions());
+        var ctx = new PlantryDbContext(MealPlanningOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
@@ -54,7 +55,7 @@ public sealed class MealPlanPersistenceTests(PostgresFixture db) : IAsyncLifetim
     private async Task SeedSlotConfigAsync(HouseholdId household, MealSlotId slotId)
     {
         var configId = Guid.NewGuid();
-        await using var seedDb = new PlanningDbContext(MealPlanningOptions());
+        await using var seedDb = new PlantryDbContext(MealPlanningOptions());
         // Use raw SQL to bypass EF query filter (which would block writes with Guid.Empty household)
         await seedDb.Database.ExecuteSqlRawAsync(@"
             INSERT INTO meal_planning.meal_slot_config (meal_slot_config_id, household_id, created_at, updated_at)
@@ -410,7 +411,7 @@ public sealed class MealPlanPersistenceTests(PostgresFixture db) : IAsyncLifetim
         // Attempt to insert a second row with the same (meal_plan_id, date, meal_slot_id, ordinal=1)
         // directly via raw SQL to prove the DB-level unique index ux_planned_meal_plan_date_slot_ordinal
         // enforces uniqueness at the persistence layer.
-        await using var rawDb = new PlanningDbContext(MealPlanningOptions());
+        await using var rawDb = new PlantryDbContext(MealPlanningOptions());
         await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
             rawDb.Database.ExecuteSqlRawAsync(@"
                 INSERT INTO meal_planning.planned_meal

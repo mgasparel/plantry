@@ -216,158 +216,41 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
 
 ---
 
-## One-time migration reconciliations
+## One-time migration reconciliation for ADR-026
 
-Most schema changes are ordinary forward migrations the migrator applies automatically
-(step 3 of the deploy procedure). A few land as a **squashed baseline** instead — a new
-migration-owning DbContext replacing older ones and collapsing their migration history
-into one file — which an already-deployed database cannot apply via the normal `migrator`
-run (its `Up()` tries to `CREATE TABLE` objects that already exist). Those need a one-time
-manual reconciliation, run once against the target database **before** the deploy that
-ships the new build. Each one is listed here as it ships; none of these repeat.
+Fresh installations run the Migrator normally. An existing installation must already be
+at the last seven-context release. Finish its migrations with that release first.
+If restoring a pre-ADR-026 backup, use the same procedure before starting the new Migrator.
+The legacy Migrator used **one** public history table for all ten schemas. EF default
+model schemas did not change that location.
 
-### plantry-g3da.7 — Market DbContext unification (Pricing + Deals)
-
-**What changed:** `PricingDbContext` and `DealsDbContext` (two DbContexts sharing
-`Plantry.Market.Infrastructure`, each with its own migration history in its own schema)
-are unified into one `MarketDbContext` with a single squashed baseline migration —
-`Migrations/Market/20260804030207_InitialMarketSchema.cs`. The `pricing.*` and `deals.*`
-schemas and their data are **untouched** (ADR-024 §"Physical schemas do not move on day
-one") — only the EF migrations bookkeeping changes: MarketDbContext's history table lives
-in `pricing.__EFMigrationsHistory` (its EF default schema); `deals.__EFMigrationsHistory`
-is retired.
-
-**Run once, with owner credentials, before deploying a build that ships MarketDbContext:**
+1. Stop Web and all writers. Take a pre-migration backup as above and retain the previous images.
+2. Inspect the history location and rows. Compare the application schema with a disposable
+   database created by the previous release if the installation has any manual changes.
+   Stop on drift. The script checks the migration list and table names, and assumes the
+   migrations were applied without out-of-band edits.
+3. Run the guarded transaction as the database owner from the repository root.
 
 ```bash
-cd ~/plantry
-
-# 0. Take a backup first (see "Pre-migration backup" above) — this touches the
-#    migrations bookkeeping table directly, outside the migrator's normal path.
-POSTGRES_USER=plantry_owner POSTGRES_PASSWORD=<secret> ./deploy/backup.sh
-
-# 1. Apply the reconciliation script (guarded — aborts loudly if the database is not at the tip
-#    of both former histories; a no-op once already reconciled)
 docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 \
-  < deploy/reconcile-market-dbcontext.sql
+  psql -X -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 <<'SQL'
+SELECT schemaname FROM pg_tables WHERE tablename = '__EFMigrationsHistory';
+SELECT * FROM public."__EFMigrationsHistory" ORDER BY "MigrationId";
+SQL
 
-# 2. Verify: exactly one row in pricing.__EFMigrationsHistory for the new baseline,
-#    and deals.__EFMigrationsHistory is gone.
 docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT \"MigrationId\" FROM pricing.\"__EFMigrationsHistory\";"
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT to_regclass('deals.\"__EFMigrationsHistory\"');"  # expect NULL
-
-# 3. Proceed with the normal deploy procedure (step 3, `migrator`, is then a no-op
-#    for the Market baseline — it sees the row from step 1 as already applied).
+  psql -X -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 \
+  < deploy/reconcile-unified-dbcontext.sql
 ```
 
-If the reconciliation script has not been run and the migrator runs anyway, it fails
-loud on the `CREATE TABLE ... already exists` error (ADR-017's fail-loud contract) — the
-old web container keeps serving, no data is at risk. Re-run the reconciliation script and
-retry the migrator.
-
-### plantry-g3da.10 — Pantry DbContext unification (Catalog + Inventory)
-
-**What changed:** `CatalogDbContext` and `InventoryDbContext` (two DbContexts sharing
-`Plantry.Pantry.Infrastructure`, each with its own migration history in its own schema)
-are unified into one `PantryDbContext` with a single squashed baseline migration —
-`Migrations/Pantry/20260808165152_InitialPantrySchema.cs`. The `catalog.*` and
-`inventory.*` schemas and their data are **untouched** (ADR-024 §"Physical schemas do not
-move on day one") — only the EF migrations bookkeeping changes: PantryDbContext's history
-table lives in `catalog.__EFMigrationsHistory` (its EF default schema);
-`inventory.__EFMigrationsHistory` is retired.
-
-**Run once, with owner credentials, before deploying a build that ships PantryDbContext:**
-
-```bash
-cd ~/plantry
-
-# 0. Take a backup first (see "Pre-migration backup" above) — this touches the
-#    migrations bookkeeping table directly, outside the migrator's normal path.
-POSTGRES_USER=plantry_owner POSTGRES_PASSWORD=<secret> ./deploy/backup.sh
-
-# 1. Apply the reconciliation script (guarded — aborts loudly if the database is not at the tip
-#    of both former histories; a no-op once already reconciled)
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 \
-  < deploy/reconcile-pantry-dbcontext.sql
-
-# 2. Verify: exactly one row in catalog.__EFMigrationsHistory for the new baseline,
-#    and inventory.__EFMigrationsHistory is gone.
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT \"MigrationId\" FROM catalog.\"__EFMigrationsHistory\";"
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT to_regclass('inventory.\"__EFMigrationsHistory\"');"  # expect NULL
-
-# 3. Proceed with the normal deploy procedure (step 3, `migrator`, is then a no-op
-#    for the Pantry baseline — it sees the row from step 1 as already applied).
-```
-
-If the reconciliation script has not been run and the migrator runs anyway, it fails
-loud on the `CREATE TABLE ... already exists` error (ADR-017's fail-loud contract) — the
-old web container keeps serving, no data is at risk. Re-run the reconciliation script and
-retry the migrator.
-
-### plantry-g3da.8 — Planning DbContext unification (Meal Planning + Shopping)
-
-**What changed:** `ShoppingDbContext` and `MealPlanningDbContext` (two DbContexts sharing
-`Plantry.Planning.Infrastructure`, each with its own migration history in its own schema)
-are unified into one `PlanningDbContext` with a single squashed baseline migration —
-`Migrations/Planning/20260808180000_InitialPlanningSchema.cs`. The `shopping.*` and
-`meal_planning.*` schemas and their data are **untouched** (ADR-024 §"Physical schemas do
-not move on day one") — only the EF migrations bookkeeping changes: PlanningDbContext's
-history table lives in `shopping.__EFMigrationsHistory` (its EF default schema);
-`meal_planning.__EFMigrationsHistory` is retired.
-
-**Run once, with owner credentials, before deploying a build that ships PlanningDbContext:**
-
-```bash
-cd ~/plantry
-
-# 0. Take a backup first (see "Pre-migration backup" above) — this touches the
-#    migrations bookkeeping table directly, outside the migrator's normal path.
-POSTGRES_USER=plantry_owner POSTGRES_PASSWORD=<secret> ./deploy/backup.sh
-
-# 1. Apply the reconciliation script (guarded — aborts loudly if the database is not at the tip
-#    of both former histories; a no-op once already reconciled)
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -v ON_ERROR_STOP=1 \
-  < deploy/reconcile-planning-dbcontext.sql
-
-# 2. Verify: exactly one row in shopping.__EFMigrationsHistory for the new baseline,
-#    and meal_planning.__EFMigrationsHistory is gone.
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT \"MigrationId\" FROM shopping.\"__EFMigrationsHistory\";"
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  env PGPASSWORD=<owner-password> \
-  psql -U plantry_owner -d plantrydb -c \
-    "SELECT to_regclass('meal_planning.\"__EFMigrationsHistory\"');"  # expect NULL
-
-# 3. Proceed with the normal deploy procedure (step 3, `migrator`, is then a no-op
-#    for the Planning baseline — it sees the row from step 1 as already applied).
-```
-
-If the reconciliation script has not been run and the migrator runs anyway, it fails
-loud on the `CREATE TABLE ... already exists` error (ADR-017's fail-loud contract) — the
-old web container keeps serving, no data is at risk. Re-run the reconciliation script and
-retry the migrator.
-
----
+4. Repeat the inspection. The only row should be `20261214231838_UnifiedBaseline`.
+   The transaction replaces the 44 legacy rows without changing any application data or DDL.
+   An immediate retry is safe. If validation fails, the transaction rolls back. Investigate
+   with the old release before proceeding. Never stamp the baseline manually.
+5. Run the new Migrator, start Web and check readiness and login. Later migrations follow
+   the ordinary procedure. Do not repeat this script after any later migration.
+6. To roll back, stop writers and restore the pre-change backup with the previous images.
+   The unified baseline deliberately has no destructive down migration.
 
 ## Restore procedure
 

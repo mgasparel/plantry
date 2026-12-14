@@ -10,7 +10,7 @@ namespace Plantry.Pantry.Application;
 /// <c>InventoryQueryService</c>) for the same reason <see cref="IPurchaseJournalReader"/> is: it answers a
 /// household-wide question — not a per-product one like <see cref="InventoryQueryService.GetConsumptionStatsAsync"/>'s
 /// <c>WasteRate</c> — and has exactly one consumer (the Today stats widget). Household scoping is enforced by
-/// the <c>PantryDbContext</c> RLS query filter, so no household argument is carried.</para>
+/// the <c>PlantryDbContext</c> RLS query filter, so no household argument is carried.</para>
 /// </summary>
 public interface IWasteJournalReader
 {

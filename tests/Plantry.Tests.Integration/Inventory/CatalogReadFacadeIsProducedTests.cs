@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
@@ -58,11 +59,11 @@ public sealed class CatalogReadFacadeIsProducedTests(PostgresFixture db) : IAsyn
         Assert.False(products.Single(p => p.Name == "Milk").IsProduced);
     }
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var builder = new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString);
 
-        var context = new PantryDbContext(builder.Options);
+        var context = new PlantryDbContext(builder.Options);
         context.SetHouseholdId(_household.Value);
         return context;
     }

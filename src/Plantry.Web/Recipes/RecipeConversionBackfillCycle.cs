@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Plantry.Pantry.Infrastructure;
 using Plantry.Identity.Domain;
 using Plantry.Recipes.Application;
@@ -56,9 +57,7 @@ public sealed class RecipeConversionBackfillCycle(
     /// <summary>
     /// Processes one household in a fresh scope with tenancy armed exactly as <c>RlsMiddleware</c> does:
     /// <see cref="TenantContext"/> (arms the Postgres GUC via the connection interceptor) plus
-    /// <c>SetHouseholdId</c> on Recipes (the recipe read) and Catalog (product/unit resolution + the
-    /// conversion write). Both EF contexts must be armed or the sweep is a cross-household leak (or a silent
-    /// no-op) — hence both, every household.
+    /// <c>SetHouseholdId</c> on the shared context for EF query filters.
     /// </summary>
     public async Task<int> RunForHouseholdAsync(HouseholdId household, CancellationToken ct = default)
     {
@@ -67,8 +66,7 @@ public sealed class RecipeConversionBackfillCycle(
 
         var id = household.Value;
         sp.GetRequiredService<TenantContext>().Set(id);                // arms Postgres RLS (app.household_id GUC)
-        sp.GetRequiredService<RecipesDbContext>().SetHouseholdId(id);  // Recipes: the recipe/ingredient read
-        sp.GetRequiredService<PantryDbContext>().SetHouseholdId(id);  // Catalog: product/unit reads + conversion write
+        sp.GetRequiredService<PlantryDbContext>().SetHouseholdId(id);
 
         var recipes = sp.GetRequiredService<IRecipeRepository>();
         var products = sp.GetRequiredService<ICatalogProductReader>();

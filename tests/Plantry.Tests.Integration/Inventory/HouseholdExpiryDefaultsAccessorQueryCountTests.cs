@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Pantry.Domain;
@@ -37,7 +38,7 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
     {
         await db.ResetAsync();
 
-        await using var identityDb = new PlantryIdentityDbContext(IdentityOptions());
+        await using var identityDb = new PlantryDbContext(IdentityOptions());
         var household = Household.Create("Household hw39", SystemClock.Instance);
         // Distinguishable from both the aggregate's baked-in default (90/3) and the no-tenant fallback
         // (also 90/3) — so a passing query-count assertion is exercising a real read, not a coincidence.
@@ -67,7 +68,7 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
     public async Task FindProductAsync_ThreeProducts_IssuesOneHouseholdsQuery()
     {
         var counter = new QueryCountingInterceptor();
-        await using var identityDb = new PlantryIdentityDbContext(IdentityOptions(counter));
+        await using var identityDb = new PlantryDbContext(IdentityOptions(counter));
         identityDb.SetHouseholdId(_household.Value);
         await using var catalogDb = NewCatalogDb();
 
@@ -89,7 +90,7 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
     {
         var counter = new QueryCountingInterceptor();
 
-        await using (var identityDb1 = new PlantryIdentityDbContext(IdentityOptions(counter)))
+        await using (var identityDb1 = new PlantryDbContext(IdentityOptions(counter)))
         await using (var catalogDb1 = NewCatalogDb())
         {
             identityDb1.SetHouseholdId(_household.Value);
@@ -98,7 +99,7 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
             Assert.Equal(1, counter.CountMatching("households"));
         }
 
-        await using (var identityDb2 = new PlantryIdentityDbContext(IdentityOptions(counter)))
+        await using (var identityDb2 = new PlantryDbContext(IdentityOptions(counter)))
         await using (var catalogDb2 = NewCatalogDb())
         {
             identityDb2.SetHouseholdId(_household.Value);
@@ -110,7 +111,7 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private CatalogReadFacade NewCatalogReadFacade(PlantryIdentityDbContext identityDb, PantryDbContext catalogDb)
+    private CatalogReadFacade NewCatalogReadFacade(PlantryDbContext identityDb, PlantryDbContext catalogDb)
     {
         var tenant = new FixedTenantContext(_household.Value);
         var expiryService = new HouseholdExpiryDefaultsService(
@@ -123,17 +124,17 @@ public sealed class HouseholdExpiryDefaultsAccessorQueryCountTests(PostgresFixtu
             new CategoryRepository(catalogDb), new LocationRepository(catalogDb), readerAdapter);
     }
 
-    private DbContextOptions<PlantryIdentityDbContext> IdentityOptions(QueryCountingInterceptor? counter = null)
+    private DbContextOptions<PlantryDbContext> IdentityOptions(QueryCountingInterceptor? counter = null)
     {
-        var builder = new DbContextOptionsBuilder<PlantryIdentityDbContext>().UseNpgsql(db.ConnectionString);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString);
         if (counter is not null) builder.AddInterceptors(counter);
         return builder.Options;
     }
 
-    private PantryDbContext NewCatalogDb()
+    private PlantryDbContext NewCatalogDb()
     {
-        var ctx = new PantryDbContext(
-            new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

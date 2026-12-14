@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -283,12 +284,12 @@ public sealed class LowStockRuleTests(PostgresFixture db) : IAsyncLifetime
         return new InventoryQueryService(stocks, rules, catalog, conversions, new FixedHorizon(), SystemClock.Instance, tenant, rollup);
     }
 
-    private DbContextOptions<PantryDbContext> InventoryOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> InventoryOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewInventoryDb(HouseholdId household)
+    private PlantryDbContext NewInventoryDb(HouseholdId household)
     {
-        var ctx = new PantryDbContext(InventoryOptions());
+        var ctx = new PlantryDbContext(InventoryOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

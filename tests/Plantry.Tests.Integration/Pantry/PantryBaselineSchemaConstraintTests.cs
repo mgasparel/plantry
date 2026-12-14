@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Npgsql;
 using Plantry.Tests.Integration.Infrastructure;
 using Xunit;
@@ -8,8 +9,8 @@ namespace Plantry.Tests.Integration.Pantry;
 /// Schema-level regression coverage (plantry-g3da.10 pass-2 critic finding) for the six composite
 /// tenancy constraints, the CHECK-constraint allow-lists, and the unordered-pair expression index
 /// that <c>Migrations/Pantry/20260808165152_InitialPantrySchema.cs</c> re-homes as raw SQL. All of
-/// these are deliberately absent from <see cref="Plantry.Pantry.Infrastructure.PantryDbContext"/>'s
-/// fluent model and from <c>PantryDbContextModelSnapshot</c> (they were never part of the EF model in
+/// these are deliberately absent from <see cref="PlantryDbContext"/>'s
+/// fluent model and from <c>PlantryDbContextModelSnapshot</c> (they were never part of the EF model in
 /// the pre-squash CatalogDbContext/InventoryDbContext pair either — see the migration's own
 /// comments), which means nothing else in the solution notices if the raw-SQL re-homing silently
 /// regresses, the way pass 1 of this ticket did. Queries live catalog metadata

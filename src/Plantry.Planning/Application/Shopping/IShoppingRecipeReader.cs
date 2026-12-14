@@ -4,7 +4,7 @@ namespace Plantry.Planning.Application;
 /// Anti-corruption read port: Shopping's read model needs recipe names from the Recipes context
 /// to resolve Recipe-source contribution labels for the attribution sub-line on the shopping board.
 /// This interface is defined in Shopping.Application and implemented in the Web layer (an adapter
-/// over <c>RecipesDbContext</c>), following the same ACL pattern as <see cref="IShoppingCatalogReader"/>
+/// over <c>PlantryDbContext</c>), following the same ACL pattern as <see cref="IShoppingCatalogReader"/>
 /// and <see cref="IShoppingPantryReader"/> (ADR-002 — Shopping must NOT read Recipes' EF context directly).
 ///
 /// <para>

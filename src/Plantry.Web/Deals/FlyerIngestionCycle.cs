@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Plantry.Pantry.Infrastructure;
 using Plantry.Market.Application;
 using Plantry.Market.Domain;
@@ -69,10 +70,7 @@ public sealed class FlyerIngestionCycle(IServiceScopeFactory scopeFactory, ILogg
     /// <summary>
     /// Processes one household in a fresh scope with tenancy armed exactly as <c>RlsMiddleware</c> does:
     /// <see cref="TenantContext"/> (arms the Postgres GUC via the connection interceptor) plus
-    /// <c>SetHouseholdId</c> on every context the ingest + confirm side-effects touch — Market (deals +
-    /// the deal-sourced pricing observation, one context since plantry-g3da.7) and Catalog
-    /// (stores/products/units). Getting this wrong is a cross-household leak; getting it half-right is a
-    /// silent no-op — hence all of them, every household.
+    /// <c>SetHouseholdId</c> on the shared context for EF query filters.
     /// </summary>
     public async Task RunForHouseholdAsync(HouseholdId household, CancellationToken ct = default)
     {
@@ -81,8 +79,7 @@ public sealed class FlyerIngestionCycle(IServiceScopeFactory scopeFactory, ILogg
 
         var id = household.Value;
         sp.GetRequiredService<TenantContext>().Set(id);          // arms Postgres RLS (app.household_id GUC)
-        sp.GetRequiredService<MarketDbContext>().SetHouseholdId(id);   // Market EF query filter (pricing + deals)
-        sp.GetRequiredService<PantryDbContext>().SetHouseholdId(id);  // Catalog: stores, products, units
+        sp.GetRequiredService<PlantryDbContext>().SetHouseholdId(id);
 
         await sp.GetRequiredService<IngestFlyer>().RunAsync(ct);
     }

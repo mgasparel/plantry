@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -141,12 +142,12 @@ public sealed class SetDefaultLocationCommandTests(PostgresFixture db) : IAsyncL
         Assert.Null(productA.DefaultLocationId);
     }
 
-    private DbContextOptions<PantryDbContext> CatalogOptions() =>
-        new DbContextOptionsBuilder<PantryDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> CatalogOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private PantryDbContext NewCatalogDb(HouseholdId household)
+    private PlantryDbContext NewCatalogDb(HouseholdId household)
     {
-        var ctx = new PantryDbContext(CatalogOptions());
+        var ctx = new PlantryDbContext(CatalogOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

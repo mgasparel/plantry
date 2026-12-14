@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Plantry.Identity.Domain;
@@ -81,7 +82,7 @@ public sealed class RecipesReferenceDataTests(PostgresFixture db) : IAsyncLifeti
         await db.ResetAsync();
         var household = Household.Create("Original household", Clock);
 
-        await using (var identity = new PlantryIdentityDbContext(IdentityOptions()))
+        await using (var identity = new PlantryDbContext(IdentityOptions()))
         {
             await identity.Households.AddAsync(household);
             await identity.SaveChangesAsync();
@@ -125,15 +126,15 @@ public sealed class RecipesReferenceDataTests(PostgresFixture db) : IAsyncLifeti
         });
     }
 
-    private DbContextOptions<RecipesDbContext> RecipesOptions() =>
-        new DbContextOptionsBuilder<RecipesDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> RecipesOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private DbContextOptions<PlantryIdentityDbContext> IdentityOptions() =>
-        new DbContextOptionsBuilder<PlantryIdentityDbContext>().UseNpgsql(db.ConnectionString).Options;
+    private DbContextOptions<PlantryDbContext> IdentityOptions() =>
+        new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options;
 
-    private RecipesDbContext NewRecipesDb(HouseholdId household)
+    private PlantryDbContext NewRecipesDb(HouseholdId household)
     {
-        var ctx = new RecipesDbContext(RecipesOptions());
+        var ctx = new PlantryDbContext(RecipesOptions());
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }
@@ -146,13 +147,10 @@ public sealed class RecipesReferenceDataTests(PostgresFixture db) : IAsyncLifeti
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
         services.AddScoped<HouseholdRlsConnectionInterceptor>();
-        services.AddDbContext<PlantryIdentityDbContext>((sp, options) =>
+        services.AddDbContext<PlantryDbContext>((sp, options) =>
             options.UseNpgsql(db.AppUserConnectionString)
                 .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
         services.AddScoped<IHouseholdRepository, HouseholdRepository>();
-        services.AddDbContext<RecipesDbContext>((sp, options) =>
-            options.UseNpgsql(db.AppUserConnectionString)
-                .AddInterceptors(sp.GetRequiredService<HouseholdRlsConnectionInterceptor>()));
         services.AddScoped<RecipesReferenceDataSeeder>();
         services.AddSingleton<RecipesReferenceDataRollout>();
         return services.BuildServiceProvider();

@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Market.Domain;
 using Plantry.SharedKernel;
@@ -87,10 +88,10 @@ public sealed class DealShoppingListWriterAdapterTests(PostgresFixture db) : IAs
         return new DealShoppingListWriterAdapter(repo, NullShoppingCatalogReader.Instance, Clock, tenant);
     }
 
-    private PlanningDbContext NewShoppingDb()
+    private PlantryDbContext NewShoppingDb()
     {
-        var ctx = new PlanningDbContext(
-            new DbContextOptionsBuilder<PlanningDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var ctx = new PlantryDbContext(
+            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

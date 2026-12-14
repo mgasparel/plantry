@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Market.Domain;
 using Plantry.Market.Infrastructure;
@@ -159,12 +160,12 @@ public sealed class FlyerImportRepositoryTests(PostgresFixture db) : IAsyncLifet
         }
     }
 
-    private MarketDbContext NewContext(HouseholdId household)
+    private PlantryDbContext NewContext(HouseholdId household)
     {
-        var options = new DbContextOptionsBuilder<MarketDbContext>()
+        var options = new DbContextOptionsBuilder<PlantryDbContext>()
             .UseNpgsql(db.ConnectionString)
             .Options;
-        var ctx = new MarketDbContext(options);
+        var ctx = new PlantryDbContext(options);
         ctx.SetHouseholdId(household.Value);
         return ctx;
     }

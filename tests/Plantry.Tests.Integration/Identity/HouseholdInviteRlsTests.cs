@@ -1,3 +1,4 @@
+using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Plantry.Identity.Domain;
@@ -29,7 +30,7 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
         await db.ResetAsync();
 
         var clock = new FixedClock(Now);
-        await using var identityDb = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var identityDb = new PlantryDbContext(BuildOptions(db.ConnectionString));
 
         var a = Household.Create("Household A", clock);
         var b = Household.Create("Household B", clock);
@@ -50,7 +51,7 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
         // App_user connection, interceptor with NO tenant armed: the households/users/invites carve-out
         // exposes all rows so the invitee can be found before any household is known.
         var noTenant = new TenantContext();
-        await using var authDb = new PlantryIdentityDbContext(
+        await using var authDb = new PlantryDbContext(
             BuildOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(noTenant)));
 
         var invite = await new HouseholdInviteRepository(authDb).FindByTokenAsync(token);
@@ -69,7 +70,7 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
         // invisible even though the repository lifts the EF query filter (IgnoreQueryFilters).
         var tenantB = new TenantContext();
         tenantB.Set(_householdB.Value);
-        await using var scopedDb = new PlantryIdentityDbContext(
+        await using var scopedDb = new PlantryDbContext(
             BuildOptions(db.AppUserConnectionString, new HouseholdRlsConnectionInterceptor(tenantB)));
 
         var invite = await new HouseholdInviteRepository(scopedDb).FindByTokenAsync(token);
@@ -84,7 +85,7 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
         await SeedInviteAsync(_householdB, "b@example.com");
 
         // Owner connection (RLS bypassed) isolates the app-layer EF query filter alone.
-        await using var identityDb = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var identityDb = new PlantryDbContext(BuildOptions(db.ConnectionString));
         identityDb.SetHouseholdId(_householdA.Value);
 
         var invites = await identityDb.HouseholdInvites.ToListAsync();
@@ -101,7 +102,7 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
 
         // Owner connection (RLS bypassed) isolates the app-layer EF query filter alone; arming household A
         // via SetHouseholdId drives ListPendingAsync's inherited household filter through the real repository.
-        await using var identityDb = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var identityDb = new PlantryDbContext(BuildOptions(db.ConnectionString));
         identityDb.SetHouseholdId(_householdA.Value);
 
         var pending = await new HouseholdInviteRepository(identityDb).ListPendingAsync();
@@ -117,7 +118,7 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
     {
         var token = await SeedInviteAsync(_householdA, "first@example.com");
 
-        await using var identityDb = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var identityDb = new PlantryDbContext(BuildOptions(db.ConnectionString));
         // Force a colliding token onto a second household's invite via the raw column, bypassing the
         // random generator, to prove the DB unique constraint fires.
         await using var cmd = identityDb.Database.GetDbConnection().CreateCommand();
@@ -142,7 +143,7 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
     {
         var invite = HouseholdInvite.Issue(household, email, Guid.CreateVersion7(), new FixedClock(Now));
         // Owner connection (RLS bypassed) so the seed itself is not subject to the policy under test.
-        await using var identityDb = new PlantryIdentityDbContext(BuildOptions(db.ConnectionString));
+        await using var identityDb = new PlantryDbContext(BuildOptions(db.ConnectionString));
         await identityDb.HouseholdInvites.AddAsync(invite);
         await identityDb.SaveChangesAsync();
         return invite.Token;
@@ -156,10 +157,10 @@ public sealed class HouseholdInviteRlsTests(PostgresFixture db) : IAsyncLifetime
         cmd.Parameters.Add(p);
     }
 
-    private static DbContextOptions<PlantryIdentityDbContext> BuildOptions(
+    private static DbContextOptions<PlantryDbContext> BuildOptions(
         string connStr, IInterceptor? interceptor = null)
     {
-        var builder = new DbContextOptionsBuilder<PlantryIdentityDbContext>().UseNpgsql(connStr);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(connStr);
         if (interceptor is not null) builder.AddInterceptors(interceptor);
         return builder.Options;
     }
