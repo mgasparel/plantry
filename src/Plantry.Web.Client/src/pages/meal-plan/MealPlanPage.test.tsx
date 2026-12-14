@@ -417,9 +417,17 @@ describe('Meal plan', () => {
       ],
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Hide insights' }));
-    expect(screen.queryByText('View recipes')).toBeNull();
+    const link = screen.getByText('View recipes');
+    expect(link.closest('aside')?.hasAttribute('inert')).toBe(true);
+    expect(screen.queryByRole('link', { name: 'View recipes' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show insights' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show insights' }));
-    expect(screen.getByText('View recipes').getAttribute('href')).toBe('/recipes?soon=true');
+    expect(screen.getByRole('link', { name: 'View recipes' })).toBe(link);
+    expect(link.closest('aside')?.hasAttribute('inert')).toBe(false);
+    expect(link.getAttribute('href')).toBe('/recipes?soon=true');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide insights' }));
+    fireEvent.keyDown(link, { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show insights' }));
   });
   it.each([
     ['0.0001', 100, 0.001],

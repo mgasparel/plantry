@@ -1518,7 +1518,8 @@
 /* Insights */
 .planRail {
   /* Shrink the rail before taking space from the seven day columns. */
-  width: min(322px, 100vw - 958px);
+  --rail-width: min(322px, 100vw - 958px);
+  width: var(--rail-width);
   flex: none;
   border-left: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -1526,6 +1527,10 @@
   flex-direction: column;
   min-height: 0;
   transition: margin-right 0.2s;
+}
+.planRail[inert] {
+  margin-right: calc(-1 * var(--rail-width));
+  box-shadow: none;
 }
 .railHead {
   display: flex;
@@ -2166,6 +2171,35 @@ main:has(> .main) {
   max-height: 100dvh;
   padding: var(--space-4);
   overflow-y: auto;
+  animation: sheetIn 0.18s ease-out;
+}
+@keyframes sheetIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@media (max-width: 767px) {
+  .sheet {
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    height: auto;
+    max-height: 90vh;
+    max-height: 90dvh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    animation-name: sheetUp;
+  }
+  @keyframes sheetUp {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
 }
 .sheet::backdrop {
   background: rgba(0, 0, 0, 0.4);
@@ -2312,7 +2346,7 @@ main:has(> .main) {
     right: 0;
     top: 0;
     bottom: 0;
-    width: min(322px, 100%);
+    --rail-width: min(322px, 100%);
     z-index: 12;
     box-shadow: var(--shadow-lg);
   }
