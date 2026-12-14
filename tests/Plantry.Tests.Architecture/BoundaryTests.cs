@@ -14,7 +14,7 @@ namespace Plantry.Tests.Architecture;
 /// </summary>
 public sealed class BoundaryTests
 {
-    private static readonly string[] Forbidden = ["Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore", "Npgsql"];
+    private static readonly string[] Forbidden = ["Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore", "Microsoft.Extensions.Identity", "Npgsql"];
 
     private static bool IsInfrastructure(string name) =>
         name.EndsWith(".Infrastructure", StringComparison.Ordinal);
@@ -45,14 +45,23 @@ public sealed class BoundaryTests
                 .ToArray();
             Assert.True(violations.Length == 0, $"{project} references: {string.Join(", ", violations)}");
 
-            if (shared)
-            {
-                var result = Types.InAssembly(assembly).Should().NotHaveDependencyOnAny(Forbidden).GetResult();
-                Assert.All(result.FailingTypeNames ?? [], name =>
-                    Assert.Equal("Plantry.SharedKernel.Tenancy.HouseholdRlsConnectionInterceptor", name));
-            }
+            Assert.Empty(ForbiddenTypeDependencies(assembly));
         }
     }
+
+    // Namespace and assembly names can differ. In particular, ASP.NET Core Identity
+    // types come from Microsoft.Extensions.Identity.* assemblies.
+    private static IEnumerable<string> ForbiddenTypeDependencies(Assembly assembly)
+    {
+        var result = Types.InAssembly(assembly).Should().NotHaveDependencyOnAny(Forbidden).GetResult();
+        return (result.FailingTypeNames ?? []).Where(name =>
+            assembly.GetName().Name != "Plantry.SharedKernel"
+            || name != "Plantry.SharedKernel.Tenancy.HouseholdRlsConnectionInterceptor");
+    }
+
+    [Fact]
+    public void IdentityUser_subclass_is_rejected_even_when_assembly_name_differs() =>
+        Assert.Contains(typeof(IdentityUserProbe).FullName!, ForbiddenTypeDependencies(typeof(IdentityUserProbe).Assembly));
 
     [Fact]
     public void Domain_entities_have_no_public_mutation_setters()
@@ -89,6 +98,8 @@ public sealed class BoundaryTests
     [InlineData("Plantry.Pantry.Infrastructure", true)]
     [InlineData("Microsoft.EntityFrameworkCore.Relational", true)]
     [InlineData("Microsoft.AspNetCore.App", true)]
+    [InlineData("Microsoft.Extensions.Identity.Stores", true)]
+    [InlineData("Microsoft.Extensions.Identity.Core", true)]
     [InlineData("Npgsql", true)]
     [InlineData("Plantry.Pantry", false)]
     [InlineData("Plantry.Recipes", false)]
@@ -133,3 +144,5 @@ internal static class ArchitectureProjects
         throw new InvalidOperationException("Could not locate repo root (Plantry.sln).");
     }
 }
+
+internal sealed class IdentityUserProbe : Microsoft.AspNetCore.Identity.IdentityUser;
