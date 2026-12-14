@@ -13,7 +13,7 @@ import { ToastProvider } from './components/ui/ToastContext';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { JoinPage } from './pages/JoinPage';
 import { LoginPage } from './pages/LoginPage';
-import { MigratingPlaceholderPage } from './pages/MigratingPlaceholderPage';
+import { MealPlanPage } from './pages/meal-plan/MealPlanPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { TidyUpPage } from './pages/tidy-up/TidyUpPage';
@@ -92,8 +92,8 @@ export function AppRoutes() {
         <Route path="/recipes/:id/edit" element={<RecipeEditorPage />} />
         <Route path="/recipes/:id/cook" element={<RecipeCookPage />} />
         <Route
-          path="/meal-plan/*"
-          element={<MigratingPlaceholderPage title="Meal Plan" sliceLabel="Slice 8" legacyHref="/MealPlan" />}
+          path="/meal-plan"
+          element={<MealPlanPage />}
         />
         {/* Slice 4: Shopping & Deals */}
         <Route path="/shopping" element={<ShoppingPage />} />

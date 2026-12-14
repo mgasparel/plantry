@@ -16,7 +16,7 @@
    click's loading/done state cannot survive past a week navigation (plantry-pl5u). *@
 <div id="plan-shop-btn" x-data="shopWeek()" x-init="init(@weekJson)" hx-swap-oob="@oob">
     <button type="button" class="btn btn--primary"
-            :disabled="loading || done"
+            disabled="@(!Model.CanShop)" :disabled="loading || done || @((!Model.CanShop).ToString().ToLowerInvariant())"
             @@click="shop()"
             :title="done ? 'Items added to shopping list' : 'Add all missing planned meal ingredients to the shopping list'">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /><line x1="3" y1="6" x2="21" y2="6" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>

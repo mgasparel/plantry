@@ -1,0 +1,247 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MealPlanPage } from './MealPlanPage';
+import type { Week, Schema } from '../../api/slice8';
+
+const date = '2026-06-15';
+const cell = {
+  date,
+  slotId: 'dinner',
+  meals: [],
+  proposal: null,
+  hardConflict: false,
+  unfulfillable: false,
+  missingTag: null,
+};
+const base: Week = {
+  weekStart: date,
+  prevWeekStart: '2026-06-08',
+  nextWeekStart: '2026-06-22',
+  thisWeekStart: date,
+  weekLabel: 'June 15-21',
+  days: [{ dateIso: date, dayName: 'Mon', dateLabel: '15', isToday: true }],
+  slots: [{ id: 'dinner', label: 'Dinner', defaultAttendees: ['one'] }],
+  members: [{ userId: 'one', displayName: 'Sam', initials: 'S' }],
+  cells: [cell],
+  hasEmptyCells: true,
+  canShop: false,
+  isHistoricalWeek: false,
+  currency: 'CAD',
+  confirmedCost: 2,
+  confirmedPartial: false,
+  projectedCost: 4,
+  projectedPartial: true,
+  budget: 15,
+  budgetCurrency: 'USD',
+  weights: { waste: 30, cost: 40, variety: 30 },
+  hasWeightsOverride: false,
+  insights: [],
+  pendingCount: 0,
+  acceptedCount: 0,
+  acceptanceRejections: [],
+  noPlatedRecipesAvailable: false,
+  warning: null,
+};
+const dish: Schema['MealCardDishVm'] = {
+  dishId: 'rice',
+  kind: 'product',
+  itemId: 'bag',
+  name: 'Rice',
+  servings: 1,
+  cookedAt: null,
+  quantity: 90,
+  unitCode: 'g',
+  hasPhoto: false,
+  needsEatConfirm: true,
+  hasResolvedRecipeName: false,
+};
+const meal: Schema['MealCellVm'] = {
+  mealId: 'meal',
+  note: null,
+  dishNames: ['Rice'],
+  effectiveAttendees: ['one'],
+  showCookStrip: true,
+  isToday: true,
+  eatingTonight: 1,
+  dishes: [dish],
+};
+function setup(week: Week) {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(week));
+  vi.stubGlobal('fetch', fetch);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MealPlanPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return fetch;
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+describe('Meal plan', () => {
+  it('uses server totals, shows the recipe creation route, and rejects only the selected suggestion', async () => {
+    const proposal = {
+      reasoning: 'Use the carrots',
+      dishes: [
+        {
+          recipeId: 'soup',
+          name: 'Soup',
+          servings: 2,
+          wasteContribution: 1,
+          costContribution: 0,
+          varietyContribution: 1,
+          costCompleteness: 'Partial',
+          metadataGaps: ['Cuisine unknown'],
+        },
+      ],
+      enrichment: null,
+    };
+    const fetch = setup({ ...base, pendingCount: 1, cells: [{ ...cell, proposal }] });
+    fireEvent.click(await screen.findByText('Projected'));
+    expect(screen.getByText('CAD 4.00 (partial)')).toBeTruthy();
+    expect(screen.getByText('Budget USD 15.00')).toBeTruthy();
+    fireEvent.click(screen.getByText('Why this?'));
+    expect(screen.getByText('Use the carrots')).toBeTruthy();
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...base, cells: [{ ...cell, unfulfillable: true }] }),
+    );
+    fireEvent.click(screen.getByText('Reject'));
+    expect((await screen.findByText('Create a recipe')).getAttribute('href')).toBe('/recipes/new');
+    expect(fetch.mock.calls[1]![0]).toContain('/proposals/reject');
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ date, slotId: 'dinner' });
+  });
+  it('retains the editor on rejection and saves an explicit empty attendee override', async () => {
+    const fetch = setup(base);
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        date,
+        mealId: null,
+        dishes: [],
+        note: null,
+        slotDefaultAttendees: ['one'],
+        attendeesOverride: null,
+        slotLabel: 'Dinner',
+        isEditing: false,
+      }),
+    );
+    fireEvent.click(await screen.findByText('Add meal'));
+    fireEvent.click(await screen.findByText('Note'));
+    fireEvent.change(screen.getByLabelText('Meal note'), { target: { value: 'Picnic' } });
+    fireEvent.click(screen.getByLabelText('Sam'));
+    fetch.mockResolvedValueOnce(Response.json({ detail: 'Rejected' }, { status: 422 }));
+    fireEvent.click(screen.getByText('Save meal'));
+    expect(await screen.findByText('Rejected')).toBeTruthy();
+    expect(screen.getByDisplayValue('Picnic')).toBeTruthy();
+    expect(JSON.parse(fetch.mock.calls[2]![1].body)).toMatchObject({
+      mode: 'note',
+      note: 'Picnic',
+      att: [],
+      attendeesOverridden: true,
+    });
+  });
+  it('confirms a sliver, consumes the adjusted amount, and refreshes Shop availability', async () => {
+    const fetch = setup({ ...base, cells: [{ ...cell, meals: [meal] }], canShop: true });
+    fetch.mockResolvedValueOnce(
+      Response.json({ productName: 'Rice', quantity: 90, onHand: 100, unitCode: 'g' }),
+    );
+    fireEvent.click(await screen.findByText('Eat'));
+    fireEvent.click(await screen.findByText('Use all'));
+    const done = { ...dish, cookedAt: date, consumedQuantity: 100, consumedUnitCode: 'g' };
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...base, cells: [{ ...cell, meals: [{ ...meal, dishes: [done] }] }] }),
+    );
+    fireEvent.click(screen.getByText('Confirm eat'));
+    await screen.findByText('Undo eat');
+    expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ quantity: 100 });
+    expect(screen.getByText('Eaten · 100 g')).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByText('Shop for week').hasAttribute('disabled')).toBe(true),
+    );
+  });
+  it('opens the Use soon filter from the expiring ingredient insight', async () => {
+    setup({
+      ...base,
+      insights: [
+        {
+          title: 'Expiring soon',
+          body: 'Use your carrots',
+          tone: 'warn',
+          icon: 'clock',
+          actionUrl: '/Recipes?filter=use-soon',
+        },
+      ],
+    });
+    fireEvent.click(await screen.findByText('Plan insights (1)'));
+    expect(screen.getByText('View recipes').getAttribute('href')).toBe('/recipes?soon=true');
+  });
+  it.each([
+    ['0.0001', 100, 0.001],
+    ['200', 100, 100],
+    ['25.1239', 100, 25.124],
+    ['200', 100.1239, 100.123],
+  ] as const)(
+    'bounds edited quantity %s for stock %s before sending',
+    async (value, onHand, expected) => {
+      const fetch = setup({ ...base, cells: [{ ...cell, meals: [meal] }], canShop: true });
+      fetch.mockResolvedValueOnce(
+        Response.json({ productName: 'Rice', quantity: 90, onHand, unitCode: 'g' }),
+      );
+      fireEvent.click(await screen.findByText('Eat'));
+      const input = await screen.findByLabelText('Amount eaten (g)');
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+      expect((input as HTMLInputElement).value).toBe(String(expected));
+      fetch.mockResolvedValueOnce(Response.json(base));
+      fireEvent.click(screen.getByText('Confirm eat'));
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+      expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ quantity: expected });
+    },
+  );
+  it('blocks out-of-range and over-precise product edits before posting', async () => {
+    const fetch = setup(base);
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        date,
+        mealId: null,
+        dishes: [{ ...dish, unitId: 'kg', unitCode: 'kg', quantity: 1 }],
+        note: null,
+        slotDefaultAttendees: [],
+        attendeesOverride: null,
+        slotLabel: 'Dinner',
+        isEditing: false,
+      }),
+    );
+    // The initial editor requests a rollup immediately.
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        isNote: false,
+        hasDishes: true,
+        costIsPartial: false,
+        displayCurrency: 'CAD',
+      }),
+    );
+    fireEvent.click(await screen.findByText('Add meal'));
+    const input = await screen.findByLabelText('Quantity');
+    const save = screen.getByText('Save meal') as HTMLButtonElement;
+    for (const value of ['0.0001', '1.2345', '1000000000']) {
+      fireEvent.change(input, { target: { value } });
+      expect(save.disabled).toBe(true);
+      expect(screen.getByRole('alert').textContent).toContain('three decimal places');
+    }
+    for (const value of ['0.001', '999999999.999', '1.005']) {
+      fireEvent.change(input, { target: { value } });
+      expect(save.disabled).toBe(false);
+    }
+    fetch.mockResolvedValueOnce(Response.json(base));
+    fireEvent.click(save);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+    expect(fetch.mock.calls[3]![0]).toContain('/meals');
+    expect(JSON.parse(fetch.mock.calls[3]![1].body).dishes[0].quantity).toBe(1.005);
+  });
+});

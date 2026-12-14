@@ -120,7 +120,7 @@ function CookForm({
     onSuccess: () => {
       refreshRecipes(client);
       showToast('Cooked ' + cook.recipeName);
-      if (plannedDishId) window.location.assign('/MealPlan');
+      if (plannedDishId) navigate('/meal-plan' + (params.has('week') ? '?week=' + encodeURIComponent(params.get('week')!) : ''));
       else navigate('/recipes/' + cook.recipeId);
     },
   });

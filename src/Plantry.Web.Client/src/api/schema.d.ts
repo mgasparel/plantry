@@ -3097,6 +3097,800 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meal-plan/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    q: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerSearchHit"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    date: string;
+                    slotId: string;
+                    mealId?: string;
+                };
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MealEditorVm"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/rollup-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RollupJsonInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorRollupVm"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/meals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AssignJsonInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/meals/{mealId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                    mealId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AssignJsonInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                    mealId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/meals/{mealId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                    mealId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PlannerCell"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/proposals/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PlannerGenerateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/proposals/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PlannerCell"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/proposals/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PlannerCell"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/proposals/accept-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/proposals/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PlannerSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShopForWeekResult"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-plan/weeks/{weekStart}/meals/{mealId}/dishes/{dishId}/eat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                    mealId: string;
+                    dishId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerEatSheet"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                    mealId: string;
+                    dishId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": null | components["schemas"]["PlannerEatRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                    mealId: string;
+                    dishId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlannerWeek"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3272,6 +4066,18 @@ export interface components {
         AmendPantryPurchaseRequest: {
             /** Format: double */
             quantity: number | string;
+        };
+        AssignJsonInput: {
+            date?: string;
+            /** Format: uuid */
+            slotId?: string;
+            mode?: string;
+            note?: null | string;
+            dishes?: null | components["schemas"]["DishJsonItem"][];
+            att?: null | string[];
+            attendeesOverridden?: boolean;
+            /** Format: uuid */
+            mealId?: null | string;
         };
         BulkConfirmation: {
             confirmedLineIds: string[];
@@ -3616,6 +4422,12 @@ export interface components {
             code: string;
             label: string;
         };
+        DayColumn: {
+            dayName: string;
+            dateLabel: string;
+            dateIso: string;
+            isToday: boolean;
+        };
         DealGroupDto: {
             label: string;
             deals: components["schemas"]["ActiveDealDto"][];
@@ -3771,6 +4583,19 @@ export interface components {
             stepNumber: number | string;
         };
         DirectionBlockKind: number;
+        DishJsonItem: {
+            kind?: string;
+            /** Format: uuid */
+            itemId?: string;
+            /** Format: int32 */
+            servings?: null | number | string;
+            /** Format: double */
+            quantity?: null | number | string;
+            /** Format: uuid */
+            unitId?: null | string;
+        };
+        /** @enum {unknown} */
+        DishKind: "recipe" | "product";
         DismissAllDealsApiRequest: {
             flyer: null | string;
             /** Format: int32 */
@@ -3788,6 +4613,41 @@ export interface components {
             /** Format: uuid */
             subjectId: string;
             factsFingerprint: string;
+        };
+        EditorDishVm: {
+            kind: components["schemas"]["DishKind"];
+            /** Format: uuid */
+            itemId: string;
+            name: string;
+            /** Format: int32 */
+            servings: number | string;
+            /** Format: int32 */
+            ordinal: number | string;
+            /** Format: int32 */
+            fulfillmentPercent?: null | number | string;
+            /** Format: double */
+            costPerServing?: null | number | string;
+            /** @default false */
+            hasPhoto: boolean;
+            unitCode?: null | string;
+            /** Format: double */
+            quantity?: null | number | string;
+            /** Format: uuid */
+            unitId?: null | string;
+            unitOptions?: null | components["schemas"]["MealPlanUnitOption"][];
+            dimension?: null | string;
+        };
+        EditorRollupVm: {
+            isNote: boolean;
+            hasDishes: boolean;
+            /** Format: int32 */
+            fulfillmentPercent?: null | number | string;
+            /** Format: double */
+            totalCost?: null | number | string;
+            /** @default false */
+            costIsPartial: boolean;
+            /** @default USD */
+            displayCurrency: string;
         };
         EstimateHydration: {
             /** Format: double */
@@ -3839,6 +4699,12 @@ export interface components {
         HistoryBlock: {
             label: string;
             rows: components["schemas"]["IntakeHistoryItem"][];
+        };
+        HouseholdMember: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            initials: string;
         };
         HttpValidationProblemDetails: {
             type?: null | string;
@@ -3947,6 +4813,13 @@ export interface components {
             conversionRightUnitId?: null | string;
         };
         IngredientStatus: number;
+        InsightCallout: {
+            tone: string;
+            icon: string;
+            title: string;
+            body: string;
+            actionUrl?: null | string;
+        };
         IntakeBulkEdit: {
             lineIds?: string[];
         };
@@ -4195,6 +5068,85 @@ export interface components {
             /** Format: date */
             purchaseDate: string;
             lines: null | components["schemas"]["ManualIntakeLine"][];
+        };
+        MealCardDishVm: {
+            /** Format: uuid */
+            dishId: string;
+            kind: components["schemas"]["DishKind"];
+            /** Format: uuid */
+            itemId: string;
+            name: string;
+            /** Format: int32 */
+            servings: number | string;
+            /** Format: date-time */
+            cookedAt: null | string;
+            /** @default false */
+            hasPhoto: boolean;
+            unitCode?: null | string;
+            /** @default false */
+            needsEatConfirm: boolean;
+            /** Format: uuid */
+            photoRecipeId?: null | string;
+            cookedAtLocalTime?: null | string;
+            /** Format: double */
+            consumedQuantity?: null | number | string;
+            consumedUnitCode?: null | string;
+            /** Format: double */
+            quantity?: null | number | string;
+            /** Format: uuid */
+            unitId?: null | string;
+            /** @default false */
+            hasResolvedRecipeName: boolean;
+        };
+        MealCellVm: {
+            /** Format: uuid */
+            mealId: string;
+            note: null | string;
+            dishNames: string[];
+            effectiveAttendees: string[];
+            enrichment?: null | components["schemas"]["MealFulfillmentVm"];
+            dishes?: null | components["schemas"]["MealCardDishVm"][];
+            /** @default false */
+            showCookStrip: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            eatingTonight: number | string;
+            /** @default false */
+            isToday: boolean;
+        };
+        MealEditorVm: {
+            /** Format: uuid */
+            mealId: null | string;
+            /** Format: date */
+            date: string;
+            slotLabel: string;
+            slotDefaultAttendees: string[];
+            attendeesOverride: null | string[];
+            note: null | string;
+            dishes: components["schemas"]["EditorDishVm"][];
+            isEditing: boolean;
+            /** Format: int32 */
+            initialFulfillmentPercent?: null | number | string;
+            /** Format: double */
+            initialTotalCost?: null | number | string;
+            /** @default false */
+            initialCostIsPartial: boolean;
+        };
+        MealFulfillmentVm: {
+            /** Format: int32 */
+            fulfillmentPercent: number | string;
+            hasExpiringIngredients: boolean;
+            /** Format: double */
+            totalCost: null | number | string;
+            costIsPartial: boolean;
+        };
+        MealPlanUnitOption: {
+            /** Format: uuid */
+            unitId: string;
+            code: string;
+            dimension: string;
         };
         MissingPriceIngredientView: {
             /** Format: uuid */
@@ -4477,6 +5429,152 @@ export interface components {
             ingredientId?: string;
             /** Format: uuid */
             variantId?: string;
+        };
+        PlannerCell: {
+            /** Format: date */
+            date: string;
+            /** Format: uuid */
+            slotId: string;
+        };
+        PlannerEatRequest: {
+            /** Format: double */
+            quantity: null | number | string;
+        };
+        PlannerEatSheet: {
+            productName: string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: double */
+            onHand: number | string;
+            unitCode: string;
+        };
+        PlannerGenerateRequest: {
+            scope: string;
+            /** Format: date */
+            date: null | string;
+            /** Format: uuid */
+            slotId: null | string;
+        };
+        PlannerRejection: {
+            /** Format: date */
+            date: string;
+            slotLabel: string;
+            reason: string;
+        };
+        PlannerSearchHit: {
+            kind: string;
+            /** Format: uuid */
+            itemId: string;
+            name: string;
+            /** Format: int32 */
+            defaultServings: number | string;
+            isPlated: boolean;
+            /** Format: int32 */
+            fulfillmentPercent: null | number | string;
+            /** Format: double */
+            costPerServing: null | number | string;
+            hasPhoto: boolean;
+            photoUrl: null | string;
+            /** Format: double */
+            quantity?: null | number | string;
+            /** Format: uuid */
+            unitId?: null | string;
+            unitCode?: null | string;
+            dimension?: null | string;
+            unitOptions?: null | components["schemas"]["MealPlanUnitOption"][];
+        };
+        PlannerSettingsRequest: {
+            /** Format: double */
+            budget: null | number | string;
+            /** Format: int32 */
+            waste: number | string;
+            /** Format: int32 */
+            cost: number | string;
+            /** Format: int32 */
+            variety: number | string;
+        };
+        PlannerSlot: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            defaultAttendees: string[];
+        };
+        PlannerSuggestedDish: {
+            /** Format: uuid */
+            recipeId: string;
+            name: string;
+            /** Format: int32 */
+            servings: number | string;
+            /** Format: double */
+            wasteContribution: null | number | string;
+            /** Format: double */
+            costContribution: null | number | string;
+            /** Format: double */
+            varietyContribution: null | number | string;
+            costCompleteness: null | string;
+            metadataGaps: string[];
+        };
+        PlannerSuggestion: {
+            reasoning: null | string;
+            dishes: components["schemas"]["PlannerSuggestedDish"][];
+            enrichment: null | components["schemas"]["MealFulfillmentVm"];
+        };
+        PlannerWeek: {
+            /** Format: date */
+            weekStart: string;
+            /** Format: date */
+            prevWeekStart: string;
+            /** Format: date */
+            nextWeekStart: string;
+            /** Format: date */
+            thisWeekStart: string;
+            weekLabel: string;
+            days: components["schemas"]["DayColumn"][];
+            slots: components["schemas"]["PlannerSlot"][];
+            members: components["schemas"]["HouseholdMember"][];
+            cells: components["schemas"]["PlannerWeekCell"][];
+            hasEmptyCells: boolean;
+            canShop: boolean;
+            isHistoricalWeek: boolean;
+            currency: string;
+            /** Format: double */
+            confirmedCost: null | number | string;
+            confirmedPartial: boolean;
+            /** Format: double */
+            projectedCost: null | number | string;
+            projectedPartial: boolean;
+            /** Format: double */
+            budget: null | number | string;
+            budgetCurrency: null | string;
+            weights: components["schemas"]["PlanningWeights"];
+            hasWeightsOverride: boolean;
+            insights: components["schemas"]["InsightCallout"][];
+            /** Format: int32 */
+            pendingCount: number | string;
+            /** Format: int32 */
+            acceptedCount: number | string;
+            acceptanceRejections: components["schemas"]["PlannerRejection"][];
+            noPlatedRecipesAvailable: boolean;
+            warning: null | string;
+        };
+        PlannerWeekCell: {
+            /** Format: date */
+            date: string;
+            /** Format: uuid */
+            slotId: string;
+            meals: components["schemas"]["MealCellVm"][];
+            proposal: null | components["schemas"]["PlannerSuggestion"];
+            hardConflict: boolean;
+            unfulfillable: boolean;
+            missingTag: null | string;
+        };
+        PlanningWeights: {
+            /** Format: int32 */
+            waste: number | string;
+            /** Format: int32 */
+            cost: number | string;
+            /** Format: int32 */
+            variety: number | string;
         };
         PrefillData: {
             productId: null | string;
@@ -4798,6 +5896,10 @@ export interface components {
             label: string;
             tone: components["schemas"]["IngredientStatus"];
         };
+        RollupJsonInput: {
+            mode?: string;
+            dishes?: null | components["schemas"]["DishJsonItem"][];
+        };
         SavedIntakeHeader: {
             merchantText: null | string;
             /** Format: uuid */
@@ -5045,6 +6147,10 @@ export interface components {
         ShellNavStatusResponse: {
             /** Format: int32 */
             tidyUpCount: number | string;
+        };
+        ShopForWeekResult: {
+            /** Format: int32 */
+            itemsAdded: number | string;
         };
         ShoppingAttributionDto: {
             kind: string;

@@ -296,9 +296,11 @@ public sealed class SpyEatWriter : IMealPlanEatWriter, IMealPlanCookStatusReader
     /// <summary>When set, the next <see cref="EatAsync"/> call returns this instead of consuming — spies the
     /// "nothing to eat" (no stock) signal (plantry-ljng) without needing a real ConsumeStockCommand failure.</summary>
     public bool NextEatConsumes { get; set; } = true;
+    public bool RejectWrite { get; set; }
 
     public Task<bool> EatAsync(Guid plannedDishId, Guid productId, decimal quantity, Guid userId, CancellationToken ct = default)
     {
+        if (RejectWrite) throw new InvalidOperationException("Conversion failed: private details");
         EatCalls.Add((plannedDishId, productId, quantity, userId));
         if (!NextEatConsumes)
             return Task.FromResult(false);
@@ -312,6 +314,7 @@ public sealed class SpyEatWriter : IMealPlanEatWriter, IMealPlanCookStatusReader
 
     public Task UndoEatAsync(Guid plannedDishId, Guid productId, decimal quantity, Guid userId, CancellationToken ct = default)
     {
+        if (RejectWrite) throw new InvalidOperationException("No active storage location: private details");
         UndoCalls.Add((plannedDishId, productId, quantity, userId));
         _statuses.Remove(plannedDishId);
         return Task.CompletedTask;

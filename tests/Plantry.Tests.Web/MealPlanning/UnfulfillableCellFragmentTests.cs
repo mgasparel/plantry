@@ -72,6 +72,7 @@ public sealed class UnfulfillableCellFragmentTests(UnfulfillableCellFactory fact
         Assert.Contains("conflict-acts", html);
         // The CTA should name the tag.
         Assert.Contains("Add a Vegetarian recipe", html);
+        Assert.Contains("href=\"/Recipes/New\"", html);
     }
 
     [Fact(DisplayName = "POST Generate: unfulfillable cell does NOT render HardConflict dual CTAs")]

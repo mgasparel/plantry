@@ -77,7 +77,7 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
             // ── Register + seed a product/recipe exactly like ShopForWeekSmokeTests ───
             await RegisterHouseholdAsync(page, uniqueEmail, password);
             await CreateMissingProductAsync(page, productName);
-            var recipeId = await CreateRecipeWithIngredientAsync(page, recipeName, productName);
+            await CreateRecipeWithIngredientAsync(page, recipeName, productName);
 
             // ── Load Meal Plan for the INITIAL week (week A) ───────────────────────
             await page.GotoAsync($"{BaseUrl}/MealPlan");
@@ -86,15 +86,19 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
 
             var weekA = await ReadShopButtonWeekAsync(page);
 
-            // Baseline: week A has nothing planned. Shopping it now must add nothing — this proves
-            // the control below (shopping week B) really is due to the navigated week, not a
-            // coincidence of ShopForWeekService always finding the ingredient regardless of week.
+            // The empty week disables the button. A direct baseline request should still add
+            // nothing, so any shopping-list contribution must come from the navigated week.
             var shopBtn = page.Locator("#plan-shop-btn button");
-            await Assertions.Expect(shopBtn).ToBeEnabledAsync();
-            var (baselineStatus, baselineWeek) = await ClickShopAndCaptureRequestAsync(page, shopBtn);
-            Assert.Equal(200, baselineStatus);
-            Assert.Equal(weekA, baselineWeek);
-            await Assertions.Expect(shopBtn).ToContainTextAsync("Nothing missing");
+            await Assertions.Expect(shopBtn).ToBeDisabledAsync();
+            var baseline = await page.EvaluateAsync<int>(@"
+                async week => {
+                    const token = document.querySelector('[name=__RequestVerificationToken]').value;
+                    const body = new URLSearchParams({ week, __RequestVerificationToken: token });
+                    const response = await fetch('/MealPlan?handler=Shop', { method: 'POST', body });
+                    if (response.status !== 200) throw Error('Baseline Shop failed: ' + response.status);
+                    return (await response.json()).itemsAdded;
+                }", weekA);
+            Assert.Equal(0, baseline);
 
             // ── Navigate to the NEXT week (week B) via the real htmx Next-week button ─
             var nextBtn = page.Locator("button[aria-label='Next week']");
@@ -106,9 +110,9 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
             Assert.NotEqual(weekA, weekB);
             Assert.Equal(DateOnly.FromDateTime(DateTime.Parse(weekA)).AddDays(7).ToString("yyyy-MM-dd"), weekB);
 
-            // The Shop control was re-hydrated fresh by the OOB swap: done=false again, enabled.
+            // Week B starts empty as well. Only an eligible dish should enable Shop.
             var shopBtnAfterNav = page.Locator("#plan-shop-btn button");
-            await Assertions.Expect(shopBtnAfterNav).ToBeEnabledAsync();
+            await Assertions.Expect(shopBtnAfterNav).ToBeDisabledAsync();
 
             // ── Assign the recipe into an empty cell of the NOW-DISPLAYED week B ──────
             var onclick = await page.Locator(".empty-add").First.GetAttributeAsync("onclick");
@@ -116,7 +120,6 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
             var cellMatch = Regex.Match(onclick!, @"openEditor\('([^']+)',\s*'([^']+)',\s*null\)");
             Assert.True(cellMatch.Success, $"Could not parse openEditor from onclick: {onclick}");
             var cellDate = cellMatch.Groups[1].Value;
-            var slotId = cellMatch.Groups[2].Value;
 
             // Sanity: the empty cell we're assigning into really is within week B, not week A.
             var cellDateOnly = DateOnly.Parse(cellDate);
@@ -124,31 +127,24 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
             Assert.True(cellDateOnly >= weekBStart && cellDateOnly <= weekBStart.AddDays(6),
                 $"Expected empty cell date {cellDate} to fall within week B ({weekB}..{weekBStart.AddDays(6)}).");
 
-            var token = await GetAntiforgeryTokenAsync(page);
-            var assignUrl = $"{BaseUrl}/MealPlan?handler=AssignJson";
-            var assignStatus = await page.EvaluateAsync<int>(@"
-                async (args) => {
-                    const body = JSON.stringify({
-                        mode: 'dishes',
-                        dishes: [{ kind: 'recipe', itemId: args.recipeId, servings: 2 }],
-                        att: null,
-                        attendeesOverridden: false,
-                        mealId: null,
-                        date: args.date,
-                        slotId: args.slotId
-                    });
-                    const r = await fetch(args.url, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'RequestVerificationToken': args.token,
-                            'X-Requested-With': 'XMLHttpRequest'
-                        },
-                        body
-                    });
-                    return r.status;
-                }", new { url = assignUrl, recipeId, date = cellDate, slotId, token });
-            Assert.Equal(200, assignStatus);
+            // Exercise real island swaps. Posting via fetch alone would leave the empty-week
+            // button in the DOM and miss regressions in assignment and clear rehydration.
+            async Task AddMealAsync()
+            {
+                await page.Locator(".empty-add").First.ClickAsync();
+                await page.Locator("#meal-editor-dialog .dish-search input").FillAsync(recipeName);
+                await page.Locator(".dish-opt", new() { HasText = recipeName }).ClickAsync();
+                await page.GetByRole(AriaRole.Button, new() { Name = "Save meal" }).ClickAsync();
+                await Assertions.Expect(page.Locator(".meal-card")).ToContainTextAsync(recipeName);
+                await Assertions.Expect(shopBtnAfterNav).ToBeEnabledAsync();
+            }
+
+            await AddMealAsync();
+            await page.Locator(".meal-card").ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Remove meal" }).ClickAsync();
+            await Assertions.Expect(page.Locator(".meal-card")).ToHaveCountAsync(0);
+            await Assertions.Expect(shopBtnAfterNav).ToBeDisabledAsync();
+            await AddMealAsync();
 
             // ── Click Shop WITHOUT reloading — the OOB-rehydrated control must post week B ──
             var (shopStatus, postedWeek) = await ClickShopAndCaptureRequestAsync(page, shopBtnAfterNav);
@@ -159,10 +155,20 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
             Assert.Equal(weekB, postedWeek);
             Assert.NotEqual(weekA, postedWeek);
 
+            await Assertions.Expect(shopBtnAfterNav).ToBeDisabledAsync();
             var btnText = await shopBtnAfterNav.TextContentAsync();
             Assert.True(
                 btnText!.Contains("item added") || btnText.Contains("items added"),
                 $"Expected 'item(s) added' after shopping week B (which has the planned recipe), got: '{btnText}'");
+
+            // A completed Shop action belongs to the old DOM node only. Returning to the
+            // planned week must show an enabled control even though its last click was done.
+            await page.Locator("button[aria-label='Previous week']").ClickAsync();
+            Assert.Equal(weekA, await ReadShopButtonWeekAsync(page, weekB));
+            await Assertions.Expect(shopBtn).ToBeDisabledAsync();
+            await nextBtn.ClickAsync();
+            Assert.Equal(weekB, await ReadShopButtonWeekAsync(page, weekA));
+            await Assertions.Expect(shopBtnAfterNav).ToBeEnabledAsync();
 
             // ── Behavioural proof: the product now appears on the shopping list ────────
             await page.GotoAsync($"{BaseUrl}/Shopping");
@@ -198,6 +204,9 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
             page.SetDefaultTimeout((float)TimeSpan.FromMinutes(2).TotalMilliseconds);
 
             await RegisterHouseholdAsync(page, uniqueEmail, password);
+            var productName = $"Race Butter {Guid.NewGuid():N}"[..22];
+            await CreateMissingProductAsync(page, productName);
+            var recipeId = await CreateRecipeWithIngredientAsync(page, "Race Cake", productName);
 
             await page.GotoAsync($"{BaseUrl}/MealPlan");
             await page.WaitForURLAsync("**/MealPlan**");
@@ -212,6 +221,39 @@ public sealed class ShopForWeekWeekNavigationTests(AppHostFixture appHost) : IAs
             // DOM to update between clicks.
             var weekB = DateOnly.Parse(weekA).AddDays(7).ToString("yyyy-MM-dd");  // Next  — abandoned
             var weekP = DateOnly.Parse(weekA).AddDays(-7).ToString("yyyy-MM-dd"); // Previous — wins
+
+            // Seed only the winning week. The control must transition from disabled in empty
+            // week A to enabled for week P, and a stale week B swap would disable it again.
+            await Assertions.Expect(page.Locator("#plan-shop-btn button")).ToBeDisabledAsync();
+            var onclick = await page.Locator(".empty-add").First.GetAttributeAsync("onclick");
+            var cell = Regex.Match(Assert.IsType<string>(onclick), @"openEditor\('([^']+)',\s*'([^']+)',\s*null\)");
+            Assert.True(cell.Success);
+            var slotId = cell.Groups[2].Value;
+            var token = await GetAntiforgeryTokenAsync(page);
+            var assignUrl = $"{BaseUrl}/MealPlan?handler=AssignJson";
+            var assignStatus = await page.EvaluateAsync<int>(@"
+                async (args) => {
+                    const body = JSON.stringify({
+                        mode: 'dishes',
+                        dishes: [{ kind: 'recipe', itemId: args.recipeId, servings: 2 }],
+                        att: null,
+                        attendeesOverridden: false,
+                        mealId: null,
+                        date: args.date,
+                        slotId: args.slotId
+                    });
+                    const r = await fetch(args.url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'RequestVerificationToken': args.token,
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body
+                    });
+                    return r.status;
+                }", new { url = assignUrl, recipeId, date = weekP, slotId, token });
+            Assert.Equal(200, assignStatus);
 
             // hx-sync="#plan-main-content:replace" dispatches htmx's "htmx:abort" custom event on the
             // sync-scope element UNCONDITIONALLY whenever a request declaring that sync starts — in
