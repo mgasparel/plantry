@@ -13,15 +13,122 @@
   gap: 0.5rem;
   flex-wrap: wrap;
 }
-.row + .row,
-.insights {
+.row + .row {
   margin-top: 0.75rem;
 }
+/* Reserve space for review actions outside the scrolling calendar. */
+.workspace {
+  --available: calc(100dvh - var(--topbar-height) - 2 * var(--space-6));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.workspace:has(.batch) {
+  height: var(--available);
+  min-height: min-content;
+}
+.workspace:has(.batch) .calendar {
+  flex: 1 1 0px;
+  max-height: none;
+}
+.workspace > :not(.calendar) {
+  flex: none;
+}
+.toolbar,
+.navigation,
+.actions,
+.overview,
+.cost,
+.batch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.toolbar,
+.overview {
+  justify-content: space-between;
+}
+.navigation {
+  flex-wrap: nowrap;
+}
+.navigation h1 {
+  font-size: var(--font-size-lg);
+  margin: 0;
+  text-align: center;
+  line-height: 1.25;
+}
+.navigation button {
+  padding: 0.5rem;
+}
+.overview {
+  width: 100%;
+  font-size: var(--font-size-sm);
+}
+.cost {
+  color: var(--color-text-muted);
+}
+.cost strong {
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-variant-numeric: tabular-nums;
+}
+.insights summary {
+  padding-block: var(--space-1);
+  color: var(--color-accent);
+}
+.insights[open] {
+  flex-basis: 100%;
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-1);
+}
+.batch {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--font-size-sm);
+}
+.batch strong {
+  margin-inline-end: auto;
+}
+@media (max-width: 768px) {
+  .workspace {
+    --available: calc(
+      100dvh - var(--topbar-height) - var(--bottom-nav-height) - 2 * var(--space-4)
+    );
+    gap: var(--space-2);
+  }
+  .navigation {
+    width: 100%;
+    justify-content: space-between;
+    gap: var(--space-1);
+  }
+  .navigation h1 {
+    font-size: clamp(var(--font-size-sm), 4vw, var(--font-size-base));
+  }
+  .actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .actions button,
+  .batch button {
+    padding-inline: var(--space-2);
+  }
+  .batch {
+    padding: var(--space-2);
+  }
+}
+
 /* Keep one set of column tracks even when one meal is taller than its neighbours. */
 .calendar {
   --dates-height: 4.5rem;
   container-type: inline-size;
   overflow: auto;
+  min-height: 16rem;
   max-height: 78dvh;
   scroll-padding-block-start: calc(var(--dates-height) + 3rem);
   border: 1px solid var(--color-border);
@@ -98,11 +205,7 @@
     min-width: 77rem;
   }
 }
-@media (max-height: 30rem) {
-  .calendar {
-    max-height: none;
-  }
-}
+
 .cell,
 .form,
 .stack,

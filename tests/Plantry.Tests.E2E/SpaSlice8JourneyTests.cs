@@ -34,10 +34,40 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await Button("Create product").ClickAsync();
         await page.GetByLabel("Product name").FillAsync("Tomato");
         await SelectAsync("Stock unit", "ea");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Plated meal" }).CheckAsync();
         await Button("Save recipe").ClickAsync();
         await Expect(Link("Edit recipe")).ToBeVisibleAsync();
 
         await page.GotoAsync($"{appHost.BaseUrl}/meal-plan");
+        var calendar = page.GetByRole(AriaRole.Region, new() { Name = "Weekly meals" });
+        var batch = page.GetByRole(AriaRole.Group, new() { Name = "Pending suggestions" });
+        await Expect(batch).ToHaveCountAsync(0);
+        await Button("Auto-fill week").PressAsync("Enter");
+        await Expect(batch).ToBeVisibleAsync();
+        foreach (var (width, height) in new[] { (1280, 900), (390, 844) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await Expect(batch).ToBeInViewportAsync(new() { Ratio = 1 });
+            await calendar.EvaluateAsync("el => { el.scrollTop = el.scrollHeight; el.scrollLeft = el.scrollWidth; }");
+            var gridBox = await calendar.BoundingBoxAsync();
+            var actions = await batch.BoundingBoxAsync();
+            Assert.NotNull(gridBox);
+            Assert.NotNull(actions);
+            Assert.True(gridBox.Y + gridBox.Height <= actions.Y);
+            // The first suggestions and their actions should fit alongside the review controls.
+            await calendar.EvaluateAsync("el => { el.scrollTop = 0; el.scrollLeft = 0; }");
+            await Expect(Button("Accept").First).ToBeInViewportAsync(new() { Ratio = 1 });
+            foreach (var button in new[] { Button("Discard"), Button("Accept all") })
+                Assert.True(await button.EvaluateAsync<bool>("""
+                    el => {
+                        const {x, y, width, height} = el.getBoundingClientRect();
+                        return el.contains(document.elementFromPoint(x + width / 2, y + height - 1));
+                    }
+                    """));
+        }
+        await Button("Discard").PressAsync("Enter");
+        await Expect(batch).ToHaveCountAsync(0);
+        await page.SetViewportSizeAsync(1280, 900);
         await Button("Previous week").ClickAsync();
         await page.WaitForURLAsync("**/meal-plan?week=*");
         var selectedWeek = page.Url;
@@ -47,7 +77,6 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await page.ReloadAsync();
         await Expect(Link("Tomato sauce")).ToBeVisibleAsync();
         // A tall first meal must not push the other slots out of sync across the week.
-        var calendar = page.GetByRole(AriaRole.Region, new() { Name = "Weekly meals" });
         var breakfast = calendar.GetByRole(AriaRole.Region, new() { Name = "Breakfast", Exact = true });
         var lunch = calendar.GetByRole(AriaRole.Region, new() { Name = "Lunch", Exact = true });
         await Expect(breakfast.GetByRole(AriaRole.Region)).ToHaveCountAsync(7);
