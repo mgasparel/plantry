@@ -97,7 +97,32 @@ public sealed class SpaSlice7JourneyTests(AppHostFixture appHost)
         await Expect(linked).ToHaveAttributeAsync("aria-label", "Recipe row 2");
         await Expect(linked).ToBeInViewportAsync();
 
-        await page.GotoAsync(sauce);
+        // Hit the empty card edge and the far end of a table row, away from the title.
+        await page.GotoAsync($"{appHost.BaseUrl}/recipes?scope=all");
+        var card = page.GetByRole(AriaRole.Article).Filter(new() { Has = Link("Tomato sauce") });
+        await card.ClickAsync(new() { Position = new() { X = 6, Y = 6 } });
+        await Expect(page).ToHaveURLAsync(sauce);
+        await page.GoBackAsync();
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Grid" }).ClickAsync();
+        var table = page.GetByRole(AriaRole.Table, new() { Name = "Recipes" });
+        await page.RunAndWaitForResponseAsync(
+            () => table.GetByRole(AriaRole.Button, new() { Name = "Name" }).PressAsync("Enter"),
+            response => response.Url.Contains("/api/v1/recipes?") && response.Url.Contains("sort=name"));
+        await Expect(table.GetByRole(AriaRole.Rowheader).First).ToContainTextAsync("Soup");
+        var row = table.GetByRole(AriaRole.Row).Filter(new() { Has = Link("Tomato sauce") });
+        await row.Locator("summary").ClickAsync();
+        await Expect(row.GetByText("You · 4")).ToBeVisibleAsync();
+        var serves = row.GetByRole(AriaRole.Cell).Last;
+        await serves.ScrollIntoViewIfNeededAsync();
+        var box = await serves.BoundingBoxAsync();
+        Assert.NotNull(box);
+        await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        await Expect(page).ToHaveURLAsync(sauce);
+        await page.GoBackAsync();
+        await Expect(table).ToBeVisibleAsync();
+        await Expect(page.GetByLabel("Sort recipes")).ToHaveValueAsync("name");
+        await Link("Tomato sauce").PressAsync("Enter");
+        await Expect(page).ToHaveURLAsync(sauce);
         await Expect(Button("Rate 4 stars")).ToHaveAttributeAsync("aria-pressed", "true");
         await Button("Archive recipe").ClickAsync();
         await Button("Archive").ClickAsync();

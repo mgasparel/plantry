@@ -47,8 +47,7 @@
   min-width: 0;
 }
 .columns,
-.gallery,
-.grid {
+.gallery {
   display: grid;
   gap: 1rem;
   margin-top: 1rem;
@@ -92,25 +91,141 @@
   border-radius: 1rem;
   max-height: 22rem;
 }
-.thumb,
-.grid .photo {
+.thumb {
   width: 6rem;
   aspect-ratio: 1;
   border-radius: 0.6rem;
 }
-.grid .tile {
+
+/* Expand the native title link, keeping filters and rating details independent. */
+.tile,
+.comparison tbody tr {
+  position: relative;
+  isolation: isolate;
+}
+.title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.labels .tag,
+.tile .rating,
+.comparison .rating {
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.tile:hover,
+.tile:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-card);
+}
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+.labels:empty {
+  display: none;
+}
+.match {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.1rem 0.55rem;
+}
+.match progress {
+  width: 100%;
+  min-width: 0;
+  height: 0.65rem;
+  accent-color: var(--color-accent);
+}
+.match span {
+  grid-column: 1 / -1;
+}
+.comparison {
+  margin-top: 1rem;
+  overflow-x: auto;
+  max-width: 100%;
+  border-radius: 1rem;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.comparison table {
+  width: 100%;
+  min-width: 49rem;
+  border-spacing: 0;
+  font-size: var(--row-font-size);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.comparison th,
+.comparison td {
+  text-align: inherit;
+  padding: var(--row-padding-y) 0.65rem;
+}
+.comparison thead th {
+  background: var(--color-surface-2);
+  padding-block: 0;
+  white-space: nowrap;
+}
+.comparison thead button {
   display: flex;
   align-items: center;
-  padding-left: 0.8rem;
+  gap: 0.35rem;
+  min-height: 2.8rem;
+  background: transparent;
+  cursor: pointer;
+  border: none;
 }
-.grid .tileBody {
-  flex: 1;
-  flex-direction: row;
+.comparison thead button:focus-visible {
+  outline-offset: -2px;
+}
+.comparison [aria-sort],
+.comparison thead button:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+.comparison tbody tr:hover,
+.comparison tbody tr:focus-within {
+  background: var(--row-hover-bg);
+}
+.comparison tbody :is(th, td) {
+  border-top: 1px solid var(--row-border-color);
+  overflow-wrap: anywhere;
+  font-weight: normal;
+}
+.comparison tbody th {
+  width: 34%;
+}
+.comparison .title {
+  font-size: 1rem;
+}
+.name {
+  display: flex;
+  gap: 0.65rem;
   align-items: center;
-  flex-wrap: wrap;
+  min-width: 12rem;
 }
-.grid .title {
-  flex: 1 1 10rem;
+.identity {
+  min-width: 0;
+}
+.name .photo {
+  flex: none;
+  width: 2.75rem;
+  aspect-ratio: 1;
+  border-radius: 0.5rem;
+}
+.comparison .match {
+  min-width: 7rem;
+}
+.comparison .rating {
+  min-width: 8rem;
 }
 .tag {
   border: 1px solid var(--color-border);
@@ -164,9 +279,5 @@
 @media (max-width: 760px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .grid .tileBody {
-    flex-direction: column;
-    align-items: start;
   }
 }
