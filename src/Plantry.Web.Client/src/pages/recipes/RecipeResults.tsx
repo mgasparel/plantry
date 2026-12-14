@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { recipeApi, type Schema } from '../../api/slice7';
 import { Badge, uiStyles as ui } from '../../components/ui/Primitives';
@@ -19,6 +20,15 @@ interface Props {
   descending: boolean;
   onSort: (key: string) => void;
   onTag: (id: string) => void;
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <td>
+      <span className={css.fieldLabel}>{label}</span>
+      {children}
+    </td>
+  );
 }
 
 export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: Props) {
@@ -91,11 +101,13 @@ export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: P
             {identity}
           </div>
         </th>
-        <td>{match}</td>
-        <td>{cost || '—'}</td>
-        <td>{time || '—'}</td>
-        <td>{row.householdAvg == null && row.myStars == null ? '—' : rating}</td>
-        <td>{row.defaultServings}</td>
+        <Field label="Pantry match">{match}</Field>
+        <Field label="Cost per serving">{cost || '—'}</Field>
+        <Field label="Cook time">{time || '—'}</Field>
+        <Field label="Rating">
+          {row.householdAvg == null && row.myStars == null ? '—' : rating}
+        </Field>
+        <Field label="Serves">{row.defaultServings}</Field>
       </tr>
     );
   });
