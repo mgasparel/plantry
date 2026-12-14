@@ -6,11 +6,11 @@ import css from './MealPlan.module.css';
 
 export function Insights({ week, projected }: { week: Week; projected: boolean }) {
   const [narrow, setNarrow] = useState(
-    () => window.matchMedia?.('(max-width: 1000px)').matches ?? false,
+    () => window.matchMedia?.('(max-width: 1180px)').matches ?? false,
   );
   const [rail, setRail] = useState<boolean>();
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 1000px)');
+    const media = window.matchMedia?.('(max-width: 1180px)');
     function change() {
       setNarrow(media.matches);
       setRail(undefined);
