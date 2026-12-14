@@ -14,12 +14,22 @@ using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Settings;
 
 namespace Plantry.Web.Api;
 
 internal static class SettingsEndpoints
 {
+    /// <summary>Curated 2-minor-unit currencies offered in the picker (label → ISO code).</summary>
+    private static readonly IReadOnlyList<(string Code, string Label)> CurrencyOptions =
+    [
+        ("USD", "USD — US Dollar"),
+        ("CAD", "CAD — Canadian Dollar"),
+        ("EUR", "EUR — Euro"),
+        ("GBP", "GBP — British Pound"),
+        ("AUD", "AUD — Australian Dollar"),
+        ("NZD", "NZD — New Zealand Dollar"),
+    ];
+
     public static RouteGroupBuilder MapSettingsEndpoints(this RouteGroupBuilder v1)
     {
         var group = v1.MapGroup("/settings")
@@ -267,7 +277,7 @@ internal static class SettingsEndpoints
                 i.Id.Value,
                 i.Email,
                 i.Token,
-                $"{baseUrl}/app/join?token={Uri.EscapeDataString(i.Token)}",
+                $"{baseUrl}/join?token={Uri.EscapeDataString(i.Token)}",
                 namesByUserId.TryGetValue(i.InvitedByUserId.ToString(), out var name) ? name : "A household member",
                 i.ExpiresAt,
                 i.IsExpired))
@@ -285,7 +295,7 @@ internal static class SettingsEndpoints
         var current = await settings.GetAsync(ct);
         return TypedResults.Ok(new SettingsCurrencyResponse(
             current,
-            CurrencyModel.Options.Select(o => new CurrencyOptionDto(o.Code, o.Label)).ToList()));
+            CurrencyOptions.Select(o => new CurrencyOptionDto(o.Code, o.Label)).ToList()));
     }
 
     private static async Task<IResult> PutCurrencyAsync(
@@ -293,7 +303,7 @@ internal static class SettingsEndpoints
         DisplayCurrencyService settings,
         CancellationToken ct)
     {
-        if (!CurrencyModel.Options.Any(o => o.Code == request.Currency))
+        if (!CurrencyOptions.Any(o => o.Code == request.Currency))
         {
             return ApiProblem.Validation(new Dictionary<string, string[]>
             {
@@ -312,7 +322,7 @@ internal static class SettingsEndpoints
         var persisted = await settings.GetAsync(ct);
         return TypedResults.Ok(new SettingsCurrencyResponse(
             persisted,
-            CurrencyModel.Options.Select(o => new CurrencyOptionDto(o.Code, o.Label)).ToList()));
+            CurrencyOptions.Select(o => new CurrencyOptionDto(o.Code, o.Label)).ToList()));
     }
 
     // ── Tags ──────────────────────────────────────────────────────────────────
@@ -490,7 +500,7 @@ internal static class SettingsEndpoints
         }
         catch (InvalidOperationException)
         {
-            // Tolerated benignly (unchanged label or already archived), matching Razor page parity.
+            // Tolerated benignly (unchanged label or already archived).
         }
 
         return TypedResults.Ok(await BuildMealSlotsResponseAsync(service, tenant, ct));

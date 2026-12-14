@@ -1,5 +1,5 @@
 using System.Net;
-using AngleSharp.Html.Parser;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -15,8 +15,7 @@ namespace Plantry.Tests.Web.Dev;
 /// Covers the dev-only /Dev/Endpoints reference page (plantry-bgg7):
 ///   1. The <see cref="DevEndpointRegistry"/> is the single source of truth and orders by path.
 ///   2. <c>MapDevPost</c> records into the registry — so a new endpoint appears with no page edit.
-///   3. In Development the page renders every registered endpoint (method + path + description +
-///      an htmx invoke button), with the destructive /Dev/Reset flagged and confirm-guarded.
+///   3. The development registry returns all operations with destructive actions flagged.
 ///   4. Outside Development the page 404s via DevPagesGateMiddleware, like all /Dev paths.
 /// </summary>
 public sealed class DevEndpointsPageTests
@@ -55,7 +54,7 @@ public sealed class DevEndpointsPageTests
         Assert.True(entry.Destructive);
     }
 
-    // ── Rendered page (Development) ───────────────────────────────────────────────────
+    // ── Operation list (Development) ───────────────────────────────────────────────────
 
     private static readonly (string Path, string DescriptionFragment, bool Destructive)[] ExpectedEndpoints =
     [
@@ -67,53 +66,19 @@ public sealed class DevEndpointsPageTests
     ];
 
     [Fact]
-    public async Task Development_Page_Renders_All_Endpoints_With_Method_Path_Description_And_Invoke()
+    public async Task Development_registry_reports_every_endpoint_and_destructive_flag()
     {
         await using var factory = new DevEnvironmentFactory();
-        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = true });
-
-        var response = await client.GetAsync("/Dev/Endpoints");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        var html = await response.Content.ReadAsStringAsync();
-        var doc = new HtmlParser().ParseDocument(html);
-
-        var rows = doc.QuerySelectorAll("li.dev-endpoint");
-        Assert.Equal(ExpectedEndpoints.Length, rows.Length);
-
-        foreach (var (path, descriptionFragment, destructive) in ExpectedEndpoints)
+        using var client = factory.CreateClient();
+        var endpoints = await client.GetFromJsonAsync<DevEndpoint[]>("/Dev/Registry");
+        foreach (var expected in ExpectedEndpoints)
         {
-            var button = doc.QuerySelector($"button[hx-post=\"{path}\"]");
-            Assert.NotNull(button); // invoke button POSTs to the endpoint via htmx (acceptance #2)
-
-            var row = button!.Closest("li.dev-endpoint");
-            Assert.NotNull(row);
-
-            // Method + path + one-line description all render on the row (acceptance #1).
-            Assert.Contains("POST", row!.QuerySelector(".dev-endpoint__method")!.TextContent);
-            Assert.Equal(path, row.QuerySelector(".dev-endpoint__path")!.TextContent.Trim());
-            Assert.Contains(descriptionFragment, row.QuerySelector(".dev-endpoint__desc")!.TextContent,
-                StringComparison.OrdinalIgnoreCase);
-
-            // Inline status target + in-flight disable (acceptance #2).
-            Assert.NotNull(row.QuerySelector(".dev-endpoint__status"));
-            Assert.Equal("this", button.GetAttribute("hx-disabled-elt"));
-
-            if (destructive)
-            {
-                // /Dev/Reset renders as destructive and confirm-guarded (acceptance #3).
-                Assert.Contains("dev-endpoint--danger", row.ClassName ?? "");
-                Assert.NotNull(row.QuerySelector(".badge--danger"));
-                Assert.False(string.IsNullOrWhiteSpace(button.GetAttribute("hx-confirm")));
-            }
-            else
-            {
-                Assert.Null(button.GetAttribute("hx-confirm"));
-            }
+            var entry = Assert.Single(endpoints!, e => e.Path == expected.Path);
+            Assert.Equal("POST", entry.Method);
+            Assert.Contains(expected.DescriptionFragment, entry.Description);
+            Assert.Equal(expected.Destructive, entry.Destructive);
         }
     }
-
-    // ── Gating (acceptance #4) ────────────────────────────────────────────────────────
 
     [Fact]
     public async Task Outside_Development_The_Page_Is_404()

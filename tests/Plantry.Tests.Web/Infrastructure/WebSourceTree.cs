@@ -1,19 +1,13 @@
 namespace Plantry.Tests.Web.Infrastructure;
 
 /// <summary>
-/// Shared repo-walk helpers for source-scanning guard tests over <c>src/Plantry.Web</c>
-/// (plantry-sz4b — consolidates the previously duplicated <c>RepoRoot</c> / <c>EnumerateSourceFiles</c>
-/// copies in <see cref="Plantry.Tests.Web.Formatting.MoneyFormattingGuardTests"/> and
-/// <see cref="Plantry.Tests.Web.Conventions.AlpineXDataRawGuardTests"/>).
+/// Shared source traversal for server-side convention tests.
 /// </summary>
 internal static class WebSourceTree
 {
     public static IEnumerable<string> EnumerateSourceFiles(string root) =>
         Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
-            .Where(p => p.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                     || p.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase))
-            // wwwroot holds vendored JS/CSS and the client-side islands (their money formatting/Alpine
-            // splicing is a separate concern, plantry-2x6e.3); obj and bin hold generated build artifacts.
+            .Where(p => p.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}wwwroot{Path.DirectorySeparatorChar}")
                      && !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                      && !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));

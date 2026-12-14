@@ -1,4 +1,4 @@
-using Plantry.Web.Pages.Pantry.TakeStock;
+using Plantry.Web.Pantry;
 
 namespace Plantry.Tests.Web.TakeStock;
 

@@ -41,7 +41,7 @@ WORKDIR /src
 
 # Copy full source (restore cache already warm) and built SPA assets
 COPY src/ src/
-COPY --from=frontend /client/dist src/Plantry.Web/wwwroot/app
+COPY --from=frontend /client/dist src/Plantry.Web/wwwroot/spa
 
 RUN dotnet publish src/Plantry.Web/Plantry.Web.csproj \
     --no-restore \

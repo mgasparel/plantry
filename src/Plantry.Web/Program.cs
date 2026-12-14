@@ -19,12 +19,11 @@ using Plantry.Identity.Infrastructure;
 using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
 using Plantry.Intake.Infrastructure;
-using Plantry.Migration.Grocy;
 using Plantry.Planning.Application;
 using Plantry.Planning.Domain;
 using Plantry.Planning.Infrastructure;
 using Plantry.Web.MealPlanning;
-using Plantry.Web.Pages.Today;
+using Plantry.Web.Today;
 using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
 using Plantry.Recipes.Infrastructure;
@@ -115,21 +114,9 @@ builder.Services.AddSession(opts =>
 
 builder.Services.AddOpenApi("v1");
 
-builder.Services.AddRazorPages(options =>
-{
-    // Explicit create-recipe route: the page-level route "/Recipes/{id:guid?}/Edit" only matches when
-    // an id is present (ASP.NET Core does not collapse optional mid-path segments into a shorter URL).
-    // Adding "/Recipes/New" as an alias routes the new-recipe form without an id binding, which causes
-    // EditModel.Id to be null → create branch (J6).
-    options.Conventions.AddPageRoute("/Recipes/Edit", "Recipes/New");
-
-    // Take Stock's index carries a deliberate kebab-case route override (@page "/pantry/take-stock"),
-    // which REPLACES the folder-convention route. That leaves the PascalCase folder URL /Pantry/TakeStock
-    // — the path a visitor (or an audit tool) naturally guesses from the folder structure — returning a
-    // hard 404 (plantry-w427). Alias the conventional path onto the same page so it resolves instead of
-    // dead-ending; the canonical kebab URL the nav links to (/pantry/take-stock) is unchanged.
-    options.Conventions.AddPageRoute("/Pantry/TakeStock/Index", "Pantry/TakeStock");
-});
+builder.Services.AddAntiforgery(options => options.HeaderName = AntiforgeryApiEndpointFilter.SpaHeaderName);
+builder.Services.AddAuthorization();
+builder.Services.AddProblemDetails();
 
 // The injected connection string is the database owner. At runtime the app connects as the
 // non-superuser 'app_user' role so Postgres RLS policies actually apply (RLS, even FORCE,
@@ -186,9 +173,8 @@ builder.Services.AddIdentity<AppUser, IdentityRole>(opts =>
 
 builder.Services.ConfigureApplicationCookie(opts =>
 {
-    opts.LoginPath = "/Account/Login";
-    opts.LogoutPath = "/Account/Logout";
-    opts.AccessDeniedPath = "/Account/AccessDenied";
+    opts.LoginPath = "/login";
+    opts.AccessDeniedPath = "/access-denied";
     opts.Events.OnRedirectToLogin = ctx =>
     {
         if (ctx.Request.Path.StartsWithSegments("/api"))
@@ -346,7 +332,7 @@ builder.Services.AddScoped<TodayStatsService>();
 // Receipt-upload abuse gate (plantry-aij): per-household burst + daily rate limit over the upload POST
 // handler. Singleton so its fixed-window counters persist across requests; limits are tunable via the
 // Intake:UploadRateLimit config section (defaults 10/min + 100/day). The pre-buffer size cap and the
-// magic-byte sniff are enforced on the page model itself (see Pages/Intake/Upload.cshtml.cs).
+// magic-byte sniff are enforced by IntakeUploadService.
 builder.Services.Configure<ReceiptUploadRateLimitOptions>(
     builder.Configuration.GetSection(ReceiptUploadRateLimitOptions.SectionName));
 builder.Services.AddSingleton<ReceiptUploadRateLimiter>();
@@ -431,13 +417,13 @@ builder.Services.AddScoped<ReviewDeals>();
 // Page code reaches the store ONLY through DealsReviewFlowSession, which owns session-start + key derivation
 // so the SO5.2 session-key invariant is structural (a handler cannot get a key without starting the session).
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<Plantry.Web.Pages.Deals.IReviewFlowStateStore, Plantry.Web.Pages.Deals.DistributedCacheReviewFlowStateStore>();
-builder.Services.AddScoped<Plantry.Web.Pages.Deals.DealsReviewFlowSession>();
+builder.Services.AddScoped<Plantry.Web.Deals.IReviewFlowStateStore, Plantry.Web.Deals.DistributedCacheReviewFlowStateStore>();
+builder.Services.AddScoped<Plantry.Web.Deals.DealsReviewFlowSession>();
 
 // Deals — the review queue builder (q9zr.3 + q9zr.13): the presentation orchestration (projection → flyer rail
 // → handoff → step partition/resolution) lifted out of the ReviewModel page so the page stays thin handlers.
 // Web-project presentation only (composes ReviewDeals + FlyerRail + the flow session), never in Plantry.Market.
-builder.Services.AddScoped<Plantry.Web.Pages.Deals.DealReviewQueueBuilder>();
+builder.Services.AddScoped<Plantry.Web.Deals.DealReviewQueueBuilder>();
 builder.Services.AddScoped<Plantry.Web.Shopping.ShoppingService>();
 builder.Services.AddScoped<Plantry.Web.Deals.DealsBoardService>();
 builder.Services.AddScoped<Plantry.Web.Deals.DealReviewService>();
@@ -813,9 +799,6 @@ builder.Services.AddScoped<AddIngredientsToShoppingList>();
 
 builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.SectionName));
 
-// Grocy import pipeline (plantry-zcw.1). GrocyClient (typed HttpClient) + ExtractCommand
-// for the Extract stage. Config from "Grocy" section (user secrets in dev, env vars in prod).
-builder.Services.AddGrocyImport(builder.Configuration);
 
 // The real Gemini parser is the production default. Three deterministic alternatives replace it:
 //  • AI:UseSampleParser=true → SampleReceiptParser, a real scanned receipt for local UI iteration (dev only);
@@ -848,14 +831,15 @@ var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
+    app.UseExceptionHandler();
     app.UseHsts();
 }
 
 app.UseDevPagesGate();
 if (app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
-app.UseStaticFiles();
+// Never serve a stale bundle left on disk by a pre-cutover checkout.
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/app"), branch => branch.UseStaticFiles());
 app.UseRouting();
 app.UseSession();
 app.UseAuthentication();
@@ -919,15 +903,12 @@ if (app.Environment.IsDevelopment())
 
 }
 
-app.MapStaticAssets();
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 {
     app.MapOpenApi("/openapi/{documentName}.json");
 }
 app.MapPlantryApi();
-app.MapRazorPages().WithStaticAssets();
-app.MapFallbackToFile("/app/{*path:nonfile}", "app/index.html");
-app.MapFallbackToFile("/app", "app/index.html");
+app.MapClientRoutes();
 app.MapDefaultEndpoints();
 
 // T6 badge warmup (plantry-h0qq): fire-and-forget once the host finishes starting, so the badge cache

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { pantryApi, type PantryListItemDto } from '../../api/slice3';
 import { type CatalogSearchProductDto } from '../../api/slice2';
@@ -51,7 +51,16 @@ export function PantryPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
-  const [scope, setScope] = useState<'instock' | 'everything'>('instock');
+  const navigate = useNavigate();
+  const { search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  const scopeKeys = Array.from(params.keys()).filter((key) => key.toLowerCase() === 'scope');
+  const scope = params.get(scopeKeys[0] ?? 'scope')?.toLowerCase() === 'everything' ? 'everything' : 'instock';
+  function setScope(next: 'everything' | 'instock') {
+    for (const key of scopeKeys) params.delete(key);
+    params.set('scope', next);
+    navigate({ search: params.toString(), hash });
+  }
   const [q, setQ] = useState('');
   const [expiry, setExpiry] = useState<'' | 'soon' | 'expired'>('');
   const [category, setCategory] = useState('');

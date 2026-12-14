@@ -3,7 +3,7 @@ using Plantry.Pantry.Domain;
 using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
-using Plantry.Web.Pages.Shared;
+using Plantry.Web.Display;
 
 namespace Plantry.Web.Recipes;
 

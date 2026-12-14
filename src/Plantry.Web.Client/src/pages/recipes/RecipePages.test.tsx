@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { recipeApi, type CookLine } from '../../api/slice7';
-import { initialRows, assembleDraft, placeRow } from './RecipeEditorPage';
+import { initialRows, assembleDraft, placeRow, RecipeEditorPage } from './RecipeEditorPage';
 import { cookChanges, useUpZone, RecipeCookPage } from './RecipeCookPage';
 import { scaledAmount } from './RecipeShared';
 
@@ -38,6 +38,51 @@ afterEach(() => {
 });
 
 describe('Recipe authoring', () => {
+  it('targets the persisted ingredient after a nested recipe and ignores malformed anchors', async () => {
+    vi.spyOn(recipeApi, 'editor').mockResolvedValue({
+      originalServings: 2, hasPhoto: false, tagSuggestionEligible: false, includedByNames: [],
+      servingUnitId: null, units: [], tags: [], locations: [], categories: [], groups: [],
+      input: {
+        name: 'Soup', defaultServings: 2,
+        inclusions: [{ ordinal: 0, subRecipeId: 'sauce', subName: 'Sauce', servings: 1 }],
+        lines: [
+          { ordinal: 3, productId: 'salt', productName: 'Salt' },
+          { ordinal: 7, productId: 'rice', productName: 'Rice' },
+        ],
+      },
+    });
+    const scroll = vi.fn();
+    const previous = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={['/Recipes/soup/Edit#ingredient-7']}>
+            <Link to="#ingredient-3">Salt link</Link>
+            <Link to="#ingredient-3%ZZ">Malformed link</Link>
+            <Routes>
+              <Route path="/recipes/:id/edit" element={<RecipeEditorPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      const rice = await screen.findByRole('region', { name: 'Recipe row 3' });
+      expect(rice).toHaveAttribute('id', 'ingredient-7');
+      expect(rice).toHaveAttribute('data-highlighted', 'true');
+      expect(scroll.mock.contexts).toEqual([rice]);
+      fireEvent.click(screen.getByText('Salt link'));
+      const salt = screen.getByRole('region', { name: 'Recipe row 2' });
+      expect(scroll.mock.contexts).toEqual([rice, salt]);
+      expect(rice).not.toHaveAttribute('data-highlighted');
+      expect(salt).toHaveAttribute('data-highlighted', 'true');
+      fireEvent.click(screen.getByText('Malformed link'));
+      expect(salt).not.toHaveAttribute('data-highlighted');
+      expect(scroll).toHaveBeenCalledTimes(2);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = previous;
+    }
+  });
+
   it('round trips mixed rows through reordering, supplying the stock and recipe units for conversions', () => {
     const rows = initialRows({
       lines: [

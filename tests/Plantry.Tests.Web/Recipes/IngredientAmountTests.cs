@@ -1,4 +1,4 @@
-using Plantry.Web.Pages.Recipes;
+using Plantry.Web.Recipes;
 
 namespace Plantry.Tests.Web.Recipes;
 

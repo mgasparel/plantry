@@ -1,6 +1,6 @@
 using Plantry.Pantry.Application;
-using Plantry.Web.Pages.Shared;
-using PantryPage = Plantry.Web.Pages.Pantry.IndexModel;
+using Plantry.Web.Display;
+using PantryPage = Plantry.Web.Pantry.PantryListQuery;
 
 namespace Plantry.Tests.Web.Grids;
 
@@ -43,7 +43,7 @@ public sealed class GridSortTests
     {
         var rows = new[] { Pantry("banana"), Pantry("apple"), Pantry("cherry") };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, null).ToList();
+        var sorted = PantryPage.ApplySort(rows, null, false).ToList();
 
         Assert.Equal(new[] { "banana", "apple", "cherry" }, sorted.Select(r => r.Name));
     }
@@ -53,7 +53,7 @@ public sealed class GridSortTests
     {
         var rows = new[] { Pantry("banana"), Pantry("apple") };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("nope", Descending: false)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "nope", false).ToList();
 
         Assert.Equal(new[] { "banana", "apple" }, sorted.Select(r => r.Name));
     }
@@ -65,7 +65,7 @@ public sealed class GridSortTests
     {
         var rows = new[] { Pantry("banana"), Pantry("apple"), Pantry("cherry") };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("name", descending)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "name", descending).ToList();
 
         Assert.Equal(expected, sorted.Select(r => r.Name));
     }
@@ -80,7 +80,7 @@ public sealed class GridSortTests
             Pantry("x", category: "b"), Pantry("y", category: "a"), Pantry("z", category: "c"),
         };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("category", descending)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "category", descending).ToList();
 
         Assert.Equal(expected, sorted.Select(r => r.CategoryName));
     }
@@ -95,7 +95,7 @@ public sealed class GridSortTests
             Pantry("x", location: "Pantry"), Pantry("y", location: null), Pantry("z", location: "Fridge"),
         };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("location", descending)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "location", descending).ToList();
 
         Assert.Equal(expected, sorted.Select(r => r.LocationDisplay));
     }
@@ -110,7 +110,7 @@ public sealed class GridSortTests
             Pantry("x", isVariant: false), Pantry("y", isVariant: true), Pantry("z", isVariant: false),
         };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("kind", descending)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "kind", descending).ToList();
 
         Assert.Equal(expected, sorted.Select(r => r.IsVariant));
     }
@@ -125,7 +125,7 @@ public sealed class GridSortTests
             Pantry("x", qty: 2m), Pantry("y", qty: 3m), Pantry("z", qty: 1m),
         };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("qty", descending)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "qty", descending).ToList();
 
         Assert.Equal(expected.Select(d => (decimal)d), sorted.Select(r => r.TotalQuantity));
     }
@@ -142,7 +142,7 @@ public sealed class GridSortTests
             Pantry("x", expiry: late), Pantry("y", expiry: null), Pantry("z", expiry: early),
         };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("expiry", descending)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "expiry", descending).ToList();
 
         DateOnly?[] expected = descending
             ? new DateOnly?[] { late, early, null }
@@ -164,7 +164,7 @@ public sealed class GridSortTests
             Pantry("low", qty: 1m),
         };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("qty", descending)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "qty", descending).ToList();
 
         Assert.Equal(expected, sorted.Select(r => r.Name));
     }
@@ -174,70 +174,8 @@ public sealed class GridSortTests
     {
         var rows = new[] { Pantry("x", qty: 2m), Pantry("y", qty: 3m), Pantry("z", qty: 1m) };
 
-        var sorted = PantryPage.ApplyPantrySort(rows, new GridSort("qty", Descending: false)).ToList();
+        var sorted = PantryPage.ApplySort(rows, "qty", false).ToList();
 
         Assert.Equal(new[] { "z", "x", "y" }, sorted.Select(r => r.Name));
-    }
-
-    [Fact]
-    public void Pantry_kind_cell_renders_parent_badge_for_synthesized_parent_rows()
-    {
-        var parent = Pantry("Maple syrup", isStocked: false, isParent: true);
-
-        var cell = PantryPage.KindCell(parent);
-
-        Assert.Equal(GridCellKind.Badge, cell.Kind);
-        Assert.Equal("Parent", cell.Value);
-        Assert.Equal(BadgeTone.Info, cell.Tone);
-    }
-
-    [Fact]
-    public void Pantry_kind_cell_still_renders_variant_badge()
-    {
-        var variant = Pantry("Frozen peas", isVariant: true);
-
-        var cell = PantryPage.KindCell(variant);
-
-        Assert.Equal(GridCellKind.Badge, cell.Kind);
-        Assert.Equal("Variant", cell.Value);
-        Assert.Equal(BadgeTone.Neutral, cell.Tone);
-    }
-
-    [Fact]
-    public void Pantry_kind_cell_muted_when_neither_parent_nor_variant()
-    {
-        var plain = Pantry("Olive oil");
-
-        var cell = PantryPage.KindCell(plain);
-
-        Assert.Equal(GridCellKind.Muted, cell.Kind);
-    }
-
-    [Fact(DisplayName = "plantry-lxm2: an archived row's name cell carries the Archived badge and links to the Catalog product page")]
-    public void Pantry_name_cell_archived_row_links_to_catalog_product_page_with_badge()
-    {
-        var productId = Guid.NewGuid();
-        var archived = Pantry("Instant espresso", productId: productId, isArchived: true);
-
-        var cell = PantryPage.NameCell(archived);
-
-        Assert.Equal(GridCellKind.Link, cell.Kind);
-        Assert.Equal("Instant espresso", cell.Value);
-        Assert.Equal($"/Catalog/Products/{productId}", cell.Url);
-        Assert.Equal("Archived", cell.TrailingBadge);
-        Assert.Equal(BadgeTone.Neutral, cell.TrailingBadgeTone);
-    }
-
-    [Fact(DisplayName = "plantry-lxm2: a non-archived row's name cell still links to the Pantry stock detail page, no badge")]
-    public void Pantry_name_cell_non_archived_row_links_to_pantry_detail_no_badge()
-    {
-        var productId = Guid.NewGuid();
-        var plain = Pantry("Olive oil", productId: productId);
-
-        var cell = PantryPage.NameCell(plain);
-
-        Assert.Equal(GridCellKind.Link, cell.Kind);
-        Assert.Equal($"/Pantry/Products/Detail/{productId}", cell.Url);
-        Assert.Null(cell.TrailingBadge);
     }
 }

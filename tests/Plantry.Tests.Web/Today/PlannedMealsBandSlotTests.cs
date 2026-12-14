@@ -1,5 +1,5 @@
 using Plantry.Planning.Domain;
-using Plantry.Web.Pages.Today;
+using Plantry.Web.Today;
 
 namespace Plantry.Tests.Web.Today;
 
@@ -12,8 +12,8 @@ namespace Plantry.Tests.Web.Today;
 ///   <item>Planned slot (recipe): <c>IsPlanned=true</c>, <c>RecipeId</c> set, <c>IsFullyCookable</c> reflects 100% fulfillment.</item>
 ///   <item>Planned slot (note): <c>IsPlanned=true</c>, <c>Note</c> set, <c>RecipeId=null</c>.</item>
 ///   <item>Per-dish fidelity (plantry-nlg4): <see cref="PlannedMealDishVm"/> shape and
-///     <see cref="IndexModel.FormatDishQuantity"/> for recipe vs. product dishes.</item>
-///   <item><c>AllMealsPlanned</c> computation (inline simulation matching <see cref="IndexModel.AllMealsPlanned"/>).</item>
+///     <see cref="TodayDashboardQuery.FormatDishQuantity"/> for recipe vs. product dishes.</item>
+///   <item><c>AllMealsPlanned</c> computation (inline simulation matching <see cref="TodayDashboardQuery.AllMealsPlanned"/>).</item>
 /// </list>
 /// </summary>
 public sealed class PlannedMealsBandSlotTests
@@ -177,7 +177,7 @@ public sealed class PlannedMealsBandSlotTests
     {
         var dish = new PlannedMealDishVm("Pasta Carbonara", DishKind.Recipe, 4);
 
-        Assert.Equal("4 servings", IndexModel.FormatDishQuantity(dish));
+        Assert.Equal("4 servings", TodayDashboardQuery.FormatDishQuantity(dish));
     }
 
     [Fact(DisplayName = "FormatDishQuantity — recipe dish renders '1 serving' (singular)")]
@@ -185,7 +185,7 @@ public sealed class PlannedMealsBandSlotTests
     {
         var dish = new PlannedMealDishVm("Pasta Carbonara", DishKind.Recipe, 1);
 
-        Assert.Equal("1 serving", IndexModel.FormatDishQuantity(dish));
+        Assert.Equal("1 serving", TodayDashboardQuery.FormatDishQuantity(dish));
     }
 
     [Fact(DisplayName = "FormatDishQuantity — product dish renders 'N <unit>', not servings")]
@@ -193,7 +193,7 @@ public sealed class PlannedMealsBandSlotTests
     {
         var dish = new PlannedMealDishVm("Chicken thighs", DishKind.Product, 0, "lb", 5m);
 
-        Assert.Equal("5 lb", IndexModel.FormatDishQuantity(dish));
+        Assert.Equal("5 lb", TodayDashboardQuery.FormatDishQuantity(dish));
     }
 
     [Fact(DisplayName = "FormatDishQuantity — product dish with unresolved unit renders 'N ?'")]
@@ -201,7 +201,7 @@ public sealed class PlannedMealsBandSlotTests
     {
         var dish = new PlannedMealDishVm("Mystery product", DishKind.Product, 0, "?", 3m);
 
-        Assert.Equal("3 ?", IndexModel.FormatDishQuantity(dish));
+        Assert.Equal("3 ?", TodayDashboardQuery.FormatDishQuantity(dish));
     }
 
     [Fact(DisplayName = "FormatDishQuantity — product dish with no UnitCode still renders 'N ?', never 'N servings' (AC6, plantry-r2yf)")]
@@ -213,8 +213,8 @@ public sealed class PlannedMealsBandSlotTests
         // render the recipe-dish "servings" wording.
         var dish = new PlannedMealDishVm("X", DishKind.Product, 0, Quantity: 3m);
 
-        Assert.Equal("3 ?", IndexModel.FormatDishQuantity(dish));
-        Assert.DoesNotContain("serving", IndexModel.FormatDishQuantity(dish));
+        Assert.Equal("3 ?", TodayDashboardQuery.FormatDishQuantity(dish));
+        Assert.DoesNotContain("serving", TodayDashboardQuery.FormatDishQuantity(dish));
     }
 
     // ── AllMealsPlanned invariant ────────────────────────────────────────────
@@ -229,7 +229,7 @@ public sealed class PlannedMealsBandSlotTests
             MakePlanned("Dinner"),
         };
 
-        // Mirrors IndexModel.AllMealsPlanned: slots.Count > 0 && slots.All(s => s.IsPlanned)
+        // Mirrors TodayDashboardQuery.AllMealsPlanned: slots.Count > 0 && slots.All(s => s.IsPlanned)
         bool allPlanned = slots.Length > 0 && slots.All(s => s.IsPlanned);
         Assert.True(allPlanned);
     }

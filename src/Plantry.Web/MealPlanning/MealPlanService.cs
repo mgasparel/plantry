@@ -11,7 +11,7 @@ using Plantry.SharedKernel.Tenancy;
 
 namespace Plantry.Web.MealPlanning;
 
-/// <summary>Request-scoped planner projections and mutations shared by Razor and the JSON API.</summary>
+/// <summary>Request-scoped planner projections and mutations for the planner API.</summary>
 public sealed class MealPlanService(
     IHttpContextAccessor accessor,
     IMealPlanRepository mealPlanRepo,
@@ -1425,7 +1425,7 @@ public sealed class MealPlanService(
         bool CostIsPartial = false,
         /// <summary>Household display currency for the est. cost figure (plantry-2x6e.2).</summary>
         string DisplayCurrency = "USD");
-    /// <summary>A typed dish item in a JSON island request.</summary>
+    /// <summary>A typed dish item in a JSON client request.</summary>
     public sealed class DishJsonItem
     {
         public string Kind { get; set; } = "recipe";

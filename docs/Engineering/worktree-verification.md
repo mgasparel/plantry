@@ -40,6 +40,10 @@ needed; it deletes and recreates that database's demo data.
 This recipe was run live (2026-07-07) side-by-side with the primary stack and works end to end.
 
 ```bash
+# Build the client in this worktree. Isolated runs serve these files directly at /.
+npm --prefix src/Plantry.Web.Client ci
+npm --prefix src/Plantry.Web.Client run build
+
 # 1. Enable the verify gate (ephemeral Postgres, no pgAdmin, AppHost infra ports rebound to 0).
 export PLANTRY_VERIFY=true            # PowerShell: $env:PLANTRY_VERIFY = "true"
 
@@ -85,9 +89,7 @@ aspire stop --apphost src/Plantry.AppHost
 
 ## Gotchas learned in live runs
 
-- **No runtime Razor recompilation.** A `.cshtml`-only edit does NOT take effect on the running
-  isolated instance — `aspire stop` → rebuild → `aspire start` again, or you will chase phantom
-  "my fix didn't work" results.
+- **Rebuild the SPA after client edits.** Run `npm --prefix src/Plantry.Web.Client run build` from this worktree and reload the page. The isolated stack has no Vite dev server.
 - **Web exe file lock.** While the isolated instance runs, `dotnet build`/`dotnet test` fails with
   MSB3027 (`Plantry.Web.exe` locked). Stop the instance before building.
 - **Playwright under NODE_PATH is CommonJS-only.** The harness's `NODE_PATH=…@playwright/cli/node_modules`

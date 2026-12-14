@@ -1,4 +1,4 @@
-using PantryProductPage = Plantry.Web.Pages.Pantry.Products.DetailModel;
+using PantryProductPage = Plantry.Web.Pantry.PantryProductDetailService;
 
 namespace Plantry.Tests.Unit.Web;
 

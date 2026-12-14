@@ -4,7 +4,6 @@ using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Web.Housekeeping;
-using Plantry.Web.Pages.TidyUp;
 
 namespace Plantry.Web.Api;
 

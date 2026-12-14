@@ -6,7 +6,6 @@ using Plantry.Market.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Intake;
 
 namespace Plantry.Web.Intake;
 
@@ -49,7 +48,7 @@ public sealed record BulkConfirmation(IReadOnlyList<Guid> ConfirmedLineIds, IRea
 public sealed record SavedIntakeHeader(string? MerchantText, Guid? SelectedStoreId, string? PurchaseDate,
     string? PurchaseTime, string? PurchaseDateRaw, string? PurchaseTimeRaw, IReadOnlyList<ReviewPriceStat> Lines);
 
-/// <summary>Request-scoped review operations shared by the Razor island and versioned API.</summary>
+/// <summary>Request-scoped review operations for the versioned API.</summary>
 public sealed class IntakeReviewService(
     IImportSessionRepository sessions,
     IReviewReferenceDataProvider referenceData,
@@ -88,7 +87,7 @@ public sealed class IntakeReviewService(
         return Result.Success();
     }
 
-    public async Task<Result<SessionHydration>> GetAsync(Guid id, ReviewHandlerUrls urls, CancellationToken ct)
+    public async Task<Result<SessionHydration>> GetAsync(Guid id, CancellationToken ct)
     {
         var loaded = await LoadAsync(id, ct);
         if (loaded.IsFailure)
@@ -103,7 +102,7 @@ public sealed class IntakeReviewService(
             ? await new GetTrailingAverageBasketQuery(sessions).ExecuteAsync(HouseholdId.From(householdGuid), ct)
             : null;
         return HydrationBuilder.Build(
-            Session, today, clock.UtcNow, clock.Zone, urls, currencySymbol,
+            Session, today, clock.UtcNow, clock.Zone, currencySymbol,
             priceDeltas, trailingAverageBasket, dealHits);
     }
 

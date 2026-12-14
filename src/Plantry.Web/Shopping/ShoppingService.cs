@@ -4,7 +4,7 @@ using Plantry.Planning.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Shared;
+using Plantry.Web.Display;
 
 namespace Plantry.Web.Shopping;
 
@@ -26,8 +26,7 @@ public sealed record ShoppingProductSearchHit(
     bool IsLow);
 
 /// <summary>
-/// Shared Web-layer Shopping facade backing both the legacy Razor <c>Pages/Shopping/Index</c>
-/// and <c>/api/v1/shopping/*</c> Minimal APIs without duplicating family dedup, search ranking,
+/// Shopping service for <c>/api/v1/shopping/*</c> Minimal APIs without duplicating family dedup, search ranking,
 /// or command orchestration.
 /// </summary>
 public sealed class ShoppingService(

@@ -1,6 +1,6 @@
 using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
-using Plantry.Web.Pages.Shared;
+using Plantry.Web.Display;
 using CatalogUnit = Plantry.Pantry.Domain.Unit;
 
 namespace Plantry.Tests.Web;

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { recipeApi, refreshRecipes, type EditorLine, type Schema } from '../../api/slice7';
 import { Badge, Card, PageHeader, uiStyles as ui } from '../../components/ui/Primitives';
@@ -11,7 +11,7 @@ import css from './Recipes.module.css';
 type Editor = Schema['RecipeEditorResponse'];
 type Draft = Schema['RecipeEditInput'];
 type Inclusion = Schema['InclusionRowInput'];
-type Row = { key: string; line: EditorLine } | { key: string; inclusion: Inclusion };
+type Row = { key: string; line: EditorLine; anchor?: string } | { key: string; inclusion: Inclusion };
 
 function sectionOf(row: Row) {
   return ('line' in row ? row.line : row.inclusion).groupHeading?.trim() ?? '';
@@ -46,7 +46,13 @@ export function placeRow(rows: Row[], sourceKey: string, targetKey: string, afte
 }
 
 export function initialRows(input: Draft): Row[] {
-  const ingredients = (input.lines ?? []).map((line, i) => ({ key: 'line-' + i, line }));
+  // Tidy Up links use the persisted ordinal, shared with recipe inclusions. Keep it
+  // stable while editing, even if the user moves a row or replaces its product.
+  const ingredients = (input.lines ?? []).map((line, i) => ({
+    key: 'line-' + i,
+    anchor: line.ordinal == null ? undefined : 'ingredient-' + line.ordinal,
+    line,
+  }));
   const inclusions = (input.inclusions ?? []).map((inclusion, i) => ({
     key: 'included-' + i,
     inclusion,
@@ -92,6 +98,11 @@ export function RecipeEditorPage() {
 }
 
 function EditForm({ id, editor }: { id?: string; editor: Editor }) {
+  const { hash } = useLocation();
+  const target = /^#ingredient-[0-9]+$/.test(hash) ? hash.slice(1) : null;
+  useEffect(() => {
+    if (target) document.getElementById(target)?.scrollIntoView({ block: 'center' });
+  }, [target]);
   const [input, update] = useState(editor.input);
   const [photo, setPhoto] = useState<File>();
   const [rows, setRows] = useState(() => initialRows(editor.input));
@@ -227,9 +238,12 @@ function EditForm({ id, editor }: { id?: string; editor: Editor }) {
               const replace = (next: Row) =>
                 setRows((prev) => prev.map((r) => (r.key === row.key ? next : r)));
               const item = 'line' in row ? row.line : row.inclusion;
+              const anchor = 'line' in row ? row.anchor : undefined;
               return (
                 <section
                   key={row.key}
+                  id={anchor}
+                  data-highlighted={anchor === target || undefined}
                   className={css.row}
                   aria-label={'Recipe row ' + (i + 1)}
                   onDragOver={(e) => e.preventDefault()}

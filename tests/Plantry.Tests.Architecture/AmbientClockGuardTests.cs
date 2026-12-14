@@ -26,9 +26,8 @@ namespace Plantry.Tests.Architecture;
 /// (<c>ToLocalTime()</c> in a page model, ambient <c>DateTime.UtcNow</c> "today" reads) live in Web and
 /// Composition, not the excluded infra layer. The sole Web exemption is <c>Program.cs</c> (see
 /// <see cref="IsCompositionRootFile"/>), which legitimately binds the ambient <c>TimeProvider.System</c> singleton
-/// at the composition root. <c>Plantry.Migration.Grocy</c> (a throwaway one-shot migration CLI whose ambient
-/// <c>UtcNow</c> reads are recorded-at metadata, not domain "today" logic), <c>Plantry.AppHost</c>,
-/// <c>Plantry.Migrator</c>, and <c>Plantry.ServiceDefaults</c> stay excluded — all four are currently clean of
+/// at the composition root. <c>Plantry.AppHost</c>,
+/// <c>Plantry.Migrator</c>, and <c>Plantry.ServiceDefaults</c> stay excluded — all three are currently clean of
 /// the forbidden shapes and carry no display-path "today" logic this guard's bug class would recur in; adjudicated
 /// 2026-07-30 (plantry-4tb4 spec triage). A new bounded context added under <c>src/</c> is scanned automatically
 /// instead of silently falling outside a hardcoded list.</para>
@@ -59,13 +58,11 @@ public sealed class AmbientClockGuardTests
     /// to <see cref="ExcludedProjects"/> explicitly or it becomes scanned. Removal of a project this guard is
     /// currently scanning (rename, move, or newly matching an exclusion rule) is caught loudly by
     /// <see cref="RequiredProjects"/>, not silently absorbed here — unpoliced domain code is the failure this
-    /// guard exists to prevent, in either direction. <c>Plantry.Migration.Grocy</c> (throwaway one-shot
-    /// migration CLI; its ambient <c>UtcNow</c> reads are recorded-at metadata), <c>Plantry.AppHost</c>,
-    /// <c>Plantry.Migrator</c>, and <c>Plantry.ServiceDefaults</c> stay excluded — all four are currently clean
+    /// guard exists to prevent, in either direction. <c>Plantry.AppHost</c>,
+    /// <c>Plantry.Migrator</c>, and <c>Plantry.ServiceDefaults</c> stay excluded — all three are currently clean
     /// and carry no display-path "today" logic (adjudicated 2026-07-30, plantry-4tb4).</summary>
     private static readonly string[] ExcludedProjects =
     [
-        "Plantry.Migration.Grocy",
         "Plantry.AppHost",
         "Plantry.Migrator",
         "Plantry.ServiceDefaults",

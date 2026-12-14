@@ -60,7 +60,7 @@ public sealed class Slice7ApiTests
     {
         using var factory = new RecipeDetailFragmentFactory();
         using var client = Owner(factory);
-        await AddCsrfAsync(client, factory);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
 
         var url = $"/api/v1/recipes/{factory.RecipeId}/rating";
         var invalid = await client.PutAsJsonAsync(url, new { stars = 6 });
@@ -80,7 +80,7 @@ public sealed class Slice7ApiTests
     {
         using var factory = new RecipeDetailFragmentFactory();
         using var client = Owner(factory);
-        await AddCsrfAsync(client, factory);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
         var url = $"/api/v1/recipes/{factory.RecipeId}";
         var originalPhoto = factory.Recipe.Photo!.Content.ToArray();
 
@@ -150,14 +150,6 @@ public sealed class Slice7ApiTests
             fromUnitId == kg && toUnitId == CookInclusionFixture.GramUnitId
                 ? Task.FromResult(Result<decimal>.Success(amount * 1000m))
                 : _fallback.ConvertAsync(productId, amount, fromUnitId, toUnitId, ct);
-    }
-
-    private static async Task AddCsrfAsync(HttpClient client, RecipeDetailFragmentFactory factory)
-    {
-        var page = await client.GetStringAsync($"/Recipes/{factory.RecipeId}");
-        var match = Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
-        Assert.True(match.Success);
-        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", match.Groups[1].Value);
     }
 
     private static HttpClient Owner(RecipeDetailFragmentFactory factory)

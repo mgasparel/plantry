@@ -3,9 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
-using Plantry.Web.Pages.Pantry.Products;
-using Plantry.Web.Pages.Shared;
 using Plantry.Web.Pantry;
+using Plantry.Web.Display;
 
 namespace Plantry.Web.Api;
 

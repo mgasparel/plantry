@@ -8,19 +8,18 @@ using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Web.Infrastructure;
 using Plantry.Web;
 using Plantry.Web.Intake;
-using Plantry.Web.Pages.Intake;
 
 namespace Plantry.Tests.Web.Intake;
 
 /// <summary>
-/// L1 composition tests for <see cref="UploadModel.OnGetAsync"/> wiring the "This month" card
+/// L1 composition tests for <see cref="IntakeUploadService.OnGetAsync"/> wiring the "This month" card
 /// (plantry-bzyr): the real <see cref="GetMonthlyIntakeStatsQuery"/> runs over a seeded in-memory
 /// session repository and the Inventory count queries are stubbed, proving the page maps every stat
 /// onto its view property. Covers the populated month, the empty month (zeros / null footer), and the
 /// no-household case (defaults, no throw). The clock is pinned mid-month so timestamps stay clear of
 /// any day/month boundary on any CI timezone.
 /// </summary>
-public sealed class UploadModelStatsTests
+public sealed class IntakeUploadServiceStatsTests
 {
     private static readonly Guid HouseholdGuid = Guid.NewGuid();
     private static readonly Guid UserId = Guid.CreateVersion7();
@@ -42,10 +41,10 @@ public sealed class UploadModelStatsTests
             total: 482.19m);
 
         var repo = new SeededSessionRepository(committed);
-        var model = BuildModel(repo, clock, HouseholdGuid, inStock: 12, expiringSoon: 3);
+        var service = BuildModel(repo, clock, HouseholdGuid, inStock: 12, expiringSoon: 3);
 
         clock.Set(Now); // building the session advanced the clock; the page reads "now" = mid-month.
-        await model.OnGetAsync(CancellationToken.None);
+        var model = await service.GetOverviewAsync(CancellationToken.None);
 
         Assert.Equal(1, model.ReceiptsScanned);
         Assert.Equal(482.19m, model.GroceriesTotal);
@@ -59,9 +58,9 @@ public sealed class UploadModelStatsTests
     {
         var clock = new MutableClock(Now);
         var repo = new SeededSessionRepository(/* no sessions */);
-        var model = BuildModel(repo, clock, HouseholdGuid, inStock: 0, expiringSoon: 0);
+        var service = BuildModel(repo, clock, HouseholdGuid, inStock: 0, expiringSoon: 0);
 
-        await model.OnGetAsync(CancellationToken.None);
+        var model = await service.GetOverviewAsync(CancellationToken.None);
 
         Assert.Equal(0, model.ReceiptsScanned);
         Assert.Equal(0m, model.GroceriesTotal);
@@ -70,8 +69,8 @@ public sealed class UploadModelStatsTests
         Assert.Equal(0, model.ExpiringSoonCount);
 
         // The formatters render the empty state exactly as the acceptance criteria describe.
-        Assert.Equal("$0.00", UploadModel.FormatMoney(model.GroceriesTotal, model.DisplayCurrency));
-        Assert.Equal("—", UploadModel.FormatReviewTime(model.AverageReviewTime));
+        Assert.Equal("$0.00", Plantry.Web.MoneyDisplay.Format(model.GroceriesTotal, model.DisplayCurrency));
+        Assert.Equal("—", IntakeUploadService.FormatReviewTime(model.AverageReviewTime));
     }
 
     [Fact(DisplayName = "OnGetAsync — pantry counts are point-in-time, independent of the month")]
@@ -80,9 +79,9 @@ public sealed class UploadModelStatsTests
         // No committed/scanned sessions this month, yet the pantry holds stock — the counts must still show.
         var clock = new MutableClock(Now);
         var repo = new SeededSessionRepository(/* no sessions */);
-        var model = BuildModel(repo, clock, HouseholdGuid, inStock: 9, expiringSoon: 2);
+        var service = BuildModel(repo, clock, HouseholdGuid, inStock: 9, expiringSoon: 2);
 
-        await model.OnGetAsync(CancellationToken.None);
+        var model = await service.GetOverviewAsync(CancellationToken.None);
 
         Assert.Equal(0, model.ReceiptsScanned);
         Assert.Equal(9, model.ItemsInPantry);
@@ -94,9 +93,9 @@ public sealed class UploadModelStatsTests
     {
         var clock = new MutableClock(Now);
         var repo = new SeededSessionRepository();
-        var model = BuildModel(repo, clock, householdId: null, inStock: 5, expiringSoon: 5);
+        var service = BuildModel(repo, clock, householdId: null, inStock: 5, expiringSoon: 5);
 
-        await model.OnGetAsync(CancellationToken.None);
+        var model = await service.GetOverviewAsync(CancellationToken.None);
 
         Assert.Empty(model.RecentIntakes);
         Assert.Equal(0, model.ReceiptsScanned);
@@ -108,7 +107,7 @@ public sealed class UploadModelStatsTests
 
     // ── Builders / doubles ────────────────────────────────────────────────────
 
-    private static UploadModel BuildModel(
+    private static IntakeUploadService BuildModel(
         IImportSessionRepository sessions, IClock clock, Guid? householdId, int inStock, int expiringSoon)
     {
         var tenant = new ConstantTenant(householdId);
@@ -116,7 +115,7 @@ public sealed class UploadModelStatsTests
 
         // OnGetAsync only touches sessions, clock, tenant, the inventory service and the display currency;
         // the remaining dependencies are inert here (exercised only by the POST/parse handlers).
-        return new UploadModel(
+        return new IntakeUploadService(
             sessions,
             parser: null!,
             hints: null!,
@@ -126,7 +125,7 @@ public sealed class UploadModelStatsTests
             uploadRateLimiter: null!,
             imagePreprocessor: null!,
             displayCurrency: new DisplayCurrencyAccessor(new ConstantDisplayCurrency("USD")),
-            logger: NullLogger<UploadModel>.Instance,
+            logger: NullLogger<IntakeUploadService>.Instance,
             parseLogger: NullLogger<ParseSessionCommand>.Instance);
     }
 

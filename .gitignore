@@ -24,6 +24,7 @@ x86/
 # Node / JS (ADR-025 SPA build output + node_modules)
 node_modules/
 src/Plantry.Web/wwwroot/app/
+src/Plantry.Web/wwwroot/spa/
 
 # Test output
 TestResults/

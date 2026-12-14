@@ -1,6 +1,5 @@
 using Plantry.Market.Application;
 using Plantry.Market.Domain;
-using Plantry.Web.Pages.Deals;
 
 namespace Plantry.Web.Deals;
 
@@ -52,3 +51,5 @@ public sealed class DealsBoardService(
         return true;
     }
 }
+
+public sealed record DealGroup(string Label, IReadOnlyList<DealView> Deals);

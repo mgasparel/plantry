@@ -5821,8 +5821,6 @@ export interface components {
             memberCount: number | string;
             includesMe: boolean;
             breakdown: components["schemas"]["RecipeRatingBreakdownRow"][];
-            /** @default false */
-            oob: boolean;
         };
         RecipeRow: {
             ingredient: null | components["schemas"]["IngredientItemView"];

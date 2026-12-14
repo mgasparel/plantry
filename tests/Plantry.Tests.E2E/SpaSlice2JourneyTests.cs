@@ -52,27 +52,27 @@ public sealed class SpaSlice2JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         page.Dialog += (_, dialog) => _ = dialog.AcceptAsync();
 
         // 1. Register a new household
-        await page.GotoAsync($"{BaseUrl}/app/register");
+        await page.GotoAsync($"{BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync(householdName);
         await page.GetByLabel("Your name").FillAsync("Jordan");
         await page.GetByLabel("Email").FillAsync(email);
         await page.GetByLabel("Password (at least 8 characters)").FillAsync(password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Create household" }).ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
 
         // 2. Tidy Up renders clean "All tidy" state on fresh household
-        await page.GotoAsync($"{BaseUrl}/app/tidy-up");
+        await page.GotoAsync($"{BaseUrl}/tidy-up");
         await page.GetByRole(AriaRole.Heading, new() { Name = "All tidy" }).WaitForAsync();
 
         // 3. Catalog: Locations
-        await page.GotoAsync($"{BaseUrl}/app/catalog/locations");
+        await page.GotoAsync($"{BaseUrl}/catalog/locations");
         await page.GetByLabel("Name").FillAsync("Garage Freezer");
         await page.GetByLabel("Type").SelectOptionAsync("Frozen");
         await page.GetByRole(AriaRole.Button, new() { Name = "Add location" }).ClickAsync();
         await page.GetByText("Garage Freezer").WaitForAsync();
 
         // 4. Catalog: Categories + sort guard
-        await page.GotoAsync($"{BaseUrl}/app/catalog/categories");
+        await page.GotoAsync($"{BaseUrl}/catalog/categories");
         await page.GetByLabel("Name").FillAsync("Baking Supplies");
         await page.GetByLabel("Default expiry (days)").FillAsync("180");
         await page.GetByRole(AriaRole.Button, new() { Name = "Add category" }).ClickAsync();
@@ -81,7 +81,7 @@ public sealed class SpaSlice2JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByText("Drag reordering is disabled in sorted views").WaitForAsync();
 
         // 5. Catalog: Units (Count forces factor 1 + PATCH display style)
-        await page.GotoAsync($"{BaseUrl}/app/catalog/units");
+        await page.GotoAsync($"{BaseUrl}/catalog/units");
         await page.GetByLabel("Code").FillAsync("jar");
         await page.GetByLabel("Full name").FillAsync("Jar");
         await page.GetByLabel("Dimension").SelectOptionAsync("Count");
@@ -89,7 +89,7 @@ public sealed class SpaSlice2JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByText("Jar", new() { Exact = true }).WaitForAsync();
 
         // 6. Catalog: Create Product -> Product Detail (expiry policy, SKU, conversion)
-        await page.GotoAsync($"{BaseUrl}/app/catalog/products/create");
+        await page.GotoAsync($"{BaseUrl}/catalog/products/create");
         await page.GetByLabel("Name").FillAsync("Rolled Oats");
         var unitSelect = page.GetByLabel("Default unit");
         var gramOptionValue = await unitSelect.Locator("option", new() { HasTextString = "g —" }).First.GetAttributeAsync("value");
@@ -98,7 +98,7 @@ public sealed class SpaSlice2JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByLabel("Category").SelectOptionAsync(new SelectOptionValue { Label = "Baking Supplies" });
         await page.GetByRole(AriaRole.Button, new() { Name = "Create product" }).ClickAsync();
 
-        await page.WaitForURLAsync("**/app/catalog/products/*");
+        await page.WaitForURLAsync("**/catalog/products/*");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Rolled Oats" }).WaitForAsync();
 
         // Set freezing policy to Never and save
@@ -123,66 +123,78 @@ public sealed class SpaSlice2JourneyTests(AppHostFixture appHost) : IAsyncLifeti
         await page.GetByText("1 jar = 500 g").WaitForAsync();
 
         // 7. Settings: Currency, Expiry, AI, Pantry, Meal Planning
-        await page.GotoAsync($"{BaseUrl}/app/settings/currency");
+        await page.GotoAsync($"{BaseUrl}/settings/currency");
         await page.GetByLabel("Household currency").SelectOptionAsync("CAD");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await page.GetByText("Setting saved", new() { Exact = true }).WaitForAsync();
         await page.ReloadAsync();
         Assert.Equal("CAD", await page.GetByLabel("Household currency").InputValueAsync());
 
-        await page.GotoAsync($"{BaseUrl}/app/settings/expiry");
+        await page.GotoAsync($"{BaseUrl}/settings/expiry");
         await page.GetByLabel("Default due-days after freezing").FillAsync("120");
         await page.GetByLabel("Default due-days after thawing").FillAsync("5");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await page.GetByText("Setting saved", new() { Exact = true }).WaitForAsync();
 
-        await page.GotoAsync($"{BaseUrl}/app/settings/ai");
+        await page.GotoAsync($"{BaseUrl}/settings/ai");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Off" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await page.GetByText("Setting saved", new() { Exact = true }).WaitForAsync();
 
-        await page.GotoAsync($"{BaseUrl}/app/settings/pantry");
+        await page.GotoAsync($"{BaseUrl}/settings/pantry");
         await page.GetByLabel("Show items as expiring soon within (days)").FillAsync("10");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await page.GetByText("Setting saved", new() { Exact = true }).WaitForAsync();
 
-        await page.GotoAsync($"{BaseUrl}/app/settings/meal-planning");
+        await page.GotoAsync($"{BaseUrl}/settings/meal-planning");
         await page.GetByLabel("Weekly budget (CAD)").FillAsync("150");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save defaults" }).ClickAsync();
         await page.GetByText("Defaults saved", new() { Exact = true }).WaitForAsync();
 
         // 8. Settings: Tags -> Preferences
-        await page.GotoAsync($"{BaseUrl}/app/settings/tags");
+        await page.GotoAsync($"{BaseUrl}/settings/tags");
         await page.GetByLabel("Add tag").FillAsync("Mediterranean");
         await page.GetByLabel("Category", new() { Exact = true }).SelectOptionAsync("Cuisine");
         await page.GetByRole(AriaRole.Button, new() { Name = "Add tag" }).ClickAsync();
         await page.GetByLabel("Tag name for Mediterranean").WaitForAsync();
 
-        await page.GotoAsync($"{BaseUrl}/app/settings/preferences");
+        await page.GotoAsync($"{BaseUrl}/settings/preferences");
         await page.GetByRole(AriaRole.Radiogroup, new() { Name = "Stance for Mediterranean" })
             .GetByRole(AriaRole.Radio, new() { Name = "Preferred" }).ClickAsync();
         await page.GetByText("1 of").WaitForAsync();
+        await page.ReloadAsync();
+        var stance = page.GetByRole(AriaRole.Radiogroup, new() { Name = "Stance for Mediterranean" });
+        await Assertions.Expect(stance.GetByRole(AriaRole.Radio, new() { Name = "Preferred" })).ToHaveAttributeAsync("aria-checked", "true");
+        await stance.GetByRole(AriaRole.Radio, new() { Name = "Restricted" }).ClickAsync();
+        await Assertions.Expect(stance.GetByRole(AriaRole.Radio, new() { Name = "Restricted" })).ToHaveAttributeAsync("aria-checked", "true");
         await page.GetByRole(AriaRole.Button, new() { Name = "Reset to neutral" }).ClickAsync();
         await page.GetByText("0 of").WaitForAsync();
 
         // 9. Settings: Meal Slots
-        await page.GotoAsync($"{BaseUrl}/app/settings/meal-slots");
+        await page.GotoAsync($"{BaseUrl}/settings/meal-slots");
         await page.GetByLabel("Add a meal slot").FillAsync("Afternoon Tea");
         await page.GetByRole(AriaRole.Button, new() { Name = "Create" }).ClickAsync();
-        await page.GetByLabel("Slot label for Afternoon Tea").WaitForAsync();
+        var slot = page.GetByLabel("Slot label for Afternoon Tea");
+        await slot.FillAsync("Afternoon snack");
+        await slot.BlurAsync();
+        await page.GetByLabel("Slot label for Afternoon snack").WaitForAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(page.GetByLabel("Slot label for Afternoon snack")).ToHaveValueAsync("Afternoon snack");
+        await page.GotoAsync($"{BaseUrl}/meal-plan");
+        await page.GetByText("Afternoon snack", new() { Exact = true }).First.WaitForAsync();
 
         // 10. Settings: Members invite + revoke
-        await page.GotoAsync($"{BaseUrl}/app/settings/members");
+        await page.GotoAsync($"{BaseUrl}/settings/members");
         await page.GetByLabel("Email address").FillAsync($"partner-{suffix}@test.local");
         await page.GetByRole(AriaRole.Button, new() { Name = "Invite member" }).ClickAsync();
         var joinLinkInput = page.GetByLabel($"Join link for partner-{suffix}@test.local");
         await joinLinkInput.WaitForAsync();
-        Assert.Contains("/app/join?token=", await joinLinkInput.InputValueAsync());
+        Assert.Contains("/join?token=", await joinLinkInput.InputValueAsync());
         await page.GetByRole(AriaRole.Button, new() { Name = "Revoke" }).ClickAsync();
         await page.GetByText("No pending invites.").WaitForAsync();
 
         // 11. Settings: Stores & Deals (stub flyer source enabled in AppHostFixture)
-        await page.GotoAsync($"{BaseUrl}/app/settings/stores");
+        await page.GotoAsync($"{BaseUrl}/settings/stores");
         await page.GetByLabel("Postal code").FillAsync("K1A 0B1");
         await page.GetByRole(AriaRole.Button, new() { Name = "Search" }).ClickAsync();
         var subscribeBtn = page.GetByRole(AriaRole.Button, new() { Name = "Subscribe" }).First;

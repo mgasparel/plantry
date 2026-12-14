@@ -20,14 +20,11 @@ public sealed class MealPlanApiTests
 
     private const string Week = "/api/v1/meal-plan/weeks/2026-06-15";
 
-    private static async Task<HttpClient> ClientAsync(MealPlanFragmentFactory factory, Guid household)
+    private static HttpClient Client(MealPlanFragmentFactory factory, Guid household)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, household.ToString());
-        var html = await client.GetStringAsync("/MealPlan?week=2026-06-15");
-        var token = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
-        Assert.True(token.Success);
-        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", token.Groups[1].Value);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
         return client;
     }
 
@@ -45,15 +42,15 @@ public sealed class MealPlanApiTests
     public async Task Ghost_edit_is_session_scoped_and_only_success_removes_the_draft()
     {
         await using var factory = new SessionKeyedStoreFactory();
-        using var client = await ClientAsync(factory, SessionKeyedStoreFixture.HouseholdId);
-        using var otherSession = await ClientAsync(factory, SessionKeyedStoreFixture.HouseholdId);
+        using var client = Client(factory, SessionKeyedStoreFixture.HouseholdId);
+        using var otherSession = Client(factory, SessionKeyedStoreFixture.HouseholdId);
         var generate = await client.PostAsJsonAsync(Week + "/proposals/generate", new { scope = "week" });
         var draft = (await generate.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<PlannerWeek>(Options))!;
         var cell = draft.Cells.First(c => c.Proposal is not null);
         var date = cell.Date.ToString("yyyy-MM-dd");
         var slotId = cell.SlotId;
         Assert.Equal(0, (await otherSession.GetFromJsonAsync<PlannerWeek>(Week, Options))!.PendingCount);
-        Assert.Contains("gh-tag", await client.GetStringAsync("/MealPlan?week=2026-06-15"));
+        Assert.Equal(draft.PendingCount, (await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!.PendingCount);
         var editor = await client.GetFromJsonAsync<JsonElement>($"{Week}/editor?date={date}&slotId={slotId}");
         Assert.Equal("recipe", editor.GetProperty("dishes")[0].GetProperty("kind").GetString());
         var invalid = await client.PostAsJsonAsync(Week + "/meals", new { date, slotId, mode = "note", note = " " });
@@ -70,12 +67,8 @@ public sealed class MealPlanApiTests
         Assert.Null(edited.Proposal);
         var meal = Assert.Single(edited.Meals);
         Assert.Equal(2, Assert.Single(meal.Dishes!).Servings);
-        client.DefaultRequestHeaders.Add("RequestVerificationToken", client.DefaultRequestHeaders.GetValues("X-CSRF-TOKEN").Single());
-        var clear = await client.PostAsJsonAsync("/MealPlan?handler=ClearJson", new { date, slotId, meal.MealId });
-        var result = await clear.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
-        var nav = result.GetProperty("barNavHtml").GetString();
-        Assert.Contains("plan-shop-btn", nav);
-        Assert.Contains("loading || done || true", nav);
+        var clear = await client.DeleteAsync(Week + "/meals/" + meal.MealId);
+        Assert.False((await clear.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<PlannerWeek>(Options))!.CanShop);
         Assert.False((await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!.CanShop);
     }
 
@@ -83,8 +76,8 @@ public sealed class MealPlanApiTests
     public async Task Stack_move_edit_clear_and_foreign_household_isolation()
     {
         await using var factory = new SessionKeyedStoreFactory();
-        using var client = await ClientAsync(factory, SessionKeyedStoreFixture.HouseholdId);
-        using var other = await ClientAsync(factory, Guid.NewGuid());
+        using var client = Client(factory, SessionKeyedStoreFixture.HouseholdId);
+        using var other = Client(factory, Guid.NewGuid());
         var first = (await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!;
         var slotId = first.Slots.First().Id;
         var date = first.WeekStart;
@@ -119,7 +112,7 @@ public sealed class MealPlanApiTests
     public async Task Planner_rejects_invalid_scopes_weights_attendees_and_malformed_product_dishes()
     {
         await using var factory = new SessionKeyedStoreFactory();
-        using var client = await ClientAsync(factory, SessionKeyedStoreFixture.HouseholdId);
+        using var client = Client(factory, SessionKeyedStoreFixture.HouseholdId);
         var week = (await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!;
         var date = week.WeekStart;
         var slotId = week.Slots.First().Id;
@@ -149,7 +142,7 @@ public sealed class MealPlanApiTests
     public async Task Edited_amount_requires_thousandth_precision_and_available_stock_before_writing()
     {
         await using var factory = new EatActionFactory(onHand: 2.1m);
-        using var client = await ClientAsync(factory, EatActionFixture.HouseholdId);
+        using var client = Client(factory, EatActionFixture.HouseholdId);
         var url = EatUrl(factory);
         foreach (var quantity in new[] { 0.0001m, 1.1234m, 2.101m })
         {
@@ -165,7 +158,7 @@ public sealed class MealPlanApiTests
     public async Task One_tap_allows_shortfall_and_returns_safe_problem_for_inventory_rejections()
     {
         await using var factory = new EatActionFactory(onHand: 1m);
-        using var client = await ClientAsync(factory, EatActionFixture.HouseholdId);
+        using var client = Client(factory, EatActionFixture.HouseholdId);
         var url = EatUrl(factory);
         factory.Writer.RejectWrite = true;
         var rejected = await client.PostAsJsonAsync(url, new { });
@@ -197,7 +190,7 @@ public sealed class MealPlanApiTests
     public async Task Measured_dishes_must_fit_storage_precision_for_preview_and_save()
     {
         await using var factory = new MeasuredDishFactory();
-        using var client = await ClientAsync(factory, WeekGridFixture.HouseholdId);
+        using var client = Client(factory, WeekGridFixture.HouseholdId);
         var week = (await client.GetFromJsonAsync<PlannerWeek>(Week, Options))!;
         object Request(decimal quantity) => new
         {

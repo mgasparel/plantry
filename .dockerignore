@@ -55,6 +55,7 @@ tools/
 # Node dependencies & local SPA build output (Docker builds fresh in the frontend stage)
 **/node_modules/
 src/Plantry.Web/wwwroot/app/
+src/Plantry.Web/wwwroot/spa/
 npm-debug.log
 
 # OS-generated files

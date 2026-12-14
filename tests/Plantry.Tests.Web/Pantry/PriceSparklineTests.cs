@@ -1,5 +1,5 @@
 using Plantry.Market.Application;
-using Plantry.Web.Pages.Pantry.Products;
+using Plantry.Web.Pantry;
 
 namespace Plantry.Tests.Web.Pantry;
 

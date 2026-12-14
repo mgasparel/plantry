@@ -48,8 +48,8 @@ For the curious (and the contributors):
 |---|---|
 | Backend / domain | .NET 10 (C#) |
 | Persistence | PostgreSQL |
-| UI rendering | Razor Pages/MVC — server-rendered hypermedia |
-| UI interactivity | htmx + Alpine.js — no Node, no bundler, no SPA |
+| Web client | React, TypeScript and Vite |
+| API | ASP.NET Core Minimal APIs with OpenAPI |
 | AI orchestration | Server-side .NET (`ChatClient`, OpenAI-compatible) |
 | Container / deployment | Docker + .NET Aspire app model |
 
@@ -64,13 +64,15 @@ Under the hood it's a **modular monolith**: one .NET process, one PostgreSQL dat
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - [Docker](https://www.docker.com/) — .NET Aspire uses it to run PostgreSQL and friends locally
 - [Aspire CLI](https://aspire.dev/get-started/install-cli/)
-- Node.js 22 or newer for island JavaScript tests; the shipped app does not require Node.
+- Node.js 22 or newer to build and test the web client. The runtime image serves static files without Node.
 
 ### Run the app
 
 The solution is orchestrated by [Aspire](https://aspire.dev/) via `Plantry.AppHost`, which provisions PostgreSQL and runs the web app:
 
 ```sh
+npm --prefix src/Plantry.Web.Client ci
+npm --prefix src/Plantry.Web.Client run build
 cd .\src\Plantry.AppHost\
 aspire run
 ```
@@ -79,7 +81,11 @@ This opens the Aspire dashboard — your launchpad to the running web app, logs,
 
 ### Build
 
+Run from the repository root. Vite writes the browser bundle to `src/Plantry.Web/wwwroot/spa`. Rebuild it before publishing the Web project or running browser tests. Docker builds its own bundle.
+
 ```sh
+npm --prefix src/Plantry.Web.Client ci
+npm --prefix src/Plantry.Web.Client run build
 dotnet restore
 dotnet build
 ```
@@ -93,7 +99,7 @@ Tests are organized by layer:
 | Project | What it covers |
 |---|---|
 | `Plantry.Tests.Unit` | Domain unit tests |
-| `Plantry.Tests.Web` | HTTP, page-model, and rendered-fragment behavior |
+| `Plantry.Tests.Web` | HTTP API contracts, authentication, routing, and application services |
 | `Plantry.Tests.Architecture` | Bounded-context boundary rules |
 | `Plantry.Tests.Integration` | Real-Postgres integration tests (via Testcontainers) |
 | `Plantry.Tests.E2E` | Playwright journeys against a test-owned Aspire stack |
@@ -101,6 +107,8 @@ Tests are organized by layer:
 Run the complete test gate serially. Integration and Aspire E2E both own Docker-backed infrastructure:
 
 ```sh
+npm --prefix src/Plantry.Web.Client ci
+npm --prefix src/Plantry.Web.Client run build
 dotnet build Plantry.sln --configuration Release
 dotnet test tests/Plantry.Tests.Unit --no-build --configuration Release
 dotnet test tests/Plantry.Tests.Integration --no-build --configuration Release
@@ -116,7 +124,7 @@ The integration suite starts its own Postgres container; the E2E fixture starts 
 
 Each ticket is delivered on its own branch and pull request through the factory skills in
 `.claude/skills/factory-*`. The implementer builds the full solution, runs Unit, Integration,
-Web, Architecture, Aspire E2E, and island JavaScript tests serially, then hands the candidate
+Web, Architecture, Aspire E2E, and SPA tests serially, then hands the candidate
 to an independent reviewer and an independent live QA agent. The reviewer checks behavioral
 test adequacy; no test-count or coverage-percentage target is used. PR CI repeats the automated
 build and suite gates before automatic merge is enabled.
@@ -142,7 +150,8 @@ The result: the codebase you're reading was largely written by AI agents, but it
 code/
 ├── src/
 │   ├── Plantry.AppHost          # Aspire orchestration — run this to start the app
-│   ├── Plantry.Web              # Razor Pages/MVC web app — UI and composition root
+│   ├── Plantry.Web              # ASP.NET Core API, SPA host and composition root
+│   ├── Plantry.Web.Client       # React client served at /
 │   ├── Plantry.SharedKernel     # Cross-context primitives (IDs, value objects, events)
 │   ├── Plantry.ServiceDefaults  # Shared service config (telemetry, health checks, ...)
 │   │
@@ -150,11 +159,11 @@ code/
 │   │   # (domain logic + EF Core persistence): Identity, Catalog,
 │   │   # Inventory, Intake, Recipes, MealPlanning, Pricing, Shopping
 │   │
-│   └── ...                      # plus migration tooling (Migrator, Migration.Grocy)
+│   └── ...                      # plus database migration tooling (Migrator)
 ├── tests/                       # Unit, Architecture, Integration, Web, E2E
 │
 ├── docs/                        # Vision, spec, architecture, ADRs, phase plans
-├── deploy/ · scripts/ · tools/  # Backup/restore, ops scripts, Grocy importer
+├── deploy/ · scripts/ · tools/  # Backup/restore, ops scripts and utilities
 ├── Plantry.sln · global.json    # Solution + SDK pin
 ├── Dockerfile · Caddyfile       # Container image + reverse-proxy config
 └── AGENTS.md · CLAUDE.md         # The playbook agents start from (see above)

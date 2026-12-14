@@ -57,16 +57,16 @@ public sealed class HouseholdJoinJourneyTests(AppHostFixture appHost) : IAsyncLi
             var page = await ownerCtx.NewPageAsync();
             page.SetDefaultTimeout((float)TimeSpan.FromMinutes(2).TotalMilliseconds);
 
-            await page.GotoAsync($"{BaseUrl}/Account/Register");
-            await page.FillAsync("[name='Input.HouseholdName']", $"Join Test Household {suffix}");
-            await page.FillAsync("[name='Input.Email']", ownerEmail);
-            await page.FillAsync("[name='Input.DisplayName']", ownerName);
-            await page.FillAsync("[name='Input.Password']", password);
+            await page.GotoAsync($"{BaseUrl}/register");
+            await page.GetByLabel("Household name").FillAsync($"Join Test Household {suffix}");
+            await page.GetByLabel("Email").FillAsync(ownerEmail);
+            await page.GetByLabel("Your name").FillAsync(ownerName);
+            await page.GetByLabel("Password").FillAsync(password);
             await page.ClickAsync("button[type=submit]");
-            await page.WaitForURLAsync("**/Today**");
+            await page.WaitForURLAsync("**/today**");
 
-            await page.GotoAsync($"{BaseUrl}/Settings/Members");
-            await page.WaitForURLAsync("**/Settings/Members**");
+            await page.GotoAsync($"{BaseUrl}/settings/members");
+            await page.WaitForURLAsync("**/settings/members**");
 
             joinUrl = await IssueInviteAndReadLink(page, inviteeEmail);
             spareJoinUrl = await IssueInviteAndReadLink(page, spareInviteeEmail);
@@ -84,25 +84,22 @@ public sealed class HouseholdJoinJourneyTests(AppHostFixture appHost) : IAsyncLi
             await page.GotoAsync(joinUrl);
 
             // The invited email is prefilled (editable). Confirm, then complete registration.
-            var emailField = page.Locator("[name='Input.Email']");
+            var emailField = page.GetByLabel("Email");
             await Assertions.Expect(emailField).ToHaveValueAsync(inviteeEmail);
 
-            await page.FillAsync("[name='Input.DisplayName']", inviteeName);
-            await page.FillAsync("[name='Input.Password']", password);
+            await page.GetByLabel("Your name").FillAsync(inviteeName);
+            await page.GetByLabel("Password").FillAsync(password);
             await page.ClickAsync("button[type=submit]");
 
             // Lands in the app, signed in.
-            await page.WaitForURLAsync("**/Today**");
+            await page.WaitForURLAsync("**/today**");
 
             // Proof of shared household: the invitee sees the OWNER in the member roster (the owner's data).
-            await page.GotoAsync($"{BaseUrl}/Settings/Members");
-            await page.WaitForURLAsync("**/Settings/Members**");
+            await page.GotoAsync($"{BaseUrl}/settings/members");
+            await page.WaitForURLAsync("**/settings/members**");
 
-            var names = await page.Locator(".member-row__name").AllTextContentsAsync();
-            var trimmed = names.Select(n => n.Trim()).ToList();
-            Assert.Contains(ownerName, trimmed);
-            Assert.Contains(inviteeName, trimmed);
-            Assert.Equal(2, trimmed.Count);
+            await Assertions.Expect(page.GetByText(ownerName, new() { Exact = true }).First).ToBeVisibleAsync();
+            await Assertions.Expect(page.GetByText(inviteeName, new() { Exact = true }).First).ToBeVisibleAsync();
         }
 
         // ── The used invite is consumed: re-following the SAME link (fresh, unauthenticated) hits the ──
@@ -114,8 +111,8 @@ public sealed class HouseholdJoinJourneyTests(AppHostFixture appHost) : IAsyncLi
 
             await page.GotoAsync(joinUrl);
 
-            await Assertions.Expect(page.Locator(".auth-card__heading")).ToContainTextAsync("Invite unavailable");
-            await Assertions.Expect(page.Locator("[name='Input.Password']")).ToHaveCountAsync(0);
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading).First).ToContainTextAsync("Invite unavailable");
+            await Assertions.Expect(page.GetByLabel("Password")).ToHaveCountAsync(0);
         }
 
         // ── Duplicate email fails cleanly: a still-valid spare invite, but registering with an email that ──
@@ -128,34 +125,33 @@ public sealed class HouseholdJoinJourneyTests(AppHostFixture appHost) : IAsyncLi
             await page.GotoAsync(spareJoinUrl);
 
             // Override the prefilled email with one that already exists (the owner's).
-            await page.FillAsync("[name='Input.Email']", ownerEmail);
-            await page.FillAsync("[name='Input.DisplayName']", "Dupe Attempt");
-            await page.FillAsync("[name='Input.Password']", password);
+            await page.GetByLabel("Email").FillAsync(ownerEmail);
+            await page.GetByLabel("Your name").FillAsync("Dupe Attempt");
+            await page.GetByLabel("Password").FillAsync(password);
             await page.ClickAsync("button[type=submit]");
 
             // Stays on the Join form (no redirect to Today) with a clear validation error.
-            await Assertions.Expect(page.Locator("[name='Input.Password']")).ToBeVisibleAsync();
+            await Assertions.Expect(page.GetByLabel("Password")).ToBeVisibleAsync();
             await Assertions.Expect(page.GetByText("already exists", new() { Exact = false }).First)
                 .ToBeVisibleAsync();
-            Assert.DoesNotContain("/Today", page.Url);
+            Assert.DoesNotContain("/today", page.Url);
         }
     }
 
     /// <summary>Issues an invite for <paramref name="email"/> on the open Members page and returns its join link.</summary>
     private static async Task<string> IssueInviteAndReadLink(IPage page, string email)
     {
-        await page.FillAsync("input[aria-label='Invitee email']", email);
-        var inviteBtn = page.Locator(".invite-add__btn");
+        await page.FillAsync("#invite-email", email);
+        var inviteBtn = page.GetByRole(AriaRole.Button, new() { Name = "Invite member" });
         await Assertions.Expect(inviteBtn).ToBeEnabledAsync();
         await inviteBtn.ClickAsync();
 
         // The freshly-issued invite's copy-able link input carries its unique token. Scope to the row
         // whose email cell matches, so issuing a second invite doesn't ambiguate the selector.
-        var row = page.Locator(".invite-row").Filter(new() { HasText = email });
-        var linkInput = row.Locator(".invite-link__url");
+        var linkInput = page.GetByLabel($"Join link for {email}");
         await Assertions.Expect(linkInput).ToBeVisibleAsync();
         var url = await linkInput.InputValueAsync();
-        Assert.Contains("/Account/Join?token=", url);
+        Assert.Contains("/join?token=", url);
         return url;
     }
 
@@ -173,7 +169,7 @@ public sealed class HouseholdJoinJourneyTests(AppHostFixture appHost) : IAsyncLi
         Assert.True(response!.Ok, $"Expected a 2xx dead-end page, got {(int)response.Status}.");
 
         // The dead-end renders the invite-unavailable heading and no registration form.
-        await Assertions.Expect(page.Locator(".auth-card__heading")).ToContainTextAsync("Invite unavailable");
-        await Assertions.Expect(page.Locator("[name='Input.Password']")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading).First).ToContainTextAsync("Invite unavailable");
+        await Assertions.Expect(page.GetByLabel("Password")).ToHaveCountAsync(0);
     }
 }

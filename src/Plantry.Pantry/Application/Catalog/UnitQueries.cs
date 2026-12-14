@@ -10,7 +10,7 @@ namespace Plantry.Pantry.Application;
 /// Returns plain <see cref="Unit"/> instances rather than <c>SelectListItem</c>s: Application must not
 /// depend on ASP.NET Core (enforced by
 /// <c>Catalog_Application_Should_Not_Reference_Infrastructure_Packages</c>) — callers hand the ordered
-/// sequence to <c>Plantry.Web.Pages.Shared.UnitSelectListBuilder</c> for the actual optgroup
+/// sequence to <c>Plantry.Web.Display.UnitSelectListBuilder</c> for the actual optgroup
 /// construction, or reuse this ordering before projecting into their own anti-corruption-layer DTO
 /// (e.g. <c>ShoppingUnitOption</c>, <c>CatalogUnitOption</c>) so order survives the ACL boundary.
 /// </summary>

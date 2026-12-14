@@ -5,7 +5,7 @@ using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Shared;
+using Plantry.Web.Display;
 
 namespace Plantry.Web.Recipes;
 
@@ -22,7 +22,7 @@ public sealed record RecipeConversionCheck(
     IReadOnlyList<ConversionUnit>? StockUnits = null,
     IReadOnlyList<ConversionUnit>? RecipeUnits = null);
 
-/// <summary>One request-scoped editor for the JSON and Razor authoring surfaces.</summary>
+/// <summary>Request-scoped recipe editor for the JSON API.</summary>
 public sealed class RecipeEditorService(
     IRecipeRepository recipes,
     ITagRepository tags,
@@ -55,7 +55,7 @@ public sealed class RecipeEditorService(
 
     /// <summary>
     /// The recipe's servings count as loaded from the DB — rendered as a hidden field and read by
-    /// Alpine to show the Proportional/Keep scale offer when the user changes the servings value (J7 §3).
+    /// the client to show the Proportional/Keep scale offer when the user changes the servings value (J7 §3).
     /// Zero on create.
     /// </summary>
     public int OriginalServings { get; private set; }
@@ -148,7 +148,7 @@ public sealed class RecipeEditorService(
             Input.YieldQuantity = recipe.YieldQuantity;
             Input.YieldUnitId = recipe.YieldUnitId;
 
-            // Pre-populate tags — resolve id+name for the Alpine chip state ({id,name} objects).
+            // Pre-populate tags — resolve id+name for the tag chip state ({id,name} objects).
             // ResolveNamesAsync includes archived tags so chips survive for tags archived since the
             // recipe was last saved (archived chips still show and can be removed; they cannot be
             // re-added from the active-only dropdown).
@@ -182,15 +182,12 @@ public sealed class RecipeEditorService(
             // FindAsync N+1.
             var productDefaults = await products.FindManyAsync(productIds, ct);
 
-            // Canonicalise ingredient order to match the sectioned editor + Details render
-            // (plantry-vff8): ungrouped ingredients first, then each GroupHeading in first-appearance
-            // order (preserving ordinal order within a section), then reassign contiguous ordinals.
-            // Doing this on load means even a no-change save reconciles a legacy recipe's stored order
-            // with the editor's Ungrouped-first layout — closing the editor-vs-detail snap-back.
+            // Keep Tidy Up anchors tied to persisted ordinals. The editor assigns
+            // contiguous ordinals across both row types when it submits the draft.
             var canonicalIngredients = CanonicaliseSectionOrder(recipe.Ingredients);
 
             Input.Lines = canonicalIngredients
-                .Select((ing, idx) =>
+                .Select(ing =>
                 {
                     productLookup.TryGetValue(ing.ProductId, out var p);
                     productDefaults.TryGetValue(ing.ProductId, out var pd);
@@ -211,7 +208,7 @@ public sealed class RecipeEditorService(
                     var unitCode = unitId.HasValue ? unitCodeLookup.GetValueOrDefault(unitId.Value) : null;
                     return new IngredientRowInput
                     {
-                        Ordinal = recipe.Inclusions.Count == 0 ? idx : ing.Ordinal,
+                        Ordinal = ing.Ordinal,
                         ProductId = ing.ProductId,
                         ProductName = p?.Name ?? "",
                         Quantity = ing.Quantity,
@@ -653,7 +650,7 @@ public sealed class RecipeEditorService(
             .ToList();
 
         // Load group options for the create-view Group combobox (plantry-orix).
-        // Groups are active products with HasVariants = true (IsParent). Filtered client-side in Alpine.
+        // Groups are active products with HasVariants = true (IsParent). Filtered client-side by the editor.
         // Loaded via ICatalogProductReader.ListGroupsAsync (the anti-corruption port — Gate 2).
         var groupOptions = await products.ListGroupsAsync(ct);
         GroupOptions = groupOptions
@@ -794,7 +791,7 @@ public sealed class RecipeEditorService(
     /// applied tags not present in the active-only <see cref="TagOptions"/> set.
     ///
     /// <para>Tag names are display-only and are not posted with the form (only <see cref="RecipeEditInput.TagIds"/>
-    /// are). Without this, the re-rendered page serialises an empty TagNames list and the Alpine chip
+    /// are). Without this, the re-rendered page serialises an empty TagNames list and the tag chip
     /// state loses all tag display labels, blanking the chips in the editor. Archived applied tags
     /// would degrade to a truncated GUID stub if resolved only from the active-only picker list.</para>
     ///
@@ -857,7 +854,7 @@ public sealed class RecipeEditInput
 
     /// <summary>
     /// Tag display names parallel to <see cref="TagIds"/> — used only on the GET path to seed the
-    /// Alpine <c>tags</c> state with <c>{id, name}</c> objects. Not posted on submit (only
+    /// Client tag state with <c>{id, name}</c> objects. Not posted on submit (only
     /// <see cref="TagIds"/> are posted). Populated by the page model's GET pre-population code.
     /// </summary>
     public List<string> TagNames { get; set; } = [];
@@ -957,7 +954,7 @@ public sealed class IngredientRowInput
     /// Product display name — posted via a hidden input so it survives POST re-renders (validation
     /// failure re-render preserves ingredient row names). Populated on GET by the page model's
     /// pre-population loop, and re-posted by the hidden <c>Input.Lines[n].ProductName</c> inputs
-    /// in the Alpine <c>x-for</c> template so <c>row.productName</c> remains intact client-side.
+    /// in the editor so <c>row.productName</c> remains intact client-side.
     /// </summary>
     public string? ProductName { get; set; }
 
@@ -1033,7 +1030,7 @@ public sealed class IngredientRowInput
     /// <c>ConversionToUnitId</c> = <c>Product.DefaultUnitId</c> soft reference, DM-3) or the chosen
     /// recipe-line unit (<see cref="RecipeUnitMissing"/>, the <c>ConversionFromUnitId</c>) dangles outside
     /// the household unit list or resolves to a blank Code. Seeds the landed-row conversion block's
-    /// <c>defaultUnitMissing</c>/<c>recipeUnitMissing</c> Alpine flags on the very first render after a
+    /// <c>defaultUnitMissing</c>/<c>recipeUnitMissing</c> editor flags on the very first render after a
     /// save bounce, so it shows the friendly "has no stock unit set" message instead of a blank unit
     /// sentence + option-less dropdown — WITHOUT waiting for the client's <c>maybeHydrateRowConversion</c>
     /// AJAX rehydration to correct it after the fact. Not posted (no hidden input) — recomputed on the
@@ -1054,3 +1051,5 @@ public sealed class IngredientRowInput
     public decimal? ConversionRightAmount { get; set; }
     public Guid? ConversionRightUnitId { get; set; }
 }
+
+public sealed record GroupOption(string Id, string Name);

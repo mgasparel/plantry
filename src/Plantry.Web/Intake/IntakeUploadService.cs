@@ -5,7 +5,6 @@ using Plantry.Pantry.Application;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Web.Pages.Intake;
 
 namespace Plantry.Web.Intake;
 
@@ -26,7 +25,7 @@ public sealed class IntakeUploadService(
     ReceiptUploadRateLimiter uploadRateLimiter,
     IReceiptImagePreprocessor imagePreprocessor,
     DisplayCurrencyAccessor displayCurrency,
-    ILogger<UploadModel> logger,
+    ILogger<IntakeUploadService> logger,
     ILogger<ParseSessionCommand> parseLogger)
 {
     public bool AiAvailable => parser is not DisabledReceiptParser;

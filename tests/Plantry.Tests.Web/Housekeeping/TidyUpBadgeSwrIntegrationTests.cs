@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -55,11 +56,8 @@ public sealed class TidyUpBadgeSwrIntegrationTests
         using var factory = new StaleBadgeFragmentFactory();
         var client = factory.CreateAuthClient();
 
-        var html = await (await client.GetAsync("/Settings")).Content.ReadAsStringAsync();
-
-        AssertVisibleBadge(html, "sidebar-tidyup-badge", StaleBadgeFragmentFactory.StaleCount);
-        AssertVisibleBadge(html, "more-tidyup-badge", StaleBadgeFragmentFactory.StaleCount);
-        AssertVisibleDot(html, "bottom-nav-more-dot");
+        var nav = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/shell/nav-status");
+        Assert.Equal(StaleBadgeFragmentFactory.StaleCount, nav.GetProperty("tidyUpCount").GetInt32());
     }
 
     [Fact(DisplayName = "A page render with a cold badge cache requests exactly one background refresh (no regression from removing the More PageModel)")]
@@ -79,7 +77,7 @@ public sealed class TidyUpBadgeSwrIntegrationTests
         using var factory = new BadgeWiringProofFactory();
         var client = factory.CreateAuthClient();
 
-        await client.GetAsync("/Settings");
+        (await client.GetAsync("/api/v1/shell/nav-status")).EnsureSuccessStatusCode();
 
         Assert.Equal(1, factory.Queue.EnqueueCount);
     }
@@ -98,23 +96,6 @@ public sealed class TidyUpBadgeSwrIntegrationTests
         return snapshot;
     }
 
-    private static void AssertVisibleBadge(string html, string targetId, int expectedCount)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(html, $"<span id=\"{targetId}\"[^>]*>{expectedCount}<");
-        Assert.True(match.Success, $"Expected a visible badge span id=\"{targetId}\" showing {expectedCount} in the response.");
-        Assert.DoesNotContain($"id=\"{targetId}\" style=\"display:none\"", html);
-    }
-
-    /// <summary>
-    /// The bottom-nav dot (<see cref="Plantry.Web.Pages.Shared.TidyUpBadgeVariant.Dot"/>) carries no
-    /// count text — unlike <see cref="AssertVisibleBadge"/>, this only asserts the span is present and
-    /// not the invisible zero-count form.
-    /// </summary>
-    private static void AssertVisibleDot(string html, string targetId)
-    {
-        Assert.Contains($"id=\"{targetId}\"", html);
-        Assert.DoesNotContain($"id=\"{targetId}\" style=\"display:none\"", html);
-    }
 }
 
 /// <summary>

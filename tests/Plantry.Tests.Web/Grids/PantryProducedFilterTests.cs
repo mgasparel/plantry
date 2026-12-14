@@ -1,6 +1,6 @@
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
-using PantryPage = Plantry.Web.Pages.Pantry.IndexModel;
+using PantryPage = Plantry.Web.Pantry.PantryListQuery;
 
 namespace Plantry.Tests.Web.Grids;
 
@@ -16,7 +16,7 @@ public sealed class PantryProducedFilterTests
     public void ProducedOnlyFalse_KeepsAllRows()
     {
         var rows = new[] { Row("Purchased", false), Row("Homemade", true) };
-        var result = PantryPage.FilterForTests(rows, null, null, null, null, false, false);
+        var result = PantryPage.Filter(rows, null, null, null, null, false, false);
         Assert.Equal(2, result.Count);
     }
 
@@ -24,7 +24,7 @@ public sealed class PantryProducedFilterTests
     public void ProducedOnlyTrue_KeepsCanonicalProducedRowsRegardlessOfStock()
     {
         var rows = new[] { Row("Purchased", false), Row("Homemade", true, stocked: false) };
-        var result = PantryPage.FilterForTests(rows, null, null, null, null, false, true);
+        var result = PantryPage.Filter(rows, null, null, null, null, false, true);
         var row = Assert.Single(result);
         Assert.Equal("Homemade", row.Name);
         Assert.False(row.IsStocked);
@@ -39,27 +39,9 @@ public sealed class PantryProducedFilterTests
             Row("Homemade salad", true),
             Row("Purchased soup", false),
         };
-        var result = PantryPage.FilterForTests(rows, "soup", null, "Category", "Pantry", true, true);
+        var result = PantryPage.Filter(rows, "soup", null, "Category", "Pantry", true, true);
         Assert.Single(result);
         Assert.Equal("Homemade soup", result[0].Name);
-    }
-
-    [Fact]
-    public void RazorContract_HasExactlyOneProducedCheckboxWithHtmxFlow()
-    {
-        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Plantry.Web", "Pages", "Pantry", "Index.cshtml");
-        var markup = File.ReadAllText(Path.GetFullPath(path));
-        var start = markup.IndexOf("name=\"produced\"", StringComparison.Ordinal);
-        Assert.True(start >= 0);
-        Assert.Equal(-1, markup.IndexOf("name=\"produced\"", start + 1, StringComparison.Ordinal));
-        var input = markup.Substring(markup.LastIndexOf("<input", start), markup.IndexOf("/>", start) + 2 - markup.LastIndexOf("<input", start));
-        Assert.Contains("type=\"checkbox\"", input);
-        Assert.Contains("value=\"true\"", input);
-        Assert.Contains("class=\"pantry-filter\"", input);
-        Assert.Contains("hx-trigger=\"change\"", input);
-        Assert.Contains("hx-target=\"#pantry-list\"", input);
-        Assert.Contains("hx-swap=\"outerHTML\"", input);
-        Assert.Contains("hx-include=\".pantry-filter\"", input);
     }
 
     [Fact]

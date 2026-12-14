@@ -6,7 +6,6 @@ using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
 using Plantry.Web.Intake;
-using Plantry.Web.Pages.Intake;
 
 namespace Plantry.Web.Api;
 
@@ -209,7 +208,7 @@ internal static class IntakeEndpoints
 
     private static async Task<IResult> ReviewAsync(Guid id, IntakeReviewService service, CancellationToken ct)
     {
-        var result = await service.GetAsync(id, new ReviewHandlerUrls("", "", "", "", "", "", "", ""), ct);
+        var result = await service.GetAsync(id, ct);
         if (result.IsFailure)
             return Problem(result.Error, service.Status);
         var h = result.Value;

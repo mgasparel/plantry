@@ -8,12 +8,15 @@
     <UserSecretsId>plantry-web-2026</UserSecretsId>
   </PropertyGroup>
 
+  <!-- A checkout may still contain an ignored bundle from the former /app mount. -->
+  <ItemGroup>
+    <Content Remove="wwwroot/app/**" />
+  </ItemGroup>
+
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>Plantry.Tests.Web</_Parameter1>
     </AssemblyAttribute>
-    <!-- plantry-sbpk: DetailModel.FormatRelativeWhen is a pure page-model static (mirrors
-         FormatMarkOpenedToast) pinned by an L1 test in Plantry.Tests.Unit rather than Tests.Web. -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>Plantry.Tests.Unit</_Parameter1>
     </AssemblyAttribute>
@@ -42,7 +45,6 @@
          step; a single Apache-2.0 dependency. HEIC ENCODE (x265) is intentionally not relied upon —
          downscaled output is always JPEG. -->
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="14.14.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Identity.UI" Version="10.0.7" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.8">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -75,7 +77,6 @@
     <ProjectReference Include="..\Plantry.Recipes\Plantry.Recipes.csproj" />
     <ProjectReference Include="..\Plantry.Recipes.Infrastructure\Plantry.Recipes.Infrastructure.csproj" />
     <ProjectReference Include="..\Plantry.ServiceDefaults\Plantry.ServiceDefaults.csproj" />
-    <ProjectReference Include="..\Plantry.Migration.Grocy\Plantry.Migration.Grocy.csproj" />
   </ItemGroup>
 
 </Project>

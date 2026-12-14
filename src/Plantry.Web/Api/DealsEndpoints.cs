@@ -3,7 +3,6 @@ using Plantry.Market.Application;
 using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.Web.Deals;
-using Plantry.Web.Pages.Deals;
 
 namespace Plantry.Web.Api;
 

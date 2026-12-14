@@ -19,15 +19,15 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        await page.GotoAsync($"{appHost.BaseUrl}/app/register");
+        await page.GotoAsync($"{appHost.BaseUrl}/register");
         await page.GetByLabel("Household name").FillAsync($"Planner {suffix}");
         await page.GetByLabel("Your name").FillAsync("Taylor");
         await page.GetByLabel("Email").FillAsync($"planner-{suffix}@test.local");
         await page.GetByLabel("Password (at least 8 characters)").FillAsync("testpass1");
         await Button("Create household").ClickAsync();
-        await page.WaitForURLAsync("**/app/today");
+        await page.WaitForURLAsync("**/today");
 
-        await page.GotoAsync($"{appHost.BaseUrl}/app/recipes");
+        await page.GotoAsync($"{appHost.BaseUrl}/recipes");
         await Link("New recipe").ClickAsync();
         await page.GetByLabel("Recipe name").FillAsync("Tomato sauce");
         await page.GetByLabel("Servings", new() { Exact = true }).FillAsync("2");
@@ -37,16 +37,26 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await Button("Save recipe").ClickAsync();
         await Expect(Link("Edit recipe")).ToBeVisibleAsync();
 
-        await page.GotoAsync($"{appHost.BaseUrl}/app/meal-plan");
+        await page.GotoAsync($"{appHost.BaseUrl}/meal-plan");
         await Button("Previous week").ClickAsync();
-        await page.WaitForURLAsync("**/app/meal-plan?week=*");
+        await page.WaitForURLAsync("**/meal-plan?week=*");
         var selectedWeek = page.Url;
         await Expect(Button("Shop for week")).ToBeDisabledAsync();
         await Expect(page.GetByText("Plan insights")).ToHaveCountAsync(0);
         await AddRecipeAsync();
         await page.ReloadAsync();
         await Expect(Link("Tomato sauce")).ToBeVisibleAsync();
-        await Button("Shop for week").ClickAsync();
+        await Button("Next week").ClickAsync();
+        await Expect(Link("Tomato sauce")).ToHaveCountAsync(0);
+        await Expect(Button("Shop for week")).ToBeDisabledAsync();
+        await Button("Previous week").ClickAsync();
+        await page.WaitForURLAsync(selectedWeek);
+        var selectedDate = new Uri(selectedWeek).Query.Split('=')[1];
+        var shop = await page.RunAndWaitForResponseAsync(
+            () => Button("Shop for week").ClickAsync(),
+            response => response.Url.EndsWith("/shop") && response.Request.Method == "POST");
+        Assert.True(shop.Ok);
+        Assert.EndsWith($"/weeks/{selectedDate}/shop", shop.Url);
         await Expect(Link("View shopping list")).ToBeVisibleAsync();
         await Button("Clear").ClickAsync();
         await Expect(Link("Tomato sauce")).ToHaveCountAsync(0);
@@ -88,7 +98,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await Expect(Button("Eat")).ToBeVisibleAsync();
 
         // Measured products must round-trip at the exact planned_dishes.quantity scale.
-        await page.GotoAsync($"{appHost.BaseUrl}/app/catalog/products/create");
+        await page.GotoAsync($"{appHost.BaseUrl}/catalog/products/create");
         await page.GetByLabel("Name").FillAsync("Rolled Oats");
         await SelectAsync("Default unit", "kg");
         await Button("Create product").ClickAsync();

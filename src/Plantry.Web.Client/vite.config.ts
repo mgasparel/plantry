@@ -6,11 +6,11 @@ const apiTarget =
   process.env['services__plantry-web__http__0'] ??
   'https://localhost:7083';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
-  base: '/app/',
+  base: command === 'build' ? '/spa/' : '/',
   build: {
-    outDir: '../Plantry.Web/wwwroot/app',
+    outDir: '../Plantry.Web/wwwroot/spa',
     emptyOutDir: true,
     sourcemap: false,
   },
@@ -29,4 +29,4 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
   },
-});
+}));

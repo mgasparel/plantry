@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -28,9 +29,10 @@ public sealed class TodayRecipeResolutionBatchingTests
         client.DefaultRequestHeaders.Add(
             TestAuthHandler.HouseholdHeader, TodayRecipeBatchingFixture.HouseholdId.ToString());
 
-        var response = await client.GetAsync("/Today");
+        var response = await client.GetAsync("/api/v1/today");
         response.EnsureSuccessStatusCode();
-        var html = await response.Content.ReadAsStringAsync();
+        var today = await response.Content.ReadFromJsonAsync<Plantry.Web.Api.TodayResponse>();
+        var dishes = today!.PlannedMealsToday.SelectMany(m => m.Dishes).ToArray();
 
         // AC1: the read-model lookup is issued at most once per page load, regardless of how many
         // slots/dishes the day contains — and never a per-dish GetByIdAsync round trip.
@@ -43,11 +45,9 @@ public sealed class TodayRecipeResolutionBatchingTests
 
         // AC2: the same recipe (Recipe Alpha) planned in two different slots (Breakfast, Lunch)
         // resolves once and renders correctly in both.
-        Assert.Equal(2, CountOccurrences(html, "Recipe Alpha"));
-        Assert.Contains("Recipe Beta", html);
-
-        // AC3: cook time still renders unchanged for the primary (first-planned) recipe dish.
-        Assert.Contains("15m", html);
+        Assert.Equal(2, dishes.Count(d => d.Name == "Recipe Alpha"));
+        Assert.Contains(dishes, d => d.Name == "Recipe Beta");
+        Assert.Contains(today.PlannedMealsToday, meal => meal.CookTimeMinutes == 15);
     }
 
     [Fact(DisplayName = "GET /Today: a day with zero recipe dishes issues zero recipe-resolution batch calls (AC4)")]
@@ -58,7 +58,7 @@ public sealed class TodayRecipeResolutionBatchingTests
         client.DefaultRequestHeaders.Add(
             TestAuthHandler.HouseholdHeader, TodayRecipeBatchingFixture.HouseholdId.ToString());
 
-        var response = await client.GetAsync("/Today");
+        var response = await client.GetAsync("/api/v1/today");
         response.EnsureSuccessStatusCode();
 
         Assert.Equal(0, factory.RecipeReadModel.GetByIdsAsyncCallCount);
@@ -66,17 +66,6 @@ public sealed class TodayRecipeResolutionBatchingTests
         Assert.Equal(0, factory.RecipeRepo.GetByIdAsyncCallCount);
     }
 
-    private static int CountOccurrences(string haystack, string needle)
-    {
-        var count = 0;
-        var index = 0;
-        while ((index = haystack.IndexOf(needle, index, StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            index += needle.Length;
-        }
-        return count;
-    }
 }
 
 // ── Fixture ───────────────────────────────────────────────────────────────────

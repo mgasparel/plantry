@@ -15650,10 +15650,6 @@
             "items": {
               "$ref": "#/components/schemas/RecipeRatingBreakdownRow"
             }
-          },
-          "oob": {
-            "type": "boolean",
-            "default": false
           }
         }
       },

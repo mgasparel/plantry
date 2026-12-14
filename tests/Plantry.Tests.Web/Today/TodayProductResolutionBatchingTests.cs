@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Net;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -41,9 +42,10 @@ public sealed class TodayProductResolutionBatchingTests
         client.DefaultRequestHeaders.Add(
             TestAuthHandler.HouseholdHeader, TodayProductBatchingFixture.HouseholdId.ToString());
 
-        var response = await client.GetAsync("/Today");
+        var response = await client.GetAsync("/api/v1/today");
         response.EnsureSuccessStatusCode();
-        var html = await response.Content.ReadAsStringAsync();
+        var today = await response.Content.ReadFromJsonAsync<Plantry.Web.Api.TodayResponse>();
+        var dishes = today!.PlannedMealsToday.SelectMany(m => m.Dishes).ToArray();
 
         // AC6: one call each for the whole page load, regardless of how many of the three slots
         // (Breakfast, Lunch, Dinner) contain a product dish.
@@ -52,12 +54,9 @@ public sealed class TodayProductResolutionBatchingTests
 
         // Every product dish still renders its real name/unit in every slot — the "?" fallback or
         // "Unknown product" would appear if the batched dictionaries were empty or mis-keyed.
-        Assert.Contains("Flour", html);
-        Assert.Contains("Sugar", html);
-        Assert.Contains("Butter", html);
-        Assert.Contains("2 g", html);
-        Assert.Contains("1 kg", html);
-        Assert.Contains("3 ea", html);
+        Assert.Contains(dishes, d => d.Name == "Flour" && d.FormattedQuantity == "2 g");
+        Assert.Contains(dishes, d => d.Name == "Sugar" && d.FormattedQuantity == "1 kg");
+        Assert.Contains(dishes, d => d.Name == "Butter" && d.FormattedQuantity == "3 ea");
     }
 
     [Fact(DisplayName = "GET /Today: a day with zero product dishes performs zero product-resolution calls")]
@@ -68,7 +67,7 @@ public sealed class TodayProductResolutionBatchingTests
         client.DefaultRequestHeaders.Add(
             TestAuthHandler.HouseholdHeader, TodayProductBatchingFixture.HouseholdId.ToString());
 
-        var response = await client.GetAsync("/Today");
+        var response = await client.GetAsync("/api/v1/today");
         response.EnsureSuccessStatusCode();
 
         Assert.Equal(0, factory.CatalogReader.ResolveNamesCallCount);
