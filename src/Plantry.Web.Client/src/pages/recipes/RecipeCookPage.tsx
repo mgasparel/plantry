@@ -1,14 +1,13 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { recipeApi, refreshRecipes, type CookLine, type Schema } from '../../api/slice7';
-import { Badge, Card, PageHeader, uiStyles as ui } from '../../components/ui/Primitives';
-import { SearchableProductPicker } from '../../components/ui/SearchableProductPicker';
 import { useToast } from '../../components/ui/ToastContext';
-import { ErrorMessage, Options, amount, ghost, primary, secondary } from './RecipeShared';
-import css from './Recipes.module.css';
+import { ErrorMessage, Options } from './RecipeShared';
+import { CookCard, CookProductSearch, Icon, smallButton, Stepper } from './CookControls';
+import { CookIngredient, type LineEdit } from './CookIngredient';
+import css from './RecipeCook.module.css';
 
-type LineEdit = { skip?: boolean; quantity?: string; selection?: string };
 type Edits = Record<string, LineEdit>;
 type Product = Schema['CatalogSearchProductDto'];
 type Extra = { product: Product; quantity: string; unitId: string };
@@ -17,9 +16,8 @@ export function skipped(path: string, paths: string[]) {
   return paths.some((p) => path === p || path.startsWith(p + '/'));
 }
 
-export function useUpZone(stock: number, quantity: number) {
-  const left = stock - quantity;
-  return left > 1e-9 && left <= stock * 0.1 + 1e-9;
+function servings(n: number | string) {
+  return Number(Number(n).toFixed(3)) + ' serving' + (Number(n) === 1 ? '' : 's');
 }
 
 // A repeated subrecipe can share an ingredient ID across several independent paths.
@@ -96,11 +94,12 @@ function CookForm({
   const [expiry, setExpiry] = useState('');
   const [picked, setPicked] = useState<Product | null>(null);
   const plannedDishId = params.get('plannedDishId');
-  const { changes, count } = cookChanges(
-    [...cook.lines, ...cook.inclusionGroups.flatMap((g) => g.lines)],
-    edits,
-    paths,
-  );
+  const lines = [...cook.lines, ...cook.inclusionGroups.flatMap((g) => g.lines)];
+  const { changes, count } = cookChanges(lines, edits, paths);
+  const hasShortfall = lines.some((line) => line.isShortfall);
+  const hasGap = lines.some((line) => line.isUnitGap);
+  const skippedCount = Object.values(edits).filter((edit) => edit.skip).length;
+  const backTo = '/recipes/' + cook.recipeId;
   const confirm = useMutation({
     mutationFn: () =>
       recipeApi.confirm(cook.recipeId, {
@@ -108,7 +107,7 @@ function CookForm({
         servings: cook.desiredServings,
         plannedDishId,
         eatingTonight: params.has('eatingTonight') ? Number(params.get('eatingTonight')) : null,
-        pickedYieldProductId: picked?.id,
+        pickedYieldProductId: Number(store) > 0 ? picked?.id : undefined,
         storeYieldQuantity: Number(store),
         storeYieldExpiry: Number(store) > 0 ? expiry || null : null,
         addedLines: extra.map(({ product, quantity, unitId }) => ({
@@ -120,45 +119,97 @@ function CookForm({
     onSuccess: () => {
       refreshRecipes(client);
       showToast('Cooked ' + cook.recipeName);
-      if (plannedDishId) navigate('/meal-plan' + (params.has('week') ? '?week=' + encodeURIComponent(params.get('week')!) : ''));
+      if (plannedDishId)
+        navigate(
+          '/meal-plan' +
+            (params.has('week') ? '?week=' + encodeURIComponent(params.get('week')!) : ''),
+        );
       else navigate('/recipes/' + cook.recipeId);
     },
   });
-  function renderLines(lines: CookLine[]) {
-    return lines.map((line, i) => {
-      const key = line.lineKey;
-      const edit = edits[key] ?? {};
-      return (
-        <div key={key}>
-          {line.groupHeading && line.groupHeading !== lines[i - 1]?.groupHeading && (
-            <h3>{line.groupHeading}</h3>
-          )}
-          <CookRow
-            line={line}
-            edit={edit}
-            update={(patch) => setEdits({ ...edits, [key]: { ...edit, ...patch } })}
-          />
-        </div>
-      );
-    });
+
+  function renderLines(rows: CookLine[], label: string, groupSkipped = false) {
+    return (
+      <div role="list" className={css.ingList} aria-label={label}>
+        {rows.map((line, i) => {
+          const key = line.lineKey;
+          const edit = edits[key] ?? {};
+          return (
+            <Fragment key={key}>
+              {line.groupHeading && line.groupHeading !== rows[i - 1]?.groupHeading && (
+                <div className={css.ingGroupHeading}>{line.groupHeading}</div>
+              )}
+              <CookIngredient
+                line={line}
+                edit={edit}
+                groupSkipped={groupSkipped}
+                update={(patch) => setEdits({ ...edits, [key]: { ...edit, ...patch } })}
+              />
+            </Fragment>
+          );
+        })}
+        {!lines.length && !cook.inclusionGroups.length && (
+          <p className={css.empty}>No tracked ingredients.</p>
+        )}
+      </div>
+    );
   }
+
   return (
     <form
-      className={css.stack}
+      className={css.page}
       onSubmit={(e) => {
         e.preventDefault();
-        confirm.mutate();
+        if (!confirm.isPending) confirm.mutate();
       }}
     >
-      <PageHeader
-        title={'Cook ' + cook.recipeName}
-        subtitle={cook.desiredServings + ' servings'}
-        backTo={'/recipes/' + cook.recipeId}
-        backLabel="Recipe"
-      />
-      <div className={css.columns}>
-        <div className={css.stack}>
-          {cook.lines.length > 0 && <Card title="Ingredients">{renderLines(cook.lines)}</Card>}
+      <Link to={backTo} className={css.back}>
+        <Icon name="chevron" /> Back to recipe
+      </Link>
+      <div className={css.grid}>
+        <div>
+          <header className={css.header}>
+            <h1 className={css.title}>
+              <Icon name="flame" />
+              Cook {cook.recipeName}
+            </h1>
+            <p className={css.sub}>
+              {servings(cook.desiredServings)}
+              {Number(cook.scale) !== 1 && (
+                <span className={css.scaleBadge}>×{Number(Number(cook.scale).toPrecision(3))}</span>
+              )}
+            </p>
+          </header>
+          {hasShortfall && (
+            <div role="alert" className={css.shortfallNotice}>
+              <Icon name="alert" />
+              <span>
+                <b>Some ingredients are running low or missing.</b> You can still confirm — the cook
+                will use whatever is available.
+              </span>
+            </div>
+          )}
+          {hasGap && (
+            <div role="status" className={css.unitgapNotice}>
+              <Icon name="info" />
+              <span>
+                <b>Some ingredients need a unit conversion.</b> You can still confirm — they'll be
+                deducted automatically once the conversion is known.
+              </span>
+            </div>
+          )}
+          <CookCard
+            title="Ingredients"
+            subtitle={
+              <>
+                Scaled to {servings(cook.desiredServings)}
+                {Number(cook.desiredServings) !== Number(cook.defaultServings) &&
+                  ' from ' + cook.defaultServings + ' default'}
+              </>
+            }
+          >
+            {renderLines(cook.lines, 'Ingredients')}
+          </CookCard>
           {cook.inclusionGroups.map((g) => {
             const path = g.pathKey;
             const own = paths.includes(path);
@@ -166,281 +217,281 @@ function CookForm({
               path,
               paths.filter((p) => p !== path),
             );
+            const inactive = own || ancestor;
             return (
-              <Card
+              <CookCard
                 key={path}
-                title={g.subRecipeName + ' · ' + amount(Number(g.effectiveServings)) + ' servings'}
-                headerActions={
+                title={g.subRecipeName}
+                subtitle={servings(g.effectiveServings)}
+                className={css.inclusionGroup + (inactive ? ' ' + css.inclusionGroupSkipped : '')}
+                action={
                   <button
                     type="button"
-                    className={ghost}
+                    className={smallButton + ' ' + css.inclusionSkipBtn}
+                    aria-pressed={inactive}
                     disabled={ancestor}
                     onClick={() =>
                       setPaths(own ? paths.filter((p) => p !== path) : [...paths, path])
                     }
                   >
-                    {own ? 'Undo skip' : 'Skip group'}
+                    {inactive ? 'Undo' : 'Skip all'}
                   </button>
                 }
               >
-                {own || ancestor ? <Badge>Skipped</Badge> : renderLines(g.lines)}
-              </Card>
+                {renderLines(g.lines, g.subRecipeName + ' ingredients', inactive)}
+              </CookCard>
             );
           })}
-          <Card title="Other ingredients">
-            {extra.map((item, i) => {
-              const update = (patch: Partial<Extra>) =>
-                setExtra(extra.map((a, j) => (i === j ? { ...a, ...patch } : a)));
-              return (
-                <div key={i} className={css.row}>
-                  <strong>{item.product.name}</strong>
-                  <div className={css.fields}>
-                    <label>
-                      Quantity
-                      <input
-                        required
-                        className={ui.input}
-                        type="number"
-                        step="any"
-                        min="0.0001"
+          <CookCard
+            title="Add a product"
+            className={css.add + ' ' + css.cardOverflowVisible}
+            subtitle="Add an existing product to just this cook — it's consumed with the recipe but doesn't change the recipe itself."
+          >
+            <div className={css.cardBody}>
+              <div className={css.addSearch}>
+                <CookProductSearch
+                  onPick={(product) =>
+                    setExtra([...extra, { product, unitId: product.defaultUnitId, quantity: '1' }])
+                  }
+                />
+              </div>
+              {extra.map((item, i) => {
+                const update = (patch: Partial<Extra>) =>
+                  setExtra(extra.map((a, j) => (i === j ? { ...a, ...patch } : a)));
+                return (
+                  <div className={css.addedRow} key={i}>
+                    <div className={css.addedRowBody}>
+                      <span className={css.addedRowName}>{item.product.name}</span>
+                      <span className={css.addedRowBadge}>added</span>
+                    </div>
+                    <div className={css.addedRowQty}>
+                      <Stepper
+                        label="Added product quantity"
                         value={item.quantity}
-                        onChange={(e) => update({ quantity: e.target.value })}
+                        min={0.0001}
+                        onChange={(quantity) => update({ quantity })}
                       />
-                    </label>
-                    <label>
-                      Unit
                       <select
-                        className={ui.select}
+                        aria-label="Added product unit"
                         required
+                        className={css.fieldInput + ' ' + css.addedRowUnitSel}
                         value={item.unitId}
                         onChange={(e) => update({ unitId: e.target.value })}
                       >
                         <Options options={units} />
                       </select>
-                    </label>
+                    </div>
                     <button
                       type="button"
-                      className={ghost}
+                      className={smallButton + ' ' + css.addedRowRemove}
                       onClick={() => setExtra(extra.filter((_, j) => i !== j))}
                     >
                       Remove
                     </button>
                   </div>
-                </div>
-              );
-            })}
-            <SearchableProductPicker
-              key={extra.length}
-              id="cook-extra"
-              label="Add product for this cook"
-              stockableOnly
-              selectedId=""
-              selectedName=""
-              onSelect={(product) =>
-                product &&
-                setExtra([...extra, { product, unitId: product.defaultUnitId, quantity: '1' }])
-              }
-            />
-          </Card>
-        </div>
-        <aside className={css.stack}>
-          <Card title="Store leftovers">
-            <div className={css.stack}>
-              <strong>
-                {picked?.name ??
-                  (cook.yield.hasDeclaredYield
-                    ? cook.yield.productName
-                    : cook.yield.productName + ' (leftovers)')}
-              </strong>
-              {cook.yield.prefillHint && <span>{cook.yield.prefillHint}</span>}
-              <label>
-                Quantity to store ({picked?.defaultUnitCode ?? cook.yield.unitCode})
-                <input
-                  className={ui.input}
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={store}
-                  onChange={(e) => setStore(e.target.value)}
-                />
-              </label>
-              {Number(store) > 0 && (
-                <>
-                  {!cook.yield.hasDeclaredYield && !picked && (
-                    <span>A new pantry product will be created for these leftovers.</span>
-                  )}
-                  {!cook.yield.hasDeclaredYield && (
-                    <SearchableProductPicker
-                      id="yield"
-                      label="Use an existing product instead"
-                      stockableOnly
-                      selectedId={picked?.id ?? ''}
-                      selectedName={picked?.name ?? ''}
-                      onSelect={setPicked}
-                    />
-                  )}
-                  <label>
-                    Expiry date
-                    <input
-                      type="date"
-                      className={ui.input}
-                      value={expiry}
-                      onChange={(e) => setExpiry(e.target.value)}
-                    />
-                  </label>
-                </>
-              )}
+                );
+              })}
             </div>
-          </Card>
-          <div className={css.sticky}>
-            <ErrorMessage error={confirm.error} />
-            <span>{count + extra.length} tracked ingredients</span>
-            <button className={primary} disabled={confirm.isPending}>
-              Confirm cook
-            </button>
-          </div>
+          </CookCard>
+        </div>
+        <aside className={css.rail}>
+          <CookCard
+            title="Ready to cook?"
+            className={css.cardOverflowVisible}
+            subtitle={
+              hasShortfall ? (
+                <span className={css.warn}>
+                  Some ingredients are short — you can still proceed.
+                </span>
+              ) : hasGap ? (
+                <span className={css.info}>
+                  Some ingredients need a conversion — you can still proceed.
+                </span>
+              ) : (
+                <span className={css.ok}>Everything looks good.</span>
+              )
+            }
+          >
+            <div className={css.cardBody}>
+              <div className={css.railSummary} role="status" aria-label="Recipe totals">
+                <div className={css.railStat}>
+                  <span className={css.railStatVal}>{count}</span>
+                  <span className={css.railStatLbl}>ingredients</span>
+                </div>
+                {skippedCount > 0 && (
+                  <div className={css.railStat}>
+                    <span className={css.railStatVal}>{skippedCount}</span>
+                    <span className={css.railStatLbl}>skipped</span>
+                  </div>
+                )}
+              </div>
+              <Leftovers
+                fromPlan={!!plannedDishId}
+                output={cook.yield}
+                store={store}
+                setStore={setStore}
+                picked={picked}
+                setPicked={setPicked}
+                expiry={expiry}
+                setExpiry={setExpiry}
+              />
+              <div className={css.actions}>
+                <ErrorMessage error={confirm.error} />
+                <button className={css.btn + ' ' + css.btnCook} disabled={confirm.isPending}>
+                  <Icon name="flame" /> Confirm cook
+                </button>
+                <Link to={backTo} className={css.btn + ' ' + css.btnSecondary}>
+                  Cancel
+                </Link>
+              </div>
+            </div>
+          </CookCard>
         </aside>
       </div>
     </form>
   );
 }
 
-function CookRow({
-  line,
-  edit,
-  update,
+function Leftovers({
+  fromPlan,
+  output,
+  store,
+  setStore,
+  picked,
+  setPicked,
+  expiry,
+  setExpiry,
 }: {
-  line: CookLine;
-  edit: LineEdit;
-  update: (edit: LineEdit) => void;
+  fromPlan: boolean;
+  output: Schema['CookYieldView'];
+  store: string;
+  setStore: (value: string) => void;
+  picked: Product | null;
+  setPicked: (product: Product | null) => void;
+  expiry: string;
+  setExpiry: (date: string) => void;
 }) {
-  const selection =
-    edit.selection ?? line.variantOptions.find((v) => v.isAutoSelected)?.variantId ?? '';
-  const sub = line.substitutes?.find((s) => s.productId === selection);
-  const stock = Number(line.availableQuantity);
-  const limit = line.isUseUpEligible && !sub ? stock : undefined;
-  const qty = edit.quantity ?? String(line.scaledQuantity ?? '');
+  const [searching, setSearching] = useState(false);
+  const [days, setDays] = useState<number | null>(null);
+  function pickExpiry(n: number) {
+    const date = new Date();
+    date.setDate(date.getDate() + n);
+    const pad = (v: number) => String(v).padStart(2, '0');
+    setExpiry(date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()));
+    setDays(n);
+  }
   return (
-    <div className={css.row}>
-      <div className={css.actions}>
-        <strong>{line.productName}</strong>
-        {line.isUntracked ? (
-          <Badge>Untracked</Badge>
-        ) : (
-          <button type="button" className={ghost} onClick={() => update({ skip: !edit.skip })}>
-            {edit.skip ? 'Undo skip' : 'Skip'}
-          </button>
-        )}
-        {edit.quantity == null && line.displayQuantity && (
-          <span>
-            {line.displayQuantity} {line.displayUnitCode}
-          </span>
-        )}
-        {!edit.skip && !sub && line.isShortfall && <Badge tone="warning">Shortfall</Badge>}
-        {!edit.skip && line.isUnitGap && (
-          <>
-            <Badge tone="warning">Missing conversion</Badge>
-            <Link to={'/catalog/products/' + line.productId}>Add conversion</Link>
-          </>
-        )}
-        {!edit.skip && line.isUnitGap && line.stockQuantity != null && (
-          <span>
-            {amount(Number(line.stockQuantity))} {line.stockUnitCode} available
-          </span>
-        )}
-        {!edit.skip && !line.isUnitGap && line.availableQuantity != null && (
-          <span>
-            {amount(stock)} {line.unitCode} available
-          </span>
-        )}
+    <div className={css.leftovers}>
+      {fromPlan && (
+        <span className={css.badge + ' ' + css.badgeInfo}>
+          <Icon name="clock" />
+          From your plan
+        </span>
+      )}
+      <label className={css.fieldLabel} htmlFor="store">
+        Storing leftovers of <strong>{output.productName}</strong>?
+      </label>
+      <div className={css.formGridUnitSuffix}>
+        <input
+          id="store"
+          type="number"
+          min="0"
+          step="any"
+          className={css.fieldInput}
+          value={store}
+          onChange={(e) => setStore(e.target.value)}
+        />
+        <span className={css.formGridUnitSuffixLabel}>
+          {picked?.defaultUnitCode ?? output.unitCode}
+        </span>
       </div>
-      {!edit.skip && !line.isUntracked && (
+      {output.prefillHint && (
+        <div className={css.yieldHint}>
+          <b>{output.prefillHint}</b> — adjust freely.
+        </div>
+      )}
+      {Number(store) > 0 && (
         <>
-          {(line.isParent || !!line.substitutes?.length) && (
-            <label>
-              Use for {line.productName}
-              <select
-                className={ui.select}
-                value={selection}
-                onChange={(e) =>
-                  update({
-                    selection: e.target.value,
-                    quantity:
-                      line.isUseUpEligible &&
-                      Number(qty) > stock &&
-                      !line.substitutes?.some((s) => s.productId === e.target.value)
-                        ? String(stock)
-                        : edit.quantity,
-                  })
-                }
-              >
-                {!line.variantOptions.some((v) => v.isAutoSelected) && (
-                  <option value="">{line.productName}</option>
-                )}
-                {line.variantOptions.map((v) => (
-                  <option key={v.variantId} value={v.variantId} disabled={!v.isCompatible}>
-                    {v.variantName} · {v.availableQuantity} {v.unitCode}
-                    {!v.isCompatible ? ' (incompatible)' : ''}
-                  </option>
-                ))}
-                {line.substitutes?.map((s) => (
-                  <option key={s.productId} value={s.productId}>
-                    Substitute {s.productName} · {s.availableQuantity} {s.unitCode}
-                  </option>
-                ))}
-              </select>
+          <div className={css.expiry}>
+            <label className={css.fieldLabel} htmlFor="expiry">
+              Use by (optional)
             </label>
-          )}
-          <div className={css.actions}>
-            {line.scaledQuantity != null && (
-              <label>
-                Use ({line.unitCode})
-                <input
-                  aria-label={'Use ' + line.productName}
-                  type="number"
-                  required
-                  className={ui.input}
-                  min="0"
-                  step="any"
-                  max={limit}
-                  value={qty}
-                  onChange={(e) =>
-                    update({
-                      quantity:
-                        limit != null && Number(e.target.value) > limit
-                          ? String(limit)
-                          : e.target.value,
-                    })
-                  }
-                />
-              </label>
-            )}
-            {sub && (
-              <span>
-                Recipe amount uses {sub.deductQuantity} {sub.unitCode} of {sub.productName}
-              </span>
-            )}
-            {limit != null && useUpZone(limit, Number(qty)) && (
-              <button
-                type="button"
-                className={secondary}
-                onClick={() => update({ quantity: String(limit) })}
-              >
-                Use it up
-              </button>
-            )}
-            {limit != null && limit > Number(line.scaledQuantity) && Number(qty) >= limit && (
-              <button
-                type="button"
-                className={ghost}
-                onClick={() => update({ quantity: undefined })}
-              >
-                Using all {amount(limit)} · Undo
-              </button>
-            )}
+            <div className={css.filterChipBar}>
+              {[2, 3, 5, 7].map((n) => (
+                <button
+                  key={n}
+                  className={css.filterChip}
+                  type="button"
+                  aria-pressed={n === days}
+                  onClick={() => pickExpiry(n)}
+                >
+                  {n === 7 ? '1 week' : n + ' days'}
+                </button>
+              ))}
+            </div>
+            <input
+              id="expiry"
+              className={css.fieldInput}
+              type="date"
+              value={expiry}
+              onChange={(e) => {
+                setDays(null);
+                setExpiry(e.target.value);
+              }}
+            />
           </div>
+          {!output.hasDeclaredYield &&
+            (picked ? (
+              <div className={css.picked}>
+                Storing under <strong>{picked.name}</strong>.{' '}
+                <button type="button" className={smallButton} onClick={() => setPicked(null)}>
+                  Change
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className={css.yieldCreate}>
+                  <p className={css.cycLead}>
+                    Leftovers need a pantry item to live under. Create one?
+                  </p>
+                  <div className={css.cycChoice}>
+                    <Icon name="plus" />
+                    <span>
+                      {output.productName} (leftovers)
+                      <small>
+                        New pantry item · tracked in servings · saved on the recipe for next time
+                      </small>
+                    </span>
+                  </div>
+                  <p className={css.cycAlt}>
+                    or{' '}
+                    <button
+                      type="button"
+                      aria-expanded={searching}
+                      onClick={() => setSearching(true)}
+                    >
+                      pick an existing pantry item…
+                    </button>
+                  </p>
+                </div>
+                {searching && (
+                  <CookProductSearch
+                    leftovers
+                    onPick={(product) => {
+                      setPicked(product);
+                      setSearching(false);
+                    }}
+                  />
+                )}
+              </>
+            ))}
         </>
       )}
+      <p className={css.explanation}>
+        {Number(store) > 0
+          ? 'Adds ' + (picked?.name ?? output.productName) + ' to your pantry when you confirm.'
+          : 'Eaten-now servings need no action — nothing is added to your pantry.'}
+      </p>
     </div>
   );
 }

@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { catalogApi } from '../../api/slice2';
 import { recipeApi, type CookLine } from '../../api/slice7';
 import { initialRows, assembleDraft, placeRow, RecipeEditorPage } from './RecipeEditorPage';
-import { cookChanges, useUpZone, RecipeCookPage } from './RecipeCookPage';
+import { useUpZone } from './CookIngredient';
+import { cookChanges, RecipeCookPage } from './RecipeCookPage';
 import { scaledAmount } from './RecipeShared';
 
 const line: CookLine = {
@@ -40,10 +42,19 @@ afterEach(() => {
 describe('Recipe authoring', () => {
   it('targets the persisted ingredient after a nested recipe and ignores malformed anchors', async () => {
     vi.spyOn(recipeApi, 'editor').mockResolvedValue({
-      originalServings: 2, hasPhoto: false, tagSuggestionEligible: false, includedByNames: [],
-      servingUnitId: null, units: [], tags: [], locations: [], categories: [], groups: [],
+      originalServings: 2,
+      hasPhoto: false,
+      tagSuggestionEligible: false,
+      includedByNames: [],
+      servingUnitId: null,
+      units: [],
+      tags: [],
+      locations: [],
+      categories: [],
+      groups: [],
       input: {
-        name: 'Soup', defaultServings: 2,
+        name: 'Soup',
+        defaultServings: 2,
         inclusions: [{ ordinal: 0, subRecipeId: 'sauce', subName: 'Sauce', servings: 1 }],
         lines: [
           { ordinal: 3, productId: 'salt', productName: 'Salt' },
@@ -139,9 +150,9 @@ describe('Recipe authoring', () => {
   });
 });
 
-function renderCook(lines: CookLine[]) {
+function renderCook(lines: CookLine[], hasDeclaredYield = true) {
   vi.spyOn(recipeApi, 'cook').mockResolvedValue({
-    units: [],
+    units: [{ id: 'g', name: 'g' }],
     cook: {
       recipeId: 'soup',
       recipeName: 'Soup',
@@ -154,7 +165,7 @@ function renderCook(lines: CookLine[]) {
         productName: 'Soup',
         unitCode: 'servings',
         suggestedQuantity: 1,
-        hasDeclaredYield: true,
+        hasDeclaredYield,
         prefillHint: 'Eating one',
       },
     },
@@ -170,7 +181,135 @@ function renderCook(lines: CookLine[]) {
   );
 }
 
+const product = {
+  id: 'leaf',
+  name: 'Lettuce',
+  defaultUnitId: 'g',
+  defaultUnitCode: 'g',
+  categoryId: null,
+  defaultLocationId: null,
+  isParent: false,
+  isVariant: false,
+  trackStock: true,
+  isArchived: false,
+  score: 1,
+  rankLabel: 'best',
+};
+
 describe('Cooking', () => {
+  it('keeps the scaled display and server estimates until an edit, then respects substitute stock rules', async () => {
+    renderCook([
+      {
+        ...line,
+        displayQuantity: '⅓',
+        displayUnitCode: 'cup',
+        variantOptions: [
+          {
+            variantId: 'basil',
+            variantName: 'Basil',
+            availableQuantity: 10,
+            unitCode: 'g',
+            isCompatible: true,
+            isAutoSelected: true,
+          },
+        ],
+        substitutes: [
+          {
+            productId: 'leaf',
+            productName: 'Lettuce',
+            availableQuantity: 14,
+            deductQuantity: 6,
+            unitCode: 'g',
+          },
+        ],
+      },
+    ]);
+    expect(await screen.findByText('⅓ cup')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Lettuce/ }));
+    expect(screen.queryByText('Use it up')).not.toBeInTheDocument();
+    expect(screen.getByText('will use ~6 g')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Use Basil'), { target: { value: '13' } });
+    expect(screen.getByText('13 g')).toBeVisible();
+    expect(screen.queryByText('will use ~6 g')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Basil/ }));
+    expect(screen.getByLabelText('Use Basil')).toHaveValue(10);
+    expect(screen.getByRole('button', { name: 'Increase' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Undo'));
+    expect(screen.getByText('⅓ cup')).toBeVisible();
+  });
+
+  it('retains edited quantities in skipped rows, distinguishes conversion gaps and disables skipped controls', async () => {
+    renderCook([
+      { ...line, isUseUpEligible: false, isUnitGap: true, stockQuantity: 4, stockUnitCode: 'ea' },
+    ]);
+    expect(await screen.findByText('4 ea on hand · no g↔ea conversion')).toBeVisible();
+    expect(screen.getByText('Add conversion')).toHaveAttribute('href', '/catalog/products/basil');
+    expect(screen.getByText('Some ingredients need a unit conversion.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Increase' }));
+    fireEvent.click(screen.getByText('Skip'));
+    expect(screen.getByLabelText('Use Basil')).toBeDisabled();
+    expect(screen.getByLabelText('Recipe totals')).toHaveTextContent('0ingredients1skipped');
+    fireEvent.click(screen.getByText('Undo'));
+    expect(screen.getByLabelText('Use Basil')).toHaveValue(10);
+  });
+
+  it('dismisses search, supports keyboard picks and edits added quantities without submitting prematurely', async () => {
+    vi.spyOn(catalogApi, 'searchProducts').mockResolvedValue({ items: [product] });
+    const confirm = vi.spyOn(recipeApi, 'confirm').mockRejectedValue(new Error('Error'));
+    renderCook([]);
+    const search = await screen.findByLabelText('Search products to add');
+    fireEvent.change(search, { target: { value: 'lett' } });
+    await screen.findByRole('option');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Lettuce');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Increase' }));
+    expect(screen.getByLabelText('Added product quantity')).toHaveValue(2);
+    fireEvent.click(screen.getByText('Confirm cook'));
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        'soup',
+        expect.objectContaining({ addedLines: [{ productId: 'leaf', quantity: 2, unitId: 'g' }] }),
+      ),
+    );
+    fireEvent.click(screen.getByText('Remove'));
+    expect(screen.queryByLabelText('Added product quantity')).not.toBeInTheDocument();
+  });
+
+  it('offers only tracked leftovers, allows expiry overrides and clears storage from the request at zero', async () => {
+    vi.spyOn(catalogApi, 'searchProducts').mockResolvedValue({
+      items: [product, { ...product, id: 'salt', name: 'Salt', trackStock: false }],
+    });
+    const confirm = vi.spyOn(recipeApi, 'confirm').mockRejectedValue(new Error('Error'));
+    renderCook([], false);
+    expect(await screen.findByText('From your plan')).toBeVisible();
+    fireEvent.click(screen.getByText('1 week'));
+    expect(screen.getByText('1 week')).toHaveAttribute('aria-pressed', 'true');
+    const expiry = screen.getByLabelText('Use by (optional)');
+    expect(expiry).not.toHaveValue('');
+    fireEvent.change(expiry, { target: { value: '2028-01-01' } });
+    expect(screen.getByText('1 week')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByText('pick an existing pantry item…'));
+    fireEvent.change(screen.getByLabelText('Search pantry items'), { target: { value: 'lett' } });
+    fireEvent.click(await screen.findByRole('option'));
+    expect(screen.getByText('Lettuce')).toBeVisible();
+    fireEvent.change(screen.getByLabelText(/Storing leftovers/), { target: { value: '0' } });
+    expect(screen.queryByText('1 week')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Confirm cook'));
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        'soup',
+        expect.objectContaining({
+          storeYieldQuantity: 0,
+          storeYieldExpiry: null,
+          pickedYieldProductId: undefined,
+        }),
+      ),
+    );
+  });
   it('labels converted variant stock with its recipe unit in the picker', async () => {
     renderCook([
       {
@@ -190,7 +329,9 @@ describe('Cooking', () => {
         ],
       },
     ]);
-    expect(await screen.findByRole('option', { name: 'Oat Milk · 1000 g' })).toBeEnabled();
+    expect(
+      await screen.findByRole('button', { name: 'Oat Milk 1000 g best', pressed: true }),
+    ).toBeEnabled();
   });
   it('skips whole descendants, preserves similarly named siblings and scopes repeated ingredients', () => {
     const { count, changes } = cookChanges(
@@ -223,7 +364,8 @@ describe('Cooking', () => {
     renderCook([line]);
     const confirm = vi.spyOn(recipeApi, 'confirm').mockRejectedValue(new Error('Pantry changed'));
     fireEvent.click(await screen.findByText('Use it up'));
-    fireEvent.click(screen.getByText(/Using all 10/));
+    expect(screen.getByText(/Using all 10/)).toBeVisible();
+    fireEvent.click(screen.getByText('Undo'));
     const input = screen.getByLabelText('Use Basil') as HTMLInputElement;
     expect(input.value).toBe('9');
     fireEvent.change(input, { target: { value: '12' } });
