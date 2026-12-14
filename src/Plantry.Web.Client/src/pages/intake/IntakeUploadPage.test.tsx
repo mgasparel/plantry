@@ -36,6 +36,7 @@ async function openUpload(recentIntakes: Overview['recentIntakes'] = []) {
 describe('Receipt upload', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -98,13 +99,17 @@ describe('Receipt upload', () => {
   });
 
   it('distinguishes committed, reviewable and failed receipts and shows the monthly totals', async () => {
-    const createdAt = new Date().toISOString();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 14, 12));
+    const createdAt = new Date(2026, 11, 14, 9).toISOString();
+    const yesterday = new Date(2026, 11, 13, 23).toISOString();
     await openUpload([
-      { id: 'first', createdAt, status: 'Committed', store: 'Market', amount: 25 },
+      { id: 'first', createdAt: yesterday, status: 'Committed', store: 'Market', amount: 25 },
       { id: 'second', createdAt, status: 'Ready', store: 'Grocery', amount: 12 },
       { id: 'third', createdAt, status: 'Failed', store: null, amount: null },
     ]);
     expect(screen.getByText('Market')).toHaveAttribute('href', '/intake/session/first');
+    expect(screen.getByText('Yesterday')).toBeVisible();
     expect(screen.getByText('€25.00')).toBeVisible();
     expect(screen.getByText('Resume')).toHaveAttribute('href', '/intake/review/second');
     expect(screen.getByText('Today · being reviewed')).toBeVisible();
