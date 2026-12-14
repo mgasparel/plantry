@@ -160,7 +160,7 @@ describe('Meal plan', () => {
       enrichment: null,
     };
     const fetch = setup({ ...base, pendingCount: 1, cells: [{ ...cell, proposal }] });
-    fireEvent.click(await screen.findByText('Projected'));
+    expect(await screen.findByRole('radio', { name: 'Projected', checked: true })).toBeTruthy();
     expect(screen.getByText('CAD 4.00 (partial)')).toBeTruthy();
     expect(screen.getByText('Budget USD 15.00')).toBeTruthy();
     fireEvent.click(screen.getByText('Why this?'));
@@ -172,6 +172,46 @@ describe('Meal plan', () => {
     expect((await screen.findByText('Create a recipe')).getAttribute('href')).toBe('/recipes/new');
     expect(fetch.mock.calls[1]![0]).toContain('/proposals/reject');
     expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ date, slotId: 'dinner' });
+  });
+  it('uses the selected server estimate and budget for each batch of suggestions', async () => {
+    const week = { ...base, budgetCurrency: 'CAD', budget: '3.00' };
+    const pending = { ...week, pendingCount: 1, projectedCost: '10.00' };
+    const fetch = setup(week);
+    const generate = async () => {
+      fetch.mockResolvedValueOnce(Response.json(pending));
+      fireEvent.click(screen.getByText('Auto-fill week'));
+      expect(await screen.findByRole('radio', { name: 'Projected', checked: true })).toBeTruthy();
+      expect(screen.getByText('CAD 10.00 (partial)')).toBeTruthy();
+      expect(screen.getByText('Over budget')).toBeTruthy();
+    };
+    expect(await screen.findByText('CAD 2.00')).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Week cost' })).toBeNull();
+    await generate();
+    fireEvent.click(screen.getByText('Confirmed'));
+    expect(screen.getByText('CAD 2.00')).toBeTruthy();
+    expect(screen.queryByText('Over budget')).toBeNull();
+
+    fetch.mockResolvedValueOnce(Response.json({ ...pending, pendingCount: 2, confirmedCost: 5 }));
+    fireEvent.click(screen.getByText('Auto-fill week'));
+    expect(await screen.findByText('CAD 5.00')).toBeTruthy();
+    expect(screen.getByText('Over budget')).toBeTruthy();
+
+    fetch.mockResolvedValueOnce(Response.json(week));
+    fireEvent.click(screen.getByText('Discard'));
+    expect(await screen.findByText('Week cost')).toBeTruthy();
+    expect(screen.getByText('CAD 2.00')).toBeTruthy();
+    expect(screen.queryByText('Over budget')).toBeNull();
+    await generate();
+  });
+  it.each([
+    { budget: 1, budgetCurrency: 'USD', confirmedCost: 2 },
+    { budget: 2, budgetCurrency: 'CAD', confirmedCost: 2 },
+    { budget: null, budgetCurrency: null, confirmedCost: 2 },
+    { budget: 1, budgetCurrency: 'CAD', confirmedCost: null },
+  ])('omits warnings without a comparable excess: %o', async (amounts) => {
+    setup({ ...base, ...amounts });
+    expect(await screen.findByText('Week cost')).toBeTruthy();
+    expect(screen.queryByText('Over budget')).toBeNull();
   });
   it('retains the editor on rejection and saves an explicit empty attendee override', async () => {
     const fetch = setup(base);
