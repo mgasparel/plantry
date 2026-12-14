@@ -37,12 +37,22 @@ export function RecipesPage() {
     else next.delete(field);
     setParams(next, { replace: true });
   };
-  const filters = useDebounced(params.toString());
-  const { data, error } = useQuery({
+  const scope = params.get('scope')?.toLowerCase() === 'all' ? 'all' : 'plated';
+  const soon = params.get('soon')?.toLowerCase() === 'true';
+  const search = params.toString();
+  const filters = useDebounced(search);
+  const { data, error, isPlaceholderData } = useQuery({
     queryKey: ['recipes', 'browse', filters],
     queryFn: () => recipeApi.browse(filters),
     placeholderData: keepPreviousData,
   });
+  // Empty-state actions must describe the current controls, even during a debounced search.
+  const updating = filters !== search || isPlaceholderData;
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    for (const field of ['q', 'tagId', 'soon']) next.delete(field);
+    setParams(next, { replace: true });
+  }
   const requested = params.get('sort')?.toLowerCase() ?? 'fulfillment';
   const sort =
     requested === 'recent' || sortColumns.some(([key]) => key === requested)
@@ -112,7 +122,7 @@ export function RecipesPage() {
       <div className={css.actions}>
         <SegmentedControl
           ariaLabel="Recipe scope"
-          value={params.get('scope') ?? 'plated'}
+          value={scope}
           options={[
             { value: 'plated', label: 'Plated' },
             { value: 'all', label: 'All' },
@@ -122,7 +132,7 @@ export function RecipesPage() {
         <label className={ui.checkboxRow}>
           <input
             type="checkbox"
-            checked={params.get('soon') === 'true'}
+            checked={soon}
             onChange={(e) => set('soon', e.target.checked ? 'true' : '')}
           />
           Use soon
@@ -141,13 +151,17 @@ export function RecipesPage() {
         />
       </div>
       <ErrorMessage error={error} />
-      {!error && !data && <p role="status">Loading recipes…</p>}
-      {data && data.rows.length === 0 && (
-        <Card title="No recipes to show">
-          <button className={secondary} onClick={() => setParams({ scope: 'all' })}>
-            Show all recipes
-          </button>
-        </Card>
+      {!error && (!data || (updating && !data.rows.length)) && (
+        <p role="status">Loading recipes…</p>
+      )}
+      {!error && !updating && data && data.rows.length === 0 && (
+        <EmptyRecipes
+          emptyLibrary={Number(data.activeRecipeCount) === 0}
+          plated={scope === 'plated'}
+          filtered={Boolean(params.get('q')?.trim() || params.get('tagId') || soon)}
+          showAll={() => set('scope', 'all')}
+          clearFilters={clearFilters}
+        />
       )}
       {data && data.rows.length > 0 && (
         <RecipeResults
@@ -160,6 +174,53 @@ export function RecipesPage() {
         />
       )}
     </>
+  );
+}
+
+function EmptyRecipes({
+  emptyLibrary,
+  plated,
+  filtered,
+  showAll,
+  clearFilters,
+}: {
+  emptyLibrary: boolean;
+  plated: boolean;
+  filtered: boolean;
+  showAll: () => void;
+  clearFilters: () => void;
+}) {
+  if (emptyLibrary) {
+    return (
+      <Card title="No recipes yet">
+        <Link className={primary} to="/recipes/new">
+          Create your first recipe
+        </Link>
+      </Card>
+    );
+  }
+  if (plated) {
+    return (
+      <Card
+        title={filtered ? 'No plated recipes match your filters' : 'No plated recipes yet'}
+        subtitle={
+          filtered
+            ? 'Search the rest of your recipes with the same filters.'
+            : 'Mark a recipe as Plated in the editor to see it here.'
+        }
+      >
+        <button type="button" className={secondary} onClick={showAll}>
+          Show all recipes
+        </button>
+      </Card>
+    );
+  }
+  return (
+    <Card title="No recipes match your filters">
+      <button type="button" className={secondary} onClick={clearFilters}>
+        Clear filters
+      </button>
+    </Card>
   );
 }
 
