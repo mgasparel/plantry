@@ -16,38 +16,32 @@ consumer.**
   the right level? Apply Gate 10; do not use coverage percentages or mutation tooling.
 - Reuse/simplification: duplicated logic, unnecessary abstraction, dead code.
 
-## Gate 2 — Bounded-context and aggregate discipline
+## Gate 2 — Domain discipline, query flatness, and transaction hygiene (ADR-026)
 
-- **No cross-context table reads.** A context's repository/EF queries touch only its
-  own schema (`identity`, `pantry` (schemas: `catalog`, `inventory`), `intake`, `market` (schemas: `pricing`,
-  `deals`), `recipes`, `planning` (schemas: `meal_planning`, `shopping`)). If `Plantry.Recipes` needs Inventory data, it
-  calls Inventory's application service or reads its read model — it never queries
-  `inventory.*` tables directly. The `housekeeping` schema (the `Dismissal` tombstone table) is
-  the one exception to "each schema has an owning bounded context": ADR-024 Phase A dissolved the
-  Housekeeping context — its 7 read-only detectors and `Dismissal` now live directly in the
-  composition read layer (`Plantry.Web`, ADR-021 shape), which legitimately reads every schema, so
-  there is no context left to protect `housekeeping`'s boundary specifically. This is not a
-  precedent for other schemas to gain the same exemption without a similar ADR.
-- **Cross-context references are IDs only, never embedded entities.** A
-  `Recipe.Ingredient` holds a `ProductId`, not a `Product`. Catalog is the universal
-  upstream supplier — nothing downstream mutates a `Product`/`Unit`/`Location`/
-  `Category`.
-- **One aggregate per transaction.** A single `SaveChanges`/transaction mutates one
-  aggregate root. Multi-aggregate fan-out (cook issuing N `Consume` calls, Intake's
-  commit orchestration) is the *only* sanctioned exception, and even there each
-  **downstream** call (i.e. after the cook/commit anchor has already saved) is its own
-  transaction, driven by an application service — never one cross-aggregate save.
-  This "each downstream call is its own transaction" clause governs calls *after* an
-  anchor commit; it does not forbid the narrow, separately-named exception where the
-  anchor commit itself co-commits with another aggregate sharing the same DbContext/
-  connection (e.g. `CookRecipe`'s `Recipe.SetYield` co-committing with the `CookEvent`
-  anchor — see ADR-010's 2026-07-25 amendment). Any such co-commit must
-  be named in ADR-010 as a bounded exception, not assumed by analogy.
-- **Invariants stay inside the aggregate.** Mutation goes through guarded methods on
-  the root — private constructor + static `Create` factory + methods like
+ADR-026 supersedes strict bounded-context isolation, per-context `DbContext` boundaries, and the ADR-014 eventual-consistency mandate. Cross-schema SQL/EF Core joins, cross-domain navigation properties, and single-transaction cross-domain writes are **allowed and encouraged**. What Gate 2 enforces:
+
+- **Invariants stay inside domain entities.** Mutation goes through guarded methods on
+  the entity — private constructor + static `Create` factory + methods like
   `UpdateName`/`SetDefaultDueDaysAfterFreezing` that validate before assigning (house
-  style, e.g. `Household`). No public setters, no reaching into a child collection from
-  outside.
+  style, e.g. `Household`). No public setters, no bypassing domain methods to mutate
+  child collections or state directly from handlers/queries.
+- **No N+1 / unbounded fan-out on read paths.** Multi-entity and cross-domain reads
+  should use flat, `.AsNoTracking()` EF Core projections (with cross-schema joins /
+  navigation properties) or raw SQL where needed, targeting a constant query count
+  independent of list size. Don't introduce new per-item repository loops or adapter
+  translation boilerplate.
+- **SQL fetches, joins, filters, and aggregates; C# keeps complex domain math.**
+  Relational joins, filtering, sorting, pagination, and straightforward set-based
+  aggregations (raw stock sums, `DISTINCT ON` latest price, counts) belong in SQL/EF
+  Core. Complex business calculations (FEFO lot deduction, cross-dimension unit
+  conversion, freeze/thaw expiry recalculation, fulfillment scoring, variant rollups)
+  stay in pure C# domain services so there is one source of truth.
+- **Clean atomic transactions on writes.** Cross-domain writes (e.g., `CookRecipe`,
+  `Intake` commit) may commit in a single PostgreSQL transaction via `PlantryDbContext`.
+  External/untrusted boundaries (AI, Flipp flyers) still go through staging aggregates
+  (Gate 5).
+- **No persistence in `Plantry.Web`.** `Plantry.Web` consumes `PlantryDbContext` / query
+  and application services; it does not own EF migrations or `DbContext` definitions.
 
 ## Gate 3 — Household tenancy
 
@@ -194,8 +188,10 @@ to fray — police it as a bright, boring rule.
 - PKs are app-generated `uuid` (UUIDv7) — not identity columns, not DB-generated UUIDs.
 - Every aggregate root has `household_id`; children reference their parent via a
   composite FK `(household_id, parent_id)` against the parent's `UNIQUE (household_id, id)`.
-- One Postgres schema per bounded context; cross-context references are bare IDs with
-  **no enforced FK** (hard FKs only within a context/aggregate).
+- Existing Postgres schemas (`identity`, `catalog`, `inventory`, `intake`, `pricing`,
+  `deals`, `recipes`, `meal_planning`, `shopping`, `housekeeping`) remain in place for
+  logical grouping. Cross-schema EF Core navigation properties and joins are allowed
+  ([ADR-026](../docs/ADRs/ADR-026.md)); cross-schema hard FKs are optional.
 - `created_at`/`updated_at` are `timestamptz` (UTC). Money is `numeric(12,2)`,
   quantity `numeric(12,3)`, conversion factors `numeric(18,6)`.
 - Catalog reference data is **soft-deleted** (`archived_at`); journal and

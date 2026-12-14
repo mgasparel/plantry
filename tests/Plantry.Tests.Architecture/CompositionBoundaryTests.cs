@@ -11,7 +11,7 @@ namespace Plantry.Tests.Architecture;
 ///  1. No Composition type may depend on any Microsoft.AspNetCore.* type (the one ASP.NET-Identity-coupled
 ///     adapter reads through the Plantry.Identity.Application IHouseholdDirectory port instead of UserManager).
 ///  2. The composition assembly must not reference Plantry.Web (the dependency direction is Web → Composition),
-///     nor any Microsoft.AspNetCore.* assembly, nor Plantry.Identity.Infrastructure (the ASP.NET-coupled port
+///     nor any Microsoft.AspNetCore.* assembly, nor the Identity or unified infrastructure assembly (the ASP.NET-coupled port
 ///     impl stays in the host).
 /// Checked at both the type level (NetArchTest) and the assembly-reference level (metadata) so the guard
 /// holds regardless of the moved types' namespace strings.
@@ -41,12 +41,12 @@ public sealed class CompositionBoundaryTests
             .Select(a => a.Name ?? string.Empty)
             .Where(name =>
                 name == "Plantry.Web"
-                || name == "Plantry.Identity.Infrastructure"
+                || name is "Plantry.Identity.Infrastructure" or "Plantry.Infrastructure"
                 || name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal))
             .ToList();
 
         Assert.True(forbidden.Count == 0,
-            "Plantry.Composition references assemblies it must not (Plantry.Web / Plantry.Identity.Infrastructure / " +
+            "Plantry.Composition references assemblies it must not (Plantry.Web / Identity or unified infrastructure / " +
             "Microsoft.AspNetCore.*) — the composition seam must not depend on the web host or ASP.NET Identity:\n" +
             string.Join("\n", forbidden));
     }
