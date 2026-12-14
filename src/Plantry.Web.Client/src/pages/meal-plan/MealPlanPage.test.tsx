@@ -101,6 +101,7 @@ describe('Meal plan', () => {
     });
     calendar.scrollTop = 120;
     fireEvent.scroll(calendar);
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to day from Mon' }));
     const nav = within(screen.getByRole('navigation', { name: 'Jump to day' }));
     const buttons = nav.getAllByRole('button');
     expect(buttons).toHaveLength(7);
@@ -124,7 +125,7 @@ describe('Meal plan', () => {
     expect(nav.getByRole('button', { name: 'Previous week' })).toBeTruthy();
     expect(nav.getByRole('button', { name: 'Next week' })).toBeTruthy();
     const pending = within(screen.getByRole('group', { name: 'Pending suggestions' }));
-    expect(pending.getByText('2 pending')).toBeTruthy();
+    expect(pending.getByText('2 suggestions')).toBeTruthy();
     expect(pending.getByRole('button', { name: 'Discard' })).toBeTruthy();
     fetch.mockResolvedValueOnce(
       Response.json({
@@ -165,11 +166,11 @@ describe('Meal plan', () => {
       'Lunch ' + date,
       'Lunch ' + tomorrow,
     ]);
-    expect(screen.getByText('Mon 15').getAttribute('aria-current')).toBe('date');
-    expect(screen.getByText('Tue 16').hasAttribute('aria-current')).toBe(false);
+    expect(screen.getByText('Mon').closest('time')!.getAttribute('aria-current')).toBe('date');
+    expect(screen.getByText('Tue').closest('time')!.hasAttribute('aria-current')).toBe(false);
     const target = dinners.getByRole('region', { name: 'Dinner ' + tomorrow });
     fetch.mockResolvedValueOnce(Response.json(week));
-    fireEvent.click(within(target).getByText('Suggest'));
+    fireEvent.click(within(target).getByText('Auto-fill'));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(fetch.mock.calls[1]![0]).toContain('/proposals/generate');
     expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({
@@ -178,9 +179,9 @@ describe('Meal plan', () => {
       scope: 'cell',
     });
     await waitFor(() =>
-      expect((within(target).getByText('Suggest') as HTMLButtonElement).matches(':disabled')).toBe(
-        false,
-      ),
+      expect(
+        (within(target).getByText('Auto-fill') as HTMLButtonElement).matches(':disabled'),
+      ).toBe(false),
     );
     const data = new Map<string, string>();
     const dataTransfer = {
@@ -214,16 +215,21 @@ describe('Meal plan', () => {
       enrichment: null,
     };
     const fetch = setup({ ...base, pendingCount: 1, cells: [{ ...cell, proposal }] });
-    expect(await screen.findByRole('radio', { name: 'Projected', checked: true })).toBeTruthy();
-    expect(screen.getByText('CAD 4.00 (partial)')).toBeTruthy();
-    expect(screen.getByText('Budget USD 15.00')).toBeTruthy();
+    expect(
+      await screen.findByRole('button', {
+        name: 'Include suggestions in week cost',
+        pressed: true,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('~$4.00')).toBeTruthy();
+    expect(screen.getByText(/\$15.00 \/ wk/)).toBeTruthy();
     fireEvent.click(screen.getByText('Why this?'));
     expect(screen.getByText('Use the carrots')).toBeTruthy();
     fetch.mockResolvedValueOnce(
       Response.json({ ...base, cells: [{ ...cell, unfulfillable: true }] }),
     );
-    fireEvent.click(screen.getByText('Reject'));
-    expect((await screen.findByText('Create a recipe')).getAttribute('href')).toBe('/recipes/new');
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect((await screen.findByText('Add a recipe')).getAttribute('href')).toBe('/recipes/new');
     expect(fetch.mock.calls[1]![0]).toContain('/proposals/reject');
     expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ date, slotId: 'dinner' });
   });
@@ -234,26 +240,31 @@ describe('Meal plan', () => {
     const generate = async () => {
       fetch.mockResolvedValueOnce(Response.json(pending));
       fireEvent.click(screen.getByText('Auto-fill week'));
-      expect(await screen.findByRole('radio', { name: 'Projected', checked: true })).toBeTruthy();
-      expect(screen.getByText('CAD 10.00 (partial)')).toBeTruthy();
+      expect(
+        await screen.findByRole('button', {
+          name: 'Include suggestions in week cost',
+          pressed: true,
+        }),
+      ).toBeTruthy();
+      expect(screen.getByText('~$10.00')).toBeTruthy();
       expect(screen.getByText('Over budget')).toBeTruthy();
     };
-    expect(await screen.findByText('CAD 2.00')).toBeTruthy();
-    expect(screen.queryByRole('radiogroup', { name: 'Week cost' })).toBeNull();
+    expect(await screen.findByText('$2.00')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Include suggestions in week cost' })).toBeNull();
     await generate();
-    fireEvent.click(screen.getByText('Confirmed'));
-    expect(screen.getByText('CAD 2.00')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Include suggestions in week cost' }));
+    expect(screen.getByText('$2.00')).toBeTruthy();
     expect(screen.queryByText('Over budget')).toBeNull();
 
     fetch.mockResolvedValueOnce(Response.json({ ...pending, pendingCount: 2, confirmedCost: 5 }));
     fireEvent.click(screen.getByText('Auto-fill week'));
-    expect(await screen.findByText('CAD 5.00')).toBeTruthy();
+    expect(await screen.findByText('$5.00')).toBeTruthy();
     expect(screen.getByText('Over budget')).toBeTruthy();
 
     fetch.mockResolvedValueOnce(Response.json(week));
     fireEvent.click(screen.getByText('Discard'));
-    expect(await screen.findByText('Week cost')).toBeTruthy();
-    expect(screen.getByText('CAD 2.00')).toBeTruthy();
+    expect(await screen.findByLabelText('Week cost')).toBeTruthy();
+    expect(screen.getByText('$2.00')).toBeTruthy();
     expect(screen.queryByText('Over budget')).toBeNull();
     await generate();
   });
@@ -264,8 +275,83 @@ describe('Meal plan', () => {
     { budget: 1, budgetCurrency: 'CAD', confirmedCost: null },
   ])('omits warnings without a comparable excess: %o', async (amounts) => {
     setup({ ...base, ...amounts });
-    expect(await screen.findByText('Week cost')).toBeTruthy();
+    expect(await screen.findByLabelText('Week cost')).toBeTruthy();
     expect(screen.queryByText('Over budget')).toBeNull();
+  });
+  it('persists the latest rebalanced priorities and budget before generating for today', async () => {
+    const fetch = setup(base);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tune auto-fill' }));
+    const tune = within(screen.getByRole('dialog'));
+    const waste = tune.getByRole('slider', { name: 'waste' });
+    fireEvent.change(waste, { target: { value: '72' } });
+    expect((tune.getByRole('slider', { name: 'cost' }) as HTMLInputElement).value).toBe('16');
+    expect((tune.getByRole('slider', { name: 'variety' }) as HTMLInputElement).value).toBe('12');
+    const budget = tune.getByLabelText(/Week budget/);
+    fireEvent.change(budget, { target: { value: '125' } });
+    fetch
+      .mockResolvedValueOnce(Response.json({ ...base, budget: 125 }))
+      .mockResolvedValueOnce(Response.json({ ...base, budget: 125, pendingCount: 1 }));
+    fireEvent.blur(budget);
+    fireEvent.click(tune.getByText('Just today'));
+    fireEvent.click(tune.getByText('Generate suggestions'));
+    await screen.findByText('1 suggestion');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[1]![0]).toContain('/settings');
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({
+      waste: 72,
+      cost: 16,
+      variety: 12,
+      budget: 125,
+    });
+    expect(fetch.mock.calls[2]![0]).toContain('/proposals/generate');
+    expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({
+      scope: 'today',
+      date,
+      slotId: null,
+    });
+  });
+  it('splits zero remainders, resets to app defaults, and keeps failed changes visible', async () => {
+    const fetch = setup(base);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tune auto-fill' }));
+    const tune = within(screen.getByRole('dialog'));
+    const waste = tune.getByRole('slider', { name: 'waste' });
+    fireEvent.change(waste, { target: { value: '100' } });
+    fireEvent.change(waste, { target: { value: '49' } });
+    expect((tune.getByRole('slider', { name: 'cost' }) as HTMLInputElement).value).toBe('25');
+    expect((tune.getByRole('slider', { name: 'variety' }) as HTMLInputElement).value).toBe('26');
+    fetch.mockResolvedValueOnce(Response.json({ detail: 'Rejected settings' }, { status: 422 }));
+    fireEvent.click(tune.getByText('Reset'));
+    await tune.findByText('Rejected settings');
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({
+      waste: 60,
+      cost: 20,
+      variety: 20,
+      budget: 0,
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('opens the editor from a card but leaves the recipe and cook links independent', async () => {
+    const recipe = { ...dish, kind: 'recipe' as const, hasResolvedRecipeName: true };
+    const fetch = setup({ ...base, cells: [{ ...cell, meals: [{ ...meal, dishes: [recipe] }] }] });
+    const card = await screen.findByRole('article');
+    card.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(within(card).getByText('Rice'));
+    fireEvent.click(within(card).getByText('Cook'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        ...meal,
+        date,
+        dishes: [],
+        note: 'Lunch',
+        slotDefaultAttendees: [],
+        attendeesOverride: null,
+      }),
+    );
+    fireEvent.click(card);
+    await screen.findByDisplayValue('Lunch');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('retains the editor on rejection and saves an explicit empty attendee override', async () => {
     const fetch = setup(base);
@@ -281,8 +367,8 @@ describe('Meal plan', () => {
         isEditing: false,
       }),
     );
-    fireEvent.click(await screen.findByText('Add meal'));
-    fireEvent.click(await screen.findByText('Note'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add meal' }));
+    fireEvent.click(await screen.findByText('add a note instead'));
     fireEvent.change(screen.getByLabelText('Meal note'), { target: { value: 'Picnic' } });
     fireEvent.click(screen.getByLabelText('Sam'));
     fetch.mockResolvedValueOnce(Response.json({ detail: 'Rejected' }, { status: 422 }));
@@ -302,17 +388,19 @@ describe('Meal plan', () => {
       Response.json({ productName: 'Rice', quantity: 90, onHand: 100, unitCode: 'g' }),
     );
     fireEvent.click(await screen.findByText('Eat'));
-    fireEvent.click(await screen.findByText('Use all'));
+    fireEvent.click(await screen.findByText('Use it all'));
     const done = { ...dish, cookedAt: date, consumedQuantity: 100, consumedUnitCode: 'g' };
     fetch.mockResolvedValueOnce(
       Response.json({ ...base, cells: [{ ...cell, meals: [{ ...meal, dishes: [done] }] }] }),
     );
-    fireEvent.click(screen.getByText('Confirm eat'));
+    fireEvent.click(screen.getByText('Confirm'));
     await screen.findByText('Undo eat');
     expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ quantity: 100 });
     expect(screen.getByText('Eaten · 100 g')).toBeTruthy();
     await waitFor(() =>
-      expect(screen.getByText('Shop for week').hasAttribute('disabled')).toBe(true),
+      expect(screen.getByRole('button', { name: 'Shop for week' }).hasAttribute('disabled')).toBe(
+        true,
+      ),
     );
   });
   it('opens the Use soon filter from the expiring ingredient insight', async () => {
@@ -328,8 +416,18 @@ describe('Meal plan', () => {
         },
       ],
     });
-    fireEvent.click(await screen.findByText('Plan insights (1)'));
-    expect(screen.getByText('View recipes').getAttribute('href')).toBe('/recipes?soon=true');
+    fireEvent.click(await screen.findByRole('button', { name: 'Hide insights' }));
+    const link = screen.getByText('View recipes');
+    expect(link.closest('aside')?.hasAttribute('inert')).toBe(true);
+    expect(screen.queryByRole('link', { name: 'View recipes' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show insights' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show insights' }));
+    expect(screen.getByRole('link', { name: 'View recipes' })).toBe(link);
+    expect(link.closest('aside')?.hasAttribute('inert')).toBe(false);
+    expect(link.getAttribute('href')).toBe('/recipes?soon=true');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide insights' }));
+    fireEvent.keyDown(link, { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show insights' }));
   });
   it.each([
     ['0.0001', 100, 0.001],
@@ -349,7 +447,7 @@ describe('Meal plan', () => {
       fireEvent.blur(input);
       expect((input as HTMLInputElement).value).toBe(String(expected));
       fetch.mockResolvedValueOnce(Response.json(base));
-      fireEvent.click(screen.getByText('Confirm eat'));
+      fireEvent.click(screen.getByText('Confirm'));
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
       expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ quantity: expected });
     },
@@ -377,7 +475,7 @@ describe('Meal plan', () => {
         displayCurrency: 'CAD',
       }),
     );
-    fireEvent.click(await screen.findByText('Add meal'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add meal' }));
     const input = await screen.findByLabelText('Quantity');
     const save = screen.getByText('Save meal') as HTMLButtonElement;
     for (const value of ['0.0001', '1.2345', '1000000000']) {

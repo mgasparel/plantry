@@ -42,6 +42,16 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         var calendar = page.GetByRole(AriaRole.Region, new() { Name = "Weekly meals" });
         var batch = page.GetByRole(AriaRole.Group, new() { Name = "Pending suggestions" });
         await Expect(batch).ToHaveCountAsync(0);
+        var rail = page.GetByRole(AriaRole.Complementary, new() { Name = "Plan insights" });
+        await Expect(rail).ToBeVisibleAsync();
+        await Expect(rail).ToHaveCSSAsync("transition-duration", "0.2s");
+        var railNode = await rail.ElementHandleAsync();
+        await Button("Hide insights").ClickAsync();
+        await Expect(Button("Show insights")).ToBeFocusedAsync();
+        Assert.True(await railNode!.EvaluateAsync<bool>("el => el.isConnected && el.inert"));
+        await Button("Show insights").ClickAsync();
+        await Expect(Button("Hide insights")).ToBeFocusedAsync();
+        Assert.True(await railNode.EvaluateAsync<bool>("el => el.isConnected && !el.inert"));
         await Button("Auto-fill week").PressAsync("Enter");
         await Expect(batch).ToBeVisibleAsync();
         foreach (var (width, height) in new[] { (1280, 900), (390, 844) })
@@ -70,6 +80,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         foreach (var width in new[] { 320, 390, 430 })
         {
             await page.SetViewportSizeAsync(width, 844);
+            if (width == 320) await page.GetByRole(AriaRole.Button, new() { Name = "Jump to day from" }).First.ClickAsync();
             await Expect(dayButtons).ToHaveCountAsync(7);
             await Expect(jump.Locator("[aria-current=date]")).ToHaveCountAsync(1);
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
@@ -106,6 +117,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         foreach (var width in new[] { 1600, 390, 1280 })
         {
             await page.SetViewportSizeAsync(width, 900);
+            if (width == 390) await page.GetByRole(AriaRole.Button, new() { Name = "Jump to day from" }).First.ClickAsync();
             await Expect(dayButtons).ToHaveCountAsync(width == 390 ? 7 : 0);
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             Assert.Equal(width == 390, await calendar.EvaluateAsync<bool>("el => el.scrollWidth > el.clientWidth"));
@@ -142,7 +154,8 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         Assert.True(shop.Ok);
         Assert.EndsWith($"/weeks/{selectedDate}/shop", shop.Url);
         await Expect(Link("View shopping list")).ToBeVisibleAsync();
-        await Button("Clear").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open meal details" }).PressAsync("Enter");
+        await Button("Remove meal").ClickAsync();
         await Expect(Link("Tomato sauce")).ToHaveCountAsync(0);
         await Expect(Button("Shop for week")).ToBeDisabledAsync();
         await Expect(Link("View shopping list")).ToHaveCountAsync(0);
@@ -163,7 +176,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         // A count unit rejects fractions. The failed submission must leave the editor open.
         await Button("Add another meal").ClickAsync();
         await page.GetByLabel("Search recipes and products").FillAsync("Tomato");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Tomato Product" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Tomato Pantry item" }).ClickAsync();
         var amount = page.GetByLabel("Quantity", new() { Exact = true });
         await amount.FillAsync("1.5");
         await Button("Save meal").ClickAsync();
@@ -173,9 +186,13 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await Expect(dialog).ToHaveCountAsync(0);
         await Expect(Button("Eat")).ToBeVisibleAsync();
         await Expect(Button("Shop for week")).ToBeEnabledAsync();
-        await Button("Tune").ClickAsync();
+        await Button("Tune auto-fill").ClickAsync();
         await page.GetByLabel("Week budget").FillAsync("123");
-        await Button("Save settings").ClickAsync();
+        var save = await page.RunAndWaitForResponseAsync(
+            () => page.GetByLabel("Week budget").BlurAsync(),
+            response => response.Url.EndsWith("/settings") && response.Request.Method == "PUT");
+        Assert.True(save.Ok);
+        await page.Keyboard.PressAsync("Escape");
         await Expect(dialog).ToHaveCountAsync(0);
         await page.ReloadAsync();
         await Expect(page.GetByText("123.00", new() { Exact = false })).ToBeVisibleAsync();
@@ -190,7 +207,7 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await page.GotoAsync(selectedWeek);
         await Button("Add meal").First.ClickAsync();
         await page.GetByLabel("Search recipes and products").FillAsync("Rolled Oats");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Rolled Oats Product" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Rolled Oats Pantry item" }).ClickAsync();
         foreach (var invalid in new[] { "0.0001", "1.1234", "1000000000" })
         {
             await amount.FillAsync(invalid);
@@ -202,6 +219,48 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await page.ReloadAsync();
         await Expect(page.GetByRole(AriaRole.Article).Filter(new() { HasText = "Rolled Oats" }))
             .ToContainTextAsync("1.123 kg");
+        // Leave a small remainder so Eat asks for confirmation instead of immediately consuming.
+        await page.GotoAsync($"{appHost.BaseUrl}/pantry");
+        await Button("Add stock").ClickAsync();
+        var product = dialog.GetByRole(AriaRole.Combobox, new() { Name = "Product" });
+        await product.FillAsync("Rolled Oats");
+        await dialog.GetByRole(AriaRole.Option, new() { Name = "Rolled Oats" }).ClickAsync();
+        await dialog.GetByLabel("Quantity").FillAsync("1.2");
+        await SelectAsync("Location", "Fridge");
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Add stock" }).ClickAsync();
+        await Expect(dialog).ToHaveCountAsync(0);
+        await page.GotoAsync(selectedWeek);
+        var oats = page.GetByRole(AriaRole.Article).Filter(new() { HasText = "Rolled Oats" });
+        foreach (var width in new[] { 1280, 390, 320 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            foreach (var action in new[] { "Eat", "Move" })
+            {
+                await oats.GetByRole(AriaRole.Button, new() { Name = action, Exact = true }).PressAsync("Enter");
+                if (action == "Eat") await Expect(Button("Confirm")).ToBeEnabledAsync();
+                await Expect(dialog).ToHaveCSSAsync("animation-duration", "0.18s");
+                Assert.True(await dialog.EvaluateAsync<bool>("""
+                    async el => {
+                        await Promise.all(el.getAnimations().map(a => a.finished));
+                        const box = el.getBoundingClientRect();
+                        const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius);
+                        return el.scrollWidth <= el.clientWidth && Math.abs(box.bottom - innerHeight) < 1 &&
+                            (innerWidth <= 767
+                              ? box.width === innerWidth && box.height <= innerHeight * .9 + 1 && radius > 0
+                              : box.width === 440 && box.height === innerHeight && box.right === innerWidth);
+                    }
+                    """));
+                await page.Keyboard.PressAsync("Escape");
+                await Expect(dialog).ToHaveCountAsync(0);
+            }
+        }
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await Button("Show insights").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Complementary)).ToHaveCSSAsync("transition-duration", "0s");
+        await Button("Hide insights").ClickAsync();
+        await oats.GetByRole(AriaRole.Button, new() { Name = "Move", Exact = true }).PressAsync("Enter");
+        await Expect(dialog).ToHaveCSSAsync("animation-name", "none");
+        await page.Keyboard.PressAsync("Escape");
         Assert.Empty(errors);
 
         async Task AddRecipeAsync()

@@ -3,9 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { planner, type Change, type Commit, type Week } from '../../api/slice8';
 import { refreshRecipes } from '../../api/slice7';
-import { Badge, Sheet, SegmentedControl } from '../../components/ui/Primitives';
+import { Icon, PlannerDialog, money } from './PlannerUI';
+import { Tune } from './Tune';
+import { Insights } from './Insights';
 import { ErrorMessage, primary, secondary, ghost } from '../recipes/RecipeShared';
-import { MealEditor, money } from './MealEditor';
+import { MealEditor } from './MealEditor';
 import { WeekGrid, type Panel } from './WeekGrid';
 import css from './MealPlan.module.css';
 
@@ -30,6 +32,7 @@ function Planner({ week, start }: { week: Week; start: string }) {
   const [, setParams] = useSearchParams();
   const client = useQueryClient();
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const api = planner(week.weekStart);
   const update = useMutation({
     mutationFn: (action: Change) => action(api),
@@ -37,6 +40,7 @@ function Planner({ week, start }: { week: Week; start: string }) {
     onSuccess: (updated) => {
       refreshRecipes(client);
       client.setQueryData(['meal-plan', start], updated);
+      if (Number(updated.pendingCount) === 0) setConfirmed(false);
       setPanel(null);
     },
   });
@@ -57,129 +61,163 @@ function Planner({ week, start }: { week: Week; start: string }) {
       setPanel(next);
     }
   }
-  const today = week.days.find((day) => day.isToday);
+  const pending = Number(week.pendingCount) > 0;
+
+  const projected = pending && !confirmed;
+  const close = () => open(null);
+  const edit = panel?.type === 'edit' ? panel.target : null;
+  const day = week.days.find((d) => d.dateIso === edit?.date);
   return (
     <fieldset className={css.main} disabled={busy} aria-busy={busy}>
-      <div className={css.workspace}>
-        <header className={css.toolbar}>
-          <nav className={css.navigation} aria-label="Week navigation">
-            <button
-              className={secondary}
-              aria-label="Previous week"
-              title="Previous week"
-              onClick={() => setParams({ week: week.prevWeekStart })}
-            >
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                <path d="m10 3-5 5 5 5" stroke="currentColor" strokeWidth="1.75" fill="none" />
-              </svg>
-            </button>
-            <h1 aria-label={'Meal Plan · ' + week.weekLabel}>{week.weekLabel}</h1>
-            <button
-              className={secondary}
-              aria-label="Next week"
-              title="Next week"
-              onClick={() => setParams({ week: week.nextWeekStart })}
-            >
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                <path d="m6 3 5 5-5 5" stroke="currentColor" strokeWidth="1.75" fill="none" />
-              </svg>
-            </button>
-            <button className={ghost} onClick={() => setParams({})}>
+      <header className={css.planBar}>
+        <nav className={css.wknav} aria-label="Week navigation">
+          <button
+            className={css.wknavBtn}
+            aria-label="Previous week"
+            title="Previous week"
+            onClick={() => setParams({ week: week.prevWeekStart })}
+          >
+            <Icon name="left" />
+          </button>
+          <h1 className={css.wkLabel} aria-label={'Meal Plan · ' + week.weekLabel}>
+            {week.weekLabel}
+          </h1>
+          <button
+            className={css.wknavBtn}
+            aria-label="Next week"
+            title="Next week"
+            onClick={() => setParams({ week: week.nextWeekStart })}
+          >
+            <Icon name="right" />
+          </button>
+          {week.weekStart !== week.thisWeekStart && (
+            <button className={css.wkToday} onClick={() => setParams({})}>
               This week
             </button>
-          </nav>
-          <div className={css.actions}>
-            <button
-              className={secondary}
-              disabled={!week.hasEmptyCells}
-              onClick={() => commit((p) => p.generate())}
-            >
-              Auto-fill week
-            </button>
-            {today && (
-              <button
-                className={secondary}
-                onClick={() => commit((p) => p.generate(today.dateIso))}
-              >
-                Auto-fill today
-              </button>
-            )}
-            <button className={ghost} onClick={() => open({ type: 'tune' })}>
-              Tune
-            </button>
-            <button
-              className={primary}
-              disabled={!week.canShop || shop.isSuccess}
-              onClick={() => {
-                update.reset();
-                shop.mutate();
-              }}
-            >
-              Shop for week
-            </button>
-          </div>
-          <Overview week={week} />
-          {shop.data && (
-            <span role="status">
-              Added {shop.data.itemsAdded} items. <Link to="/shopping">View shopping list</Link>
-            </span>
           )}
-          <ErrorMessage error={shop.error} />
-          {week.noPlatedRecipesAvailable && (
-            <p>
-              No plated recipes available. <Link to="/recipes/new">Create a recipe</Link>
-            </p>
+        </nav>
+        <WeekCost
+          week={week}
+          projected={projected}
+          toggle={pending ? () => setConfirmed(!confirmed) : undefined}
+        />
+        <div className={css.afSplit}>
+          <button
+            className={secondary + ' ' + css.soft}
+            disabled={!week.hasEmptyCells}
+            onClick={() => commit((p) => p.generate())}
+          >
+            <Icon name="spark" /> Auto-fill week
+          </button>
+          <button
+            className={css.afCaret}
+            aria-label="Tune auto-fill"
+            title="Tune auto-fill"
+            aria-expanded={panel?.type === 'tune'}
+            aria-haspopup="dialog"
+            onClick={() => open({ type: 'tune' })}
+          >
+            <Icon name="down" />
+          </button>
+          {panel?.type === 'tune' && (
+            <Tune
+              week={week}
+              commit={commit}
+              close={close}
+              error={update.error}
+              saved={(updated) => client.setQueryData(['meal-plan', start], updated)}
+            />
           )}
-          {Number(week.acceptedCount) > 0 && (
-            <p role="status">
-              Accepted {week.acceptedCount} {Number(week.acceptedCount) === 1 ? 'meal' : 'meals'}.
-            </p>
-          )}
-          {week.acceptanceRejections.map((r, index) => (
-            <p key={index} role="alert">
-              {r.date} · {r.slotLabel} · {r.reason}
-            </p>
-          ))}
-          {week.warning && <p role="alert">{week.warning}</p>}
-        </header>
-        {!panel && <ErrorMessage error={update.error} />}
-        <WeekGrid week={week} open={open} commit={commit} />
-        {Number(week.pendingCount) > 0 && (
-          <div className={css.batch} role="group" aria-label="Pending suggestions">
-            <strong aria-live="polite">{week.pendingCount} pending</strong>
-            <button className={secondary} onClick={() => commit((p) => p.bulk('discard'))}>
-              Discard
-            </button>
-            <button className={primary} onClick={() => commit((p) => p.bulk('accept-all'))}>
-              Accept all
-            </button>
-          </div>
+        </div>
+        <button
+          className={primary + ' ' + css.shop}
+          aria-label="Shop for week"
+          disabled={!week.canShop || shop.isSuccess}
+          onClick={() => {
+            update.reset();
+            shop.mutate();
+          }}
+        >
+          <Icon name="shop" />
+          Shop for {week.weekStart === week.thisWeekStart ? 'this' : 'that'} week
+        </button>
+      </header>
+      <div className={css.notices}>
+        {shop.data && (
+          <span role="status">
+            Added {shop.data.itemsAdded} items. <Link to="/shopping">View shopping list</Link>
+          </span>
         )}
+        <ErrorMessage error={shop.error} />
+        {week.noPlatedRecipesAvailable && (
+          <p>
+            No plated recipes available. <Link to="/recipes/new">Create a recipe</Link>
+          </p>
+        )}
+        {Number(week.acceptedCount) > 0 && (
+          <p role="status">
+            Accepted {week.acceptedCount} {Number(week.acceptedCount) === 1 ? 'meal' : 'meals'}.
+          </p>
+        )}
+        {week.acceptanceRejections.map((r, index) => (
+          <p key={index} role="alert">
+            {r.date} · {r.slotLabel} · {r.reason}
+          </p>
+        ))}
+        {week.warning && <p role="alert">{week.warning}</p>}
+
+        {!panel && <ErrorMessage error={update.error} />}
       </div>
-      <div className={css.row}>
-        <Link to="/settings/meal-slots">Manage slots</Link>
-        <Link to="/settings/preferences">Dietary preferences</Link>
-        <Link to="/settings/meal-planning">Planning defaults</Link>
+      <div className={css.planBody}>
+        <div className={css.week}>
+          <WeekGrid week={week} open={open} commit={commit} />
+        </div>
+        <Insights week={week} projected={projected} />
       </div>
-      {panel && (
-        <Sheet
-          open
+      {pending && (
+        <div className={css.pendingBar} role="group" aria-label="Pending suggestions">
+          <span className={css.pendingIcon}>
+            <Icon name="spark" />
+          </span>
+          <div className={css.pendingLabel} aria-live="polite">
+            <b>
+              {week.pendingCount} suggestion{Number(week.pendingCount) === 1 ? '' : 's'}
+            </b>{' '}
+            pending<span> review</span>
+            <div className={css.pendingSub}>Accept individually, or apply the whole batch.</div>
+          </div>
+          <button className={ghost} onClick={() => commit((p) => p.bulk('discard'))}>
+            Discard
+          </button>
+          <button className={primary} onClick={() => commit((p) => p.bulk('accept-all'))}>
+            Accept all
+          </button>
+        </div>
+      )}
+      {panel && panel.type !== 'tune' && (
+        <PlannerDialog
+          kind={panel.type}
+          close={close}
           title={
-            panel.type === 'edit'
-              ? panel.target.mealId
-                ? 'Edit meal'
-                : 'Plan a meal'
-              : panel.type === 'move'
-                ? 'Move meal'
-                : panel.type === 'eat'
-                  ? 'Confirm amount'
-                  : 'Tune week'
+            panel.type === 'move'
+              ? 'Move meal'
+              : panel.type === 'eat'
+                ? 'How much did you eat?'
+                : (week.slots.find((s) => s.id === edit?.slotId)?.label ?? 'Plan a meal')
           }
-          onClose={() => open(null)}
+          subtitle={
+            edit
+              ? new Date(edit.date + 'T12:00:00').toLocaleDateString('en-US', {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                }) + (day?.isToday ? ' · Today' : '')
+              : undefined
+          }
         >
           <ErrorMessage error={update.error} />
           {panel.type === 'edit' && (
-            <MealEditor target={panel.target} week={week} commit={commit} />
+            <MealEditor target={panel.target} week={week} commit={commit} close={close} />
           )}
           {panel.type === 'move' && (
             <div className={css.stack}>
@@ -214,17 +252,25 @@ function Planner({ week, start }: { week: Week; start: string }) {
               ))}
             </div>
           )}
-          {panel.type === 'eat' && <EatSheet {...panel} week={week} commit={commit} />}
-          {panel.type === 'tune' && <Tune week={week} commit={commit} />}
-        </Sheet>
+
+          {panel.type === 'eat' && (
+            <EatSheet {...panel} week={week} commit={commit} close={close} />
+          )}
+        </PlannerDialog>
       )}
     </fieldset>
   );
 }
 
-function WeekCost({ week, pending }: { week: Week; pending: boolean }) {
-  const [mode, setMode] = useState<'confirmed' | 'projected'>('projected');
-  const projected = pending && mode === 'projected';
+function WeekCost({
+  week,
+  projected,
+  toggle,
+}: {
+  week: Week;
+  projected: boolean;
+  toggle?: () => void;
+}) {
   const cost = projected ? week.projectedCost : week.confirmedCost;
   const partial = projected ? week.projectedPartial : week.confirmedPartial;
   const budgetCurrency = week.budgetCurrency ?? week.currency;
@@ -233,56 +279,30 @@ function WeekCost({ week, pending }: { week: Week; pending: boolean }) {
     week.budget != null &&
     budgetCurrency === week.currency &&
     Number(cost) > Number(week.budget);
-  return (
-    <div className={css.cost}>
-      {pending ? (
-        <SegmentedControl
-          ariaLabel="Week cost"
-          value={mode}
-          onChange={setMode}
-          options={[
-            { label: 'Confirmed', value: 'confirmed' },
-            { label: 'Projected', value: 'projected' },
-          ]}
-        />
-      ) : (
-        <span>Week cost</span>
-      )}
-      <strong>{money(cost, week.currency, partial)}</strong>
-      {week.budget != null && <span>Budget {money(week.budget, budgetCurrency)}</span>}
-      {overBudget && <Badge tone="danger">Over budget</Badge>}
-    </div>
+  const content = (
+    <>
+      <Icon name="shop" />
+      <span>
+        <b>{money(cost, week.currency, partial)}</b>
+        {week.budget != null && ' / ' + money(week.budget, budgetCurrency)} / wk
+        {toggle && (projected ? ' · incl. suggestions' : ' · confirmed')}
+      </span>
+      {overBudget && <span className={css.srOnly}>Over budget</span>}
+    </>
   );
-}
-
-function Overview({ week }: { week: Week }) {
-  const pending = Number(week.pendingCount) > 0;
-  return (
-    <div className={css.overview}>
-      {/* Preserve the selection within a batch, reset it when the last suggestion clears. */}
-      <WeekCost key={pending ? 'pending' : 'confirmed'} week={week} pending={pending} />
-      {!week.isHistoricalWeek && (
-        <details className={css.insights}>
-          <summary>Plan insights ({week.insights.length})</summary>
-          {week.insights.length === 0 && <p>No insights this week.</p>}
-          {week.insights.map((insight, i) => (
-            <p key={i}>
-              <strong>{insight.title}</strong> {insight.body}{' '}
-              {insight.actionUrl && (
-                <Link
-                  to={
-                    insight.actionUrl === '/Recipes?filter=use-soon'
-                      ? '/recipes?soon=true'
-                      : '/recipes'
-                  }
-                >
-                  View recipes
-                </Link>
-              )}
-            </p>
-          ))}
-        </details>
-      )}
+  return toggle ? (
+    <button
+      className={css.budgetChip + ' ' + (overBudget ? css.over : '')}
+      aria-pressed={projected}
+      aria-label="Include suggestions in week cost"
+      title="Switch between confirmed and projected cost"
+      onClick={toggle}
+    >
+      {content}
+    </button>
+  ) : (
+    <div className={css.budgetChip + ' ' + (overBudget ? css.over : '')} aria-label="Week cost">
+      {content}
     </div>
   );
 }
@@ -290,56 +310,12 @@ function Overview({ week }: { week: Week }) {
 interface SheetProps {
   week: Week;
   commit: Commit;
-}
-
-function Tune({ week, commit }: SheetProps) {
-  const [weights, setWeights] = useState(week.weights);
-  const [budget, setBudget] = useState(String(week.budget ?? ''));
-  const total = Number(weights.cost) + Number(weights.variety) + Number(weights.waste);
-  return (
-    <form
-      className={css.form}
-      onSubmit={(e) => {
-        e.preventDefault();
-        commit((p) => p.tune({ ...weights, budget: budget ? Number(budget) : null }));
-      }}
-    >
-      <label>
-        Week budget ({week.currency})
-        <input
-          type="number"
-          min="0"
-          step=".01"
-          value={budget}
-          onChange={(e) => setBudget(e.target.value)}
-        />
-      </label>
-      <strong>{week.hasWeightsOverride ? 'Week weights' : 'Default weights'}</strong>
-      {(['waste', 'cost', 'variety'] as const).map((key) => (
-        <label key={key}>
-          {key} · {weights[key]}%
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={weights[key]}
-            onChange={(e) => setWeights({ ...weights, [key]: Number(e.target.value) })}
-          />
-        </label>
-      ))}
-      <span>Total {total}% · Weights must add up to 100%</span>
-      <button className={primary} disabled={total !== 100}>
-        Save settings
-      </button>
-      <button type="button" className={secondary} onClick={() => commit((p) => p.reset())}>
-        Reset to household defaults
-      </button>
-    </form>
-  );
+  close: () => void;
 }
 
 function EatSheet({
   week,
+  close,
   mealId,
   dishId,
   commit,
@@ -369,58 +345,68 @@ function EatSheet({
         if (canConfirm) commit((p) => p.eat(mealId, dishId, clamp(Number(amount))));
       }}
     >
-      <strong>{data.productName}</strong>
-      <span>
-        Planned {data.quantity} {data.unitCode} · On hand {data.onHand} {data.unitCode}
-      </span>
-      <label htmlFor="eat-amount">Amount eaten ({data.unitCode})</label>
-      <div className={css.stepper}>
-        <button
-          type="button"
-          className={secondary}
-          aria-label="Decrease quantity"
-          disabled={Number(amount) <= 0.001}
-          onClick={() => setQuantity(String(clamp(Number(amount) - 1)))}
-        >
-          -
-        </button>
-        <input
-          id="eat-amount"
-          type="number"
-          min="0.001"
-          max={maximum}
-          required
-          step="0.001"
-          value={amount}
-          onChange={(e) => setQuantity(e.target.value)}
-          onBlur={() => {
-            if (canConfirm) setQuantity(String(clamp(Number(amount))));
-          }}
-        />
-        <button
-          type="button"
-          className={secondary}
-          aria-label="Increase quantity"
-          disabled={Number(amount) >= maximum}
-          onClick={() => setQuantity(String(clamp(Number(amount) + 1)))}
-        >
-          +
-        </button>
+      <p className={css.hint}>
+        {data.productName} · {data.onHand} {data.unitCode} on hand
+      </p>
+      <div className={css.quantity}>
+        <label htmlFor="eat-amount">Quantity</label>
+        <div className={css.stepper}>
+          <button
+            type="button"
+            className={secondary}
+            aria-label="Decrease quantity"
+            disabled={Number(amount) <= 0.001}
+            onClick={() => setQuantity(String(clamp(Number(amount) - 1)))}
+          >
+            -
+          </button>
+          <input
+            id="eat-amount"
+            aria-label={'Amount eaten (' + data.unitCode + ')'}
+            type="number"
+            min="0.001"
+            max={maximum}
+            required
+            step="0.001"
+            value={amount}
+            onChange={(e) => setQuantity(e.target.value)}
+            onBlur={() => {
+              if (canConfirm) setQuantity(String(clamp(Number(amount))));
+            }}
+          />
+          <button
+            type="button"
+            className={secondary}
+            aria-label="Increase quantity"
+            disabled={Number(amount) >= maximum}
+            onClick={() => setQuantity(String(clamp(Number(amount) + 1)))}
+          >
+            +
+          </button>
+        </div>
+        <span className={css.hint}>{data.unitCode}</span>
       </div>
       {maximum < 0.001 && (
         <span role="alert">Not enough stock remains to confirm this amount.</span>
       )}
-      <button
-        className={secondary}
-        type="button"
-        disabled={maximum < 0.001}
-        onClick={() => setQuantity(String(maximum))}
-      >
-        Use all
-      </button>
-      <button className={primary} disabled={!canConfirm}>
-        Confirm eat
-      </button>
+      {Number(amount) < maximum && (
+        <button
+          className={ghost}
+          type="button"
+          disabled={maximum < 0.001}
+          onClick={() => setQuantity(String(maximum))}
+        >
+          Use it all
+        </button>
+      )}
+      <div className={css.row}>
+        <button className={primary} disabled={!canConfirm}>
+          Confirm
+        </button>
+        <button className={ghost} type="button" onClick={close}>
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }
