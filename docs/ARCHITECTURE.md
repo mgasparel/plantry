@@ -7,7 +7,7 @@
 
 ## Guiding principle
 
-**Domain-Driven Design is the lens for every decision.** The domain model is the system; everything else (UI, persistence, transport) serves it. When a choice would split, duplicate, or leak domain logic, that choice is wrong.
+**Pragmatic domain-centered monolith ([ADR-026](ADRs/ADR-026.md)).** Rich domain behavior and invariants live in C# (encapsulated entities, `ProductStock.Consume`, AI staging/ACL, household RLS) as the single source of truth, without strict bounded-context isolation or "splittable later" microservice ceremony. Cross-domain SQL/EF Core joins and single-transaction ACID writes are first-class tools for performance and simplicity.
 
 ---
 
@@ -17,9 +17,9 @@
 |---|---|
 | Backend / domain | .NET (C#) |
 | Persistence | PostgreSQL |
-| UI rendering | .NET Razor Pages/MVC (server-rendered hypermedia) |
-| UI interactivity | htmx (~14KB) + Alpine.js (~15KB) |
-| Frontend build toolchain | None — no Node, no bundler |
+| UI rendering | React + TypeScript SPA ([ADR-025](ADRs/ADR-025.md)) |
+| UI interactivity | React Router and TanStack Query |
+| Frontend build toolchain | Node + Vite |
 | AI orchestration | Server-side .NET (`ChatClient`, OpenAI-compatible) |
 | Container / deployment | Docker + .NET Aspire app model |
 
@@ -27,30 +27,31 @@
 
 ## Overall structure
 
-Plantry is a **modular monolith**: one .NET process, one PostgreSQL database, eight bounded contexts. There is no second backend tier, no JavaScript server, no message broker, and no SPA.
+Plantry is a **pragmatic single-database monolith** ([ADR-026](ADRs/ADR-026.md)): one .NET process, one PostgreSQL database, organized into domain feature modules (`Identity`, `Pantry`, `Intake`, `Market`, `Recipes`, `Planning`). There is no second backend tier, no JavaScript server, and no message broker.
 
 ```
-Browser
-  │  HTML fragments (htmx swaps)
-  │  Local draft state (Alpine x-data)
+Browser (React)
+  │  JSON over HTTPS
   ▼
-.NET web app  (Razor Pages / MVC controllers)
+.NET web app  (API endpoints)
   │  C# calls — no serialization boundary
   ▼
-Application services  (one per bounded context)
+Application & query services  (Plantry.Core / Plantry.Infrastructure)
   │
-  ├── Domain model  (aggregates, value objects, domain events)
+  ├── Domain model  (rich entities, value objects, pure math services)
   │
-  └── Repositories  (EF Core → PostgreSQL)
+  └── Unified persistence  (PlantryDbContext → PostgreSQL, cross-schema joins)
 ```
 
-The UI renders domain state directly as HTML. There is no client-side domain model to drift out of sync with the server.
+*(Transitional note: per ADR-026 Phasing, the codebase is migrating from 6 per-context project pairs + `Plantry.Composition` + 7 `DbContext`s to a lean 2-project core — `Plantry.Core` + `Plantry.Infrastructure` — with a single `PlantryDbContext`.)*
+
+The [SPA decision](ADRs/ADR-025.md) governs UI migration. Domain invariants stay on the server.
 
 ---
 
-## Bounded contexts
+## Domain modules
 
-Six contexts in one process and database, each with its own module/namespace, its own aggregates, and ID-only references across boundaries.
+Six feature modules in one process and one PostgreSQL database, sharing a unified `PlantryDbContext` (target state per [ADR-026](ADRs/ADR-026.md)). Existing PostgreSQL schemas (`identity`, `catalog`, `inventory`, `intake`, `pricing`, `deals`, `recipes`, `meal_planning`, `shopping`, `housekeeping`) remain in place for organization and zero-downtime migration; cross-schema joins and cross-module ACID transactions are permitted.
 
 | Context | Type | Phase | Owns |
 |---|---|---|---|
@@ -91,9 +92,9 @@ graph TD
 - **Planning** (Meal Planning + Shopping merged per ADR-024, 2026-08-03 — two schemas retained) is fed by Pantry, Market, and Recipes, and is Recipes' only downstream (the meal plan's "shop for the week" flow writes to the shopping list — an intra-context call now that both halves live in Plantry.Planning). Meal Planning's AI plan-generation half follows the same untrusted-input staging pattern as Intake and Market's Deals half.
 - **Intake** wraps an untrusted external source (AI model) behind an Anticorruption Layer — raw input lands in a proposal/staging aggregate and only crosses into core contexts after user confirmation.
 
-### Integration
+### Integration & transactions
 
-Contexts communicate via **in-process application-service calls** — every real cross-context write today is a synchronous port call. A domain-event dispatcher for loosely-coupled reactions was built and then deleted (ADR-024, plantry-g3da.4) when it accumulated zero real subscribers; `AggregateRoot`'s raise/buffer mechanism remains available to reintroduce one when a genuine eventual-reaction need appears.
+Modules communicate via **direct in-process C# calls** and **native cross-schema EF Core/SQL queries** ([ADR-026](ADRs/ADR-026.md)). Cross-domain writes (e.g. `CookRecipe` recording `CookEvent` and invoking `ProductStock.Consume`, or `Intake` committing confirmed lines) may run in a **single PostgreSQL ACID transaction**. Eventual consistency and staging aggregates are used only at external/untrusted boundaries (AI receipt parsing, AI meal-plan generation, Flipp flyer ingestion).
 
 ---
 
@@ -102,13 +103,13 @@ Contexts communicate via **in-process application-service calls** — every real
 | Context | Aggregate roots |
 |---|---|
 | Identity & Access | `User`, `Household` |
-| Pantry | `Product` (with SKU + conversion children, schema `catalog`), `Location`, `Unit`, `Category` — within-dimension conversion is a `Unit.factor_to_base` column, not an aggregate (ADR-010 amended; DATA-MODEL DM-8). `Product` carries an optional `parent_product_id` (self-referencing FK) — see Product Groups below. `ProductStock` (keyed by `household_id + product_id`, schema `inventory`, holds `StockEntry` lots + emits immutable `StockJournalEntry`) — Catalog and Inventory merged into one bounded context per ADR-024 (2026-08-04); a single `PantryDbContext` owns both the `catalog` and `inventory` schemas (unified plantry-g3da.10) — the schemas themselves did not move or merge. `Product` and `ProductStock` (and their child aggregates) remain separate aggregate roots, modified one-per-transaction. |
+| Pantry | `Product` (with SKU + conversion children, schema `catalog`), `Location`, `Unit`, `Category` — within-dimension conversion is a `Unit.factor_to_base` column, not an aggregate (ADR-010 amended; DATA-MODEL DM-8). `Product` carries an optional `parent_product_id` (self-referencing FK) — see Product Groups below. `ProductStock` (keyed by `household_id + product_id`, schema `inventory`, holds `StockEntry` lots + emits immutable `StockJournalEntry`) — Catalog and Inventory merged into one bounded context per ADR-024 (2026-08-04); a single `PantryDbContext` owns both the `catalog` and `inventory` schemas (unified plantry-g3da.10) — the schemas themselves did not move or merge. `Product` and `ProductStock` (and their child aggregates) remain separate aggregate roots. |
 | Intake | `ImportSession` (1:1 `import_receipt` source binary; `ImportLine` children carry the AI proposal in `raw_parse` jsonb + typed resolved fields; per-row match + confidence, status lifecycle) — DATA-MODEL DM-15 |
 | Market | `PriceObservation` (append-only, schema `pricing`); `StoreSubscription`, `FlyerImport` (ACL provenance, `raw_flyer` jsonb quarantine), `Deal` (its own long-lived root), `DealMatchMemory` (schema `deals`) — the merchant *identity* `Store` is **Catalog-owned** (DM-16), referenced by ID (ADR-010 amended; DATA-MODEL DM-22). Pricing and Deals merged into one bounded context per ADR-024 (2026-08-03); a single `MarketDbContext` owns both the `pricing` and `deals` schemas (unified plantry-g3da.7) — the schemas themselves did not move or merge. |
 | Recipes | `Recipe` (with `Ingredient` children); fulfillment and cost are read models, not aggregates |
-| Planning | `MealPlan` (with `Slot` children), `MealSlotConfig`, `MealPlanProposal` (AI staging, schema `meal_planning`); `ShoppingList` (with `Item` children, schema `shopping`) — Meal Planning and Shopping merged into one bounded context per ADR-024 (2026-08-03); a single `PlanningDbContext` owns both the `shopping` and `meal_planning` schemas (unified plantry-g3da.8) — the schemas themselves did not move or merge. `MealPlan` and `ShoppingList` remain separate aggregate roots, modified one-per-transaction. |
+| Planning | `MealPlan` (with `Slot` children), `MealSlotConfig`, `MealPlanProposal` (AI staging, schema `meal_planning`); `ShoppingList` (with `Item` children, schema `shopping`) — Meal Planning and Shopping merged into one bounded context per ADR-024 (2026-08-03); a single `PlanningDbContext` owns both the `shopping` and `meal_planning` schemas (unified plantry-g3da.8) — the schemas themselves did not move or merge. `MealPlan` and `ShoppingList` remain separate aggregate roots. |
 
-Aggregates are modified one-per-transaction. Cross-aggregate references are by ID only.
+Entities encapsulate their own invariants via guarded mutation methods. Cross-module reads use flat EF Core projections / cross-schema joins; cross-module writes may share a single database transaction ([ADR-026](ADRs/ADR-026.md)).
 
 ### Product Groups
 
@@ -181,8 +182,8 @@ PostgreSQL is the single system of record. Notable choices:
 
 - **jsonb** for semi-structured AI output (proposal rows, parsed receipt data).
 - **`bytea` / large objects** for binary content (receipt images, recipe photos) — stored in the database alongside relational data for a single backup stream.
-- **No domain logic in the database** — triggers, stored procedures, and computed columns that encode business rules are out of scope.
-- **`Plantry.Composition.Infrastructure`** is the composition read layer's persistence home (ADR-024, plantry-g3da.9, ratified option B of plantry-swe3) — the sanctioned landing spot for layer-owned state from a dissolved bounded context (e.g. the Housekeeping/Tidy Up `Dismissal` tombstone) that doesn't belong to any surviving context, so it can't live in Plantry.Web (the composition root must never own persistence directly, and Plantry.Migrator must never reference the deployable web app).
+- **No complex domain logic in the database** — triggers, stored procedures, and computed columns that duplicate business rules (FEFO, unit conversion, fulfillment math) are out of scope. SQL is encouraged for cross-schema joins, filtering, sorting, pagination, and simple set-based aggregations ([ADR-026](ADRs/ADR-026.md)).
+- **Target persistence layout ([ADR-026](ADRs/ADR-026.md)):** a single `PlantryDbContext` in `Plantry.Infrastructure` mapping all existing schemas (`catalog`, `inventory`, `pricing`, `deals`, `recipes`, `meal_planning`, `shopping`, `intake`, `identity`, `housekeeping`), retiring `Plantry.Composition` and `Plantry.Composition.Infrastructure`. *(Until Phase 3–4 completes, `Plantry.Composition.Infrastructure` continues to host `HousekeepingDbContext`.)*
 
 ---
 
@@ -201,7 +202,7 @@ Plantry runs as a **self-contained Docker stack**: the .NET web app + PostgreSQL
 - **AI model / provider selection** — per-task model (parse, match, plan) undecided.
 - ~~**Auth mechanism specifics**~~ — *resolved:* delegated to ASP.NET Core Identity (auth, sessions, password hashing, lockout); we own only `household`/`household_settings`/`household_invite` (ADR-008 amended; DATA-MODEL DM-6).
 - **Per-member roles / permissions** — deferred; v1 is flat.
-- ~~**Physical module layout**~~ — *resolved:* multiple projects — one domain project per bounded context (`Plantry.Identity`, `Plantry.Pantry`, `Plantry.Intake`, `Plantry.Market`, `Plantry.Planning`, `Plantry.Recipes`) with a paired `*.Infrastructure` project per context and a shared `Plantry.SharedKernel`.
+- ~~**Physical module layout**~~ — *resolved ([ADR-026](ADRs/ADR-026.md)):* consolidating from per-context project pairs + `Plantry.Composition` into a lean 2-project core (`Plantry.Core` + `Plantry.Infrastructure`) organized by feature folders, with `Plantry.Web` and `Plantry.Migrator` above them.
 - ~~**Domain-event dispatcher**~~ — *resolved (plantry-g3da.4, ADR-024):* deleted. The EF Core interceptor/buffer/dispatcher machinery and every concrete `IDomainEvent` implementation had zero real subscribers (the sole registered handler was a no-op logger) — carrying it unused was pure agent-misuse surface (ADR-018). `AggregateRoot`'s generic raise/buffer mechanism stays, ready for a concrete event + dispatcher to be reintroduced once a genuine cross-context subscriber is needed.
 - **Deals ACL specifics** — tied to Flipp access question.
 - ~~**Concrete PostgreSQL schema**~~ — *resolved:* all Phase-1 contexts decided — Pricing and Shopping schemas finalized in `DomainDesign/DataModels/pricing.md` and `DomainDesign/DataModels/shopping.md`. ADR-010 gives table groupings and FK discipline.

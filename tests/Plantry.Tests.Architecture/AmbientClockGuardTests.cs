@@ -82,7 +82,7 @@ public sealed class AmbientClockGuardTests
         // the bounded context dissolved; its code now lives under Plantry.Web, already required below.
         "Plantry.Composition", "Plantry.Identity",
         "Plantry.Intake", "Plantry.Market", "Plantry.Pantry", "Plantry.Planning",
-        "Plantry.Recipes", "Plantry.SharedKernel", "Plantry.Planning", "Plantry.Web",
+        "Plantry.Recipes", "Plantry.SharedKernel", "Plantry.Web",
     ];
 
     /// <summary>Enumerates <c>src/Plantry.*</c>, drops every <c>*.Infrastructure</c> project and everything in
@@ -137,13 +137,13 @@ public sealed class AmbientClockGuardTests
     [Fact(DisplayName = "No ambient clock read (DateTime/DateTimeOffset UtcNow/Now/Today, TimeProvider.System) or machine-zone read (.LocalDateTime, .ToLocalTime(), TimeZoneInfo.Local) outside IClock's SystemClock")]
     public void DomainAndApplicationLayers_HaveNoAmbientClockReads()
     {
-        var repoRoot = RepoRoot();
+        var repoRoot = ArchitectureProjects.Root;
         var offenders = new List<string>();
         var scannedProjects = DiscoverScannedProjects(repoRoot);
 
         var missing = RequiredProjects.Except(scannedProjects).ToArray();
         Assert.True(missing.Length == 0,
-            "Bounded contexts that must be scanned are no longer discovered under src/Plantry.*: "
+            "Projects that must be scanned are no longer discovered under src/Plantry.*: "
             + string.Join(", ", missing)
             + ". If a project was intentionally renamed or moved, update AmbientClockGuardTests.RequiredProjects "
             + "in the same commit; otherwise the ambient-clock guard is silently under-scanning.");
@@ -238,16 +238,4 @@ public sealed class AmbientClockGuardTests
             // hand-authored domain/application code this guard is meant to police.
             .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                      && !p.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}"));
-
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(Path.GetDirectoryName(typeof(AmbientClockGuardTests).Assembly.Location)!);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "Plantry.sln")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new InvalidOperationException("Could not locate repo root (Plantry.sln).");
-    }
 }
