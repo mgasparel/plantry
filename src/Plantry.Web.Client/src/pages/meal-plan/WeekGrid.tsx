@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { Commit, EditTarget, Schema, Week } from '../../api/slice8';
 import { Badge, uiStyles as ui } from '../../components/ui/Primitives';
 import { ghost, secondary, primary } from '../recipes/RecipeShared';
+import { WeekCalendar } from './WeekCalendar';
 import { Summary } from './MealEditor';
 import css from './MealPlan.module.css';
 
@@ -24,7 +25,7 @@ export function WeekGrid(props: Props) {
   if (!week.slots.length) return <Link to="/settings/meal-slots">Add meal slots</Link>;
   const cells = new Map(week.cells.map((cell) => [cell.date + '/' + cell.slotId, cell]));
   return (
-    <div className={css.calendar} role="region" aria-label="Weekly meals" tabIndex={0}>
+    <WeekCalendar days={week.days}>
       <div className={css.grid}>
         <div className={css.days}>
           {week.days.map((day) => (
@@ -68,7 +69,7 @@ export function WeekGrid(props: Props) {
           );
         })}
       </div>
-    </div>
+    </WeekCalendar>
   );
 }
 
