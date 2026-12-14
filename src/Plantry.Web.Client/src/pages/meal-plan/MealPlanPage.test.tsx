@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MealPlanPage } from './MealPlanPage';
@@ -85,6 +85,63 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('Meal plan', () => {
+  it('groups by slot in calendar order and keeps default attendees separate from meal overrides', async () => {
+    const tomorrow = '2026-06-16';
+    const lunch = { ...cell, slotId: 'lunch' };
+    const week = {
+      ...base,
+      days: [...base.days, { dateIso: tomorrow, dayName: 'Tue', dateLabel: '16', isToday: false }],
+      slots: [{ id: 'lunch', label: 'Lunch', defaultAttendees: ['two'] }, ...base.slots],
+      members: [...base.members, { userId: 'two', displayName: 'Jo', initials: 'J' }],
+      cells: [
+        { ...cell, date: tomorrow },
+        { ...lunch, date: tomorrow },
+        cell,
+        { ...lunch, meals: [meal] },
+      ],
+    };
+    const fetch = setup(week);
+    const lunches = within(await screen.findByRole('region', { name: 'Lunch' }));
+    const dinners = within(screen.getByRole('region', { name: 'Dinner' }));
+    expect(lunches.getByText('Jo')).toBeTruthy();
+    expect(within(lunches.getByRole('article')).getByText('Sam')).toBeTruthy();
+    expect(dinners.getByText('Sam')).toBeTruthy();
+    expect(dinners.queryByText('Jo')).toBeNull();
+    expect(lunches.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Lunch ' + date,
+      'Lunch ' + tomorrow,
+    ]);
+    expect(screen.getByText('Mon 15').getAttribute('aria-current')).toBe('date');
+    expect(screen.getByText('Tue 16').hasAttribute('aria-current')).toBe(false);
+    const target = dinners.getByRole('region', { name: 'Dinner ' + tomorrow });
+    fetch.mockResolvedValueOnce(Response.json(week));
+    fireEvent.click(within(target).getByText('Suggest'));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls[1]![0]).toContain('/proposals/generate');
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({
+      date: tomorrow,
+      slotId: 'dinner',
+      scope: 'cell',
+    });
+    await waitFor(() =>
+      expect((within(target).getByText('Suggest') as HTMLButtonElement).matches(':disabled')).toBe(
+        false,
+      ),
+    );
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      setData: (key: string, value: string) => data.set(key, value),
+      getData: (key: string) => data.get(key),
+      types: ['application/x-plantry-meal'],
+    };
+    fetch.mockResolvedValueOnce(Response.json(week));
+    fireEvent.dragStart(lunches.getByRole('article'), { dataTransfer });
+    fireEvent.drop(lunches.getAllByRole('region')[0]!, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    expect(fetch.mock.calls[2]![0]).toContain('/meals/meal/move');
+    expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ date: tomorrow, slotId: 'dinner' });
+  });
   it('uses server totals, shows the recipe creation route, and rejects only the selected suggestion', async () => {
     const proposal = {
       reasoning: 'Use the carrots',

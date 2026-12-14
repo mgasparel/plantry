@@ -46,6 +46,37 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await AddRecipeAsync();
         await page.ReloadAsync();
         await Expect(Link("Tomato sauce")).ToBeVisibleAsync();
+        // A tall first meal must not push the other slots out of sync across the week.
+        var calendar = page.GetByRole(AriaRole.Region, new() { Name = "Weekly meals" });
+        var breakfast = calendar.GetByRole(AriaRole.Region, new() { Name = "Breakfast", Exact = true });
+        var lunch = calendar.GetByRole(AriaRole.Region, new() { Name = "Lunch", Exact = true });
+        await Expect(breakfast.GetByRole(AriaRole.Region)).ToHaveCountAsync(7);
+        await Expect(lunch.GetByRole(AriaRole.Region)).ToHaveCountAsync(7);
+        foreach (var width in new[] { 1600, 390, 1280 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            Assert.Equal(width == 390, await calendar.EvaluateAsync<bool>("el => el.scrollWidth > el.clientWidth"));
+            var dates = await calendar.Locator("time").AllAsync();
+            Assert.Equal(7, dates.Count);
+            var firstLunch = await lunch.GetByRole(AriaRole.Region).First.BoundingBoxAsync();
+            Assert.NotNull(firstLunch);
+            for (var i = 0; i < dates.Count; i++)
+            {
+                var stamp = await dates[i].BoundingBoxAsync();
+                var cell = await lunch.GetByRole(AriaRole.Region).Nth(i).BoundingBoxAsync();
+                Assert.NotNull(stamp);
+                Assert.NotNull(cell);
+                Assert.InRange(stamp.X + stamp.Width / 2, cell.X, cell.X + cell.Width);
+                Assert.Equal(firstLunch.Y, cell.Y);
+            }
+            if (width == 390)
+            {
+                await lunch.GetByRole(AriaRole.Region).Last.ScrollIntoViewIfNeededAsync();
+                await Expect(lunch.GetByRole(AriaRole.Heading)).ToBeInViewportAsync();
+                await Expect(dates.Last()).ToBeInViewportAsync();
+            }
+        }
         await Button("Next week").ClickAsync();
         await Expect(Link("Tomato sauce")).ToHaveCountAsync(0);
         await Expect(Button("Shop for week")).ToBeDisabledAsync();
@@ -65,9 +96,9 @@ public sealed class SpaSlice8JourneyTests(AppHostFixture appHost)
         await page.ReloadAsync();
         await Expect(Button("Shop for week")).ToBeDisabledAsync();
         await AddRecipeAsync();
-        await Button("Move").ClickAsync();
+        await Button("Move").PressAsync("Enter");
         var dialog = page.GetByRole(AriaRole.Dialog);
-        await dialog.GetByRole(AriaRole.Button).Last.ClickAsync();
+        await dialog.GetByRole(AriaRole.Button).Last.PressAsync("Enter");
         await Expect(dialog).ToHaveCountAsync(0);
         await Expect(page.GetByRole(AriaRole.Region).Last.GetByText("Tomato sauce")).ToBeVisibleAsync();
         await Link("Cook").ClickAsync();
