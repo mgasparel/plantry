@@ -50,20 +50,30 @@ function browse() {
         householdAvg: 4,
         myStars: 4,
         breakdown: [
-          { userId: 'a', displayName: 'Al', initials: 'A', stars: 4, isCurrentUser: true },
+          {
+            userId: 'a',
+            displayName: 'Al',
+            initials: 'A',
+            stars: 4,
+            isCurrentUser: true,
+          },
         ],
       },
     ],
   });
+  renderBrowse('scope=all&soon=true');
+  return api;
+}
+
+function renderBrowse(search: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={['/recipes?scope=all&soon=true']}>
+      <MemoryRouter initialEntries={['/recipes?' + search]}>
         <RecipesPage />
         <Location />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return api;
 }
 
 beforeEach(() => {
@@ -78,6 +88,75 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+const empty: Schema['RecipeBrowseResponse'] = {
+  tags: [{ id: 'red', name: 'Red' }],
+  currency: 'USD',
+  cookableCount: 0,
+  activeRecipeCount: 1,
+  rows: [],
+};
+
+it('offers creation when the household has tags but no active recipes', async () => {
+  vi.spyOn(recipeApi, 'browse').mockResolvedValue({
+    ...empty,
+    activeRecipeCount: '0',
+  });
+  renderBrowse('q=fruit');
+  expect(await screen.findByRole('link', { name: 'Create your first recipe' })).toHaveAttribute(
+    'href',
+    '/recipes/new',
+  );
+  expect(screen.queryByText('Show all recipes')).toBeNull();
+});
+
+it('explains an unfiltered plated collection and waits for All before showing results', async () => {
+  const api = vi.spyOn(recipeApi, 'browse').mockResolvedValueOnce(empty);
+  let finish!: (response: typeof empty) => void;
+  api.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  renderBrowse('sort=name');
+  expect(await screen.findByText('No plated recipes yet')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show all recipes' }));
+  expect(screen.queryByText('No plated recipes yet')).toBeNull();
+  await waitFor(() => expect(api).toHaveBeenLastCalledWith('sort=name&scope=all'));
+  expect(screen.queryByText('Clear filters')).toBeNull();
+  finish({ ...empty, rows: [{ ...soup, isPlated: false }] });
+  expect(await screen.findByRole('link', { name: 'Soup' })).toBeVisible();
+});
+
+it.each(['gallery', 'grid'])('broadens scope and clears only filters in %s', async (view) => {
+  localStorage.setItem('recipeView', view);
+  const api = vi
+    .spyOn(recipeApi, 'browse')
+    .mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce(empty)
+    .mockResolvedValue({ ...empty, rows: [soup] });
+  const query = 'q=fruit&tagId=red&soon=true&sort=cost&desc=false';
+  renderBrowse(query);
+  expect(await screen.findByText('No plated recipes match your filters')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show all recipes' }));
+  expect(screen.queryByText('Clear filters')).toBeNull();
+  const clear = await screen.findByRole('button', { name: 'Clear filters' });
+  expect(api).toHaveBeenLastCalledWith(query + '&scope=all');
+  expect(screen.getByRole('status')).toHaveTextContent(query + '&scope=all');
+  expect(screen.getByRole('searchbox')).toHaveValue('fruit');
+  expect(screen.getByLabelText('Filter by tag')).toHaveValue('red');
+  expect(screen.getByLabelText('Use soon')).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(clear);
+  expect(await screen.findByRole('link', { name: 'Soup' })).toBeVisible();
+  expect(api).toHaveBeenLastCalledWith('sort=cost&desc=false&scope=all');
+  expect(screen.getByRole('status')).toHaveTextContent('sort=cost&desc=false&scope=all');
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(screen.getByLabelText('Filter by tag')).toHaveValue('');
+  expect(screen.getByLabelText('Use soon')).not.toBeChecked();
+  expect(screen.getByLabelText('Sort recipes')).toHaveValue('cost');
+  expect(screen.getByRole(view === 'gallery' ? 'article' : 'table')).toBeVisible();
 });
 
 it('synchronizes all comparison headers with toolbar, URL and filtered API requests', async () => {
@@ -139,7 +218,9 @@ it('keeps data aligned and tag and rating actions independent in both layouts', 
   expect(stewRow).toHaveTextContent('30 min');
   fireEvent.click(within(stewRow).getByText(/4.0 household/));
   expect(screen.getByText('You · 4')).toBeVisible();
-  fireEvent.change(screen.getByLabelText('Filter by tag'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Filter by tag'), {
+    target: { value: '' },
+  });
   fireEvent.click(within(soupRow).getByRole('button', { name: 'Red' }));
   expect(screen.getByLabelText('Filter by tag')).toHaveValue('red');
   fireEvent.click(screen.getByRole('radio', { name: 'Gallery' }));
