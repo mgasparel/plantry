@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
@@ -134,7 +135,8 @@ public sealed class BrowseRecipesQueryTests
             var expansionSvc = new RecipeExpansionService(Recipes);
             var fulfillmentSvc = new FulfillmentService(Stock, Catalog, Converter, new FakeExpiringSoonHorizonReader(), new FakeSubstitutionReader());
             var costingSvc = new CostingService(Prices, Converter, Catalog);
-            Query = new BrowseRecipesQuery(Recipes, Tags, Ratings, Members, expansionSvc, fulfillmentSvc, costingSvc, tenant, queryClock ?? Clock);
+            Query = new BrowseRecipesQuery(Recipes, Tags, Ratings, Members, expansionSvc, fulfillmentSvc, costingSvc, tenant, queryClock ?? Clock,
+                NullLogger<BrowseRecipesQuery>.Instance);
         }
 
         /// <summary>

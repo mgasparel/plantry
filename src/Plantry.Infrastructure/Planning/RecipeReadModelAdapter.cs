@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Application;
@@ -31,7 +32,8 @@ public sealed class RecipeReadModelAdapter(
     CostingService costingService,
     IClock clock,
     IRecipeRatingRepository ratings,
-    ICatalogProductReader catalog) : IRecipeReadModel
+    ICatalogProductReader catalog,
+    ILogger<RecipeReadModelAdapter> logger) : IRecipeReadModel
 {
     public async Task<IReadOnlyList<RecipeReadModel>> LoadActiveCorpusAsync(CancellationToken ct = default)
     {
@@ -175,7 +177,7 @@ public sealed class RecipeReadModelAdapter(
         var graph = await expansion.LoadGraphAsync(ids, ct);
         var roots = graph.Values.Where(r => ids.Contains(r.Id) && r.ArchivedAt == null).ToDictionary(r => r.Id);
         var evaluation = await RecipeEvaluation.LoadAsync(roots.Values, graph, expansion,
-            fulfillmentService, costingService, today, ct);
+            fulfillmentService, costingService, today, logger, ct);
         foreach (var key in keys)
         {
             if (!roots.TryGetValue(RecipeId.From(key.RecipeId), out var recipe)) continue;

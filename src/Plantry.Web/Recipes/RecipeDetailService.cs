@@ -209,6 +209,10 @@ public sealed class RecipeDetailService(
         // Expand + aggregate so fulfillment and the shopping targets reflect included recipes' products
         // (recipe-composition.md §7). A flat recipe expands to its own ingredients.
         var expandResult = await expansionService.ExpandReadAsync(recipe.Id, ct);
+        if (expandResult.IsFailure)
+            logger.LogWarning(
+                "Expansion failed for recipe {RecipeId} with {ErrorCode}. Showing detail without expanded ingredients.",
+                recipe.Id.Value, expandResult.Error.Code);
         IReadOnlyList<ExpandedLine> expandedLines = expandResult.IsSuccess ? expandResult.Value : [];
         var effectiveLines = expandedLines.AggregateByProductAndUnit();
 

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Recipes.Services;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -23,7 +24,35 @@ public sealed class InventoryStockReaderTests
     private static InventoryStockReader Adapter(
         FakeProductStockRepository stocks, FakeCatalogReadFacade catalog, Guid? household) =>
         new(new ProductAvailabilityQuery(new TestProductLots(stocks, catalog),
-            new FakeConversionProvider(new IdentityQuantityConverter()), new FakeTenantContext(household)));
+            new FakeConversionProvider(new IdentityQuantityConverter()), new FakeTenantContext(household),
+            NullLogger<ProductAvailabilityQuery>.Instance));
+
+    [Fact]
+    public async Task Unconvertible_lots_keep_their_expiry_but_do_not_inflate_available_quantity()
+    {
+        var productId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var unknown = Guid.NewGuid();
+        var expiry = new DateOnly(2026, 7, 19);
+        var catalog = new FakeCatalogReadFacade();
+        catalog.Products.Add(new CatalogProductInfo(productId, "Milk", null, unitId, "ea", CanHoldStock: true));
+        var stock = ProductStock.Start(Household, productId, Clock);
+        stock.AddStock(2m, unitId, LocationId, UserId, Clock);
+        stock.AddStock(3m, unknown, LocationId, UserId, Clock, expiryDate: expiry);
+        stock.AddStock(4m, unknown, LocationId, UserId, Clock);
+        var stocks = new FakeProductStockRepository();
+        stocks.Items.Add(stock);
+        var reader = new InventoryStockReader(new ProductAvailabilityQuery(
+            new TestProductLots(stocks, catalog), new FakeConversionProvider(new FactorQuantityConverter([])),
+            new FakeTenantContext(Household.Value), NullLogger<ProductAvailabilityQuery>.Instance));
+
+        var snapshot = await reader.FindStockAsync(productId);
+
+        Assert.NotNull(snapshot);
+        Assert.Equal(2m, snapshot.AvailableQuantity);
+        Assert.Equal(expiry, snapshot.SoonestExpiry);
+        Assert.Equal(3, snapshot.ActiveLots!.Count);
+    }
 
     [Fact(DisplayName = "FindStockAsync (single) delegates to the batch path and returns the product's snapshot")]
     public async Task FindStockAsync_Delegates_To_Batch()

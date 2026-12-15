@@ -377,7 +377,8 @@ public sealed partial class MealPlanVariantConversionParityTests(PostgresFixture
             new NullStockReader(), catalogReader, unitConverter, new NullExpiringSoonHorizonReader(), new NullSubstitutionReader());
         var adapter = new RecipeReadModelAdapter(
             recipesDb, expansionService, fulfillmentServiceForAdapter, costingServiceAsync, Clock,
-            new RecipeRatingRepository(recipesDb), catalogReader);
+            new RecipeRatingRepository(recipesDb), catalogReader,
+            NullLogger<RecipeReadModelAdapter>.Instance);
 
         var adapterResult = await adapter.GetEnrichmentAsync(parentRecipeId, servings: 2, DateOnly.FromDateTime(DateTime.Today));
         Assert.NotNull(adapterResult);

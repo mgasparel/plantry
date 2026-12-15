@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Tenancy;
@@ -18,7 +19,8 @@ public sealed record ProductAvailability(Guid ProductId, Guid DefaultUnitId, dec
 /// <summary>Shared direct-product calculation for recipe and planning reads.
 /// Only recipe lines subsequently consider substitutions.</summary>
 public sealed class ProductAvailabilityQuery(
-    IProductLotReader reader, IProductConversionProvider conversions, ITenantContext tenant)
+    IProductLotReader reader, IProductConversionProvider conversions, ITenantContext tenant,
+    ILogger<ProductAvailabilityQuery> logger)
 {
     public async Task<IReadOnlyList<ProductAvailability>> LoadAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken ct)
@@ -34,10 +36,16 @@ public sealed class ProductAvailabilityQuery(
         {
             var lots = ProductStock.OrderFefo(product.Entries).ToList();
             decimal total = 0;
+            HashSet<Guid>? failedUnits = null;
             foreach (var lot in lots)
             {
                 var converted = converters[product.ProductId].Convert(lot.Quantity, lot.UnitId, product.DefaultUnitId);
-                if (converted.IsSuccess) total += converted.Value;
+                if (converted.IsSuccess)
+                    total += converted.Value;
+                else if ((failedUnits ??= []).Add(lot.UnitId))
+                    logger.LogWarning(
+                        "Excluding unconvertible stock for product {ProductId} from availability. Conversion from {FromUnitId} to {ToUnitId} failed with {ErrorCode}.",
+                        product.ProductId, lot.UnitId, product.DefaultUnitId, converted.Error.Code);
             }
             result.Add(new ProductAvailability(product.ProductId, product.DefaultUnitId,
                 total, lots.Min(l => l.ExpiryDate), lots));

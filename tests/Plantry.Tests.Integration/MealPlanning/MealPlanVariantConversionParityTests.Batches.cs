@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Identity.Application;
 using Plantry.Infrastructure;
@@ -53,7 +54,8 @@ public sealed partial class MealPlanVariantConversionParityTests
         var units = new UnitRepository(context);
         var categories = new CategoryRepository(context);
         var conversions = new CatalogConversionProvider(products, units);
-        var availability = new ProductAvailabilityQuery(new ProductLotReader(context), conversions, tenant);
+        var availability = new ProductAvailabilityQuery(new ProductLotReader(context), conversions, tenant,
+            NullLogger<ProductAvailabilityQuery>.Instance);
         var catalog = new RecipeCatalogProductReader(products, units, categories);
         var converter = new ProductUnitConverter(products, units);
         var prices = new RecipePriceReader(new PricingQueries(new PriceObservationRepository(context)), Clock, catalog, converter);
@@ -65,8 +67,9 @@ public sealed partial class MealPlanVariantConversionParityTests
         var expansion = new RecipeExpansionService(recipes);
         var ratings = new RecipeRatingRepository(context);
         var browse = new BrowseRecipesQuery(recipes, new TagRepository(context), ratings, new NoMembers(),
-            expansion, fulfillment, costing, tenant, Clock);
-        var reader = new RecipeReadModelAdapter(context, expansion, fulfillment, costing, Clock, ratings, catalog);
+            expansion, fulfillment, costing, tenant, Clock, NullLogger<BrowseRecipesQuery>.Instance);
+        var reader = new RecipeReadModelAdapter(context, expansion, fulfillment, costing, Clock, ratings, catalog,
+            NullLogger<RecipeReadModelAdapter>.Instance);
         var rollups = new PlanFulfillmentService(reader, new MealPlanStockReader(availability),
             horizon, converter);
 

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Recipes.Domain;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
@@ -37,7 +38,8 @@ public sealed class BrowseRecipesQuery(
     FulfillmentService fulfillment,
     CostingService costing,
     ITenantContext tenant,
-    IClock clock)
+    IClock clock,
+    ILogger<BrowseRecipesQuery> logger)
 {
     /// <summary>
     /// Executes the browse query. Returns <see cref="BrowseRecipesResult"/> with the full tag list
@@ -92,7 +94,7 @@ public sealed class BrowseRecipesQuery(
         var recipesById = allRecipes.ToDictionary(r => r.Id);
 
         var facts = await RecipeEvaluation.LoadAsync(allRecipes, recipesById, expansion, fulfillment,
-            costing, clock.ToLocalDate(clock.UtcNow), ct);
+            costing, clock.ToLocalDate(clock.UtcNow), logger, ct);
         var computed = new List<RecipeBrowseRow>(allRecipes.Count);
         foreach (var recipe in allRecipes)
         {

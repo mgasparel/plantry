@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Recipes.Domain;
 
 namespace Plantry.Recipes.Application;
@@ -17,12 +18,16 @@ public sealed class RecipeEvaluation
     public static async Task<RecipeEvaluation> LoadAsync(
         IEnumerable<Recipe> roots, IReadOnlyDictionary<RecipeId, Recipe> graph,
         RecipeExpansionService expansion, FulfillmentService fulfillment,
-        CostingService costing, DateOnly today, CancellationToken ct)
+        CostingService costing, DateOnly today, ILogger logger, CancellationToken ct)
     {
         var lines = new Dictionary<RecipeId, IReadOnlyList<EffectiveIngredient>>();
         foreach (var recipe in roots)
         {
             var expanded = await expansion.ExpandAsync(recipe.Id, graph, ct);
+            if (expanded.IsFailure)
+                logger.LogWarning(
+                    "Expansion failed for recipe {RecipeId} with {ErrorCode}. Using direct ingredients only.",
+                    recipe.Id.Value, expanded.Error.Code);
             // A broken inclusion affects only its root. Keep direct ingredients separate
             // in the fallback, including duplicate products, just like flat computation.
             lines[recipe.Id] = expanded.IsSuccess
