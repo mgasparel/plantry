@@ -1,5 +1,6 @@
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Infrastructure;
 using Plantry.SharedKernel;
@@ -42,44 +43,41 @@ public sealed class ConsumeConcurrencyTests(PostgresFixture db) : IAsyncLifetime
     [Fact(DisplayName = "FOR UPDATE serializes two concurrent consumes over one lot — no over-deduction")]
     public async Task TwoConcurrentConsumes_OverSharedLot_DoNotOverDeduct()
     {
-        // First writer takes the row lock and signals; the second is held until then, so its own
-        // SELECT … FOR UPDATE blocks on the locked root and only proceeds after the first commits.
-        var firstHoldsLock = new TaskCompletionSource();
-
-        async Task<ConsumeOutcome> First()
+        await using var ctxA = NewInventoryDb();
+        await using var ctxB = NewInventoryDb();
+        await using var txB = await ctxB.Database.BeginTransactionAsync();
+        ConsumeOutcome first;
+        Task<ProductStock?>? secondRead = null;
+        try
         {
-            await using var ctx = NewInventoryDb();
-            await using var tx = await ctx.Database.BeginTransactionAsync();
-            var repo = new ProductStockRepository(ctx);
-            var root = await repo.FindForUpdateAsync(_household, _productId);
+            await using var txA = await ctxA.Database.BeginTransactionAsync();
+            var rootA = await new ProductStockRepository(ctxA).FindForUpdateAsync(_household, _productId);
 
-            firstHoldsLock.SetResult();
-            await Task.Delay(750); // hold the lock so the second writer is forced to wait on it
+            var readerPid = ((NpgsqlConnection)ctxB.Database.GetDbConnection()).ProcessID;
+            // Only the read is in flight. A blocked UPDATE must never satisfy the lock check.
+            secondRead = new ProductStockRepository(ctxB).FindForUpdateAsync(_household, _productId);
+            await AssertReadBlockedAsync(
+                (NpgsqlConnection)ctxA.Database.GetDbConnection(),
+                readerPid,
+                secondRead);
 
-            var outcome = root!.Consume(60m, _unitId, StockReason.Consumed, _converter, _userId, SystemClock.Instance);
-            await ctx.SaveChangesAsync();
-            await tx.CommitAsync();
-            return outcome.Value;
+            first = rootA!.Consume(60m, _unitId, StockReason.Consumed, _converter, _userId, SystemClock.Instance).Value;
+            await ctxA.SaveChangesAsync();
+            await txA.CommitAsync();
+        }
+        catch
+        {
+            // txA has rolled back. Drain the read before disposing ctxB, preserving the original failure.
+            if (secondRead is Task pending)
+                await pending.ConfigureAwait(
+                    ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            throw;
         }
 
-        async Task<ConsumeOutcome> Second()
-        {
-            await firstHoldsLock.Task;
-            await using var ctx = NewInventoryDb();
-            await using var tx = await ctx.Database.BeginTransactionAsync();
-            var repo = new ProductStockRepository(ctx);
-            var root = await repo.FindForUpdateAsync(_household, _productId); // blocks until First commits
-
-            var outcome = root!.Consume(60m, _unitId, StockReason.Consumed, _converter, _userId, SystemClock.Instance);
-            await ctx.SaveChangesAsync();
-            await tx.CommitAsync();
-            return outcome.Value;
-        }
-
-        var firstTask = First();
-        var secondTask = Second();
-        var first = await firstTask;
-        var second = await secondTask;
+        var rootB = await secondRead;
+        var second = rootB!.Consume(60m, _unitId, StockReason.Consumed, _converter, _userId, SystemClock.Instance).Value;
+        await ctxB.SaveChangesAsync();
+        await txB.CommitAsync();
 
         // First sees the full 100, takes 60. Second then sees only 40, takes 40 and reports 20 short.
         Assert.False(first.HasShortfall);
@@ -118,6 +116,33 @@ public sealed class ConsumeConcurrencyTests(PostgresFixture db) : IAsyncLifetime
         // B still holds the pre-commit xmin; its UPDATE matches no row and EF surfaces the conflict.
         rootB.Consume(10m, _unitId, StockReason.Consumed, _converter, _userId, SystemClock.Instance);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ctxB.SaveChangesAsync());
+    }
+
+    private static async Task AssertReadBlockedAsync(NpgsqlConnection holder, int readerPid, Task read)
+    {
+        var holderPid = holder.ProcessID;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var probe = holder.CreateCommand();
+        probe.CommandText = "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))";
+        probe.Parameters.AddWithValue(readerPid);
+        try
+        {
+            while (!read.IsCompleted)
+            {
+                if (await probe.ExecuteScalarAsync(timeout.Token) is true)
+                    return;
+
+                await Task.Delay(10, timeout.Token); // Throttle polling only. PostgreSQL proves contention.
+            }
+
+            await read; // Surface a failed query directly.
+            Assert.Fail($"Reader {readerPid} completed before writer {holderPid} released the stock lock.");
+        }
+        catch (OperationCanceledException ex) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"PostgreSQL did not report writer {holderPid} blocking reader {readerPid} within 10s (read {read.Status}).", ex);
+        }
     }
 
     private DbContextOptions<PlantryDbContext> InventoryOptions() =>
