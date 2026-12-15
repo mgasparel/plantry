@@ -1,40 +1,34 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { settingsApi } from '../../api/slice2';
 import { ApiError } from '../../api/client';
 import { Badge, Card, PageHeader, uiStyles } from '../../components/ui/Primitives';
 import { useToast } from '../../components/ui/ToastContext';
 
+const currencyKey = ['settings', 'currency'];
+
 export function CurrencySettingsPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
-  const [currency, setCurrency] = useState('USD');
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
+  const [draft, setDraft] = useState<string | null>(null);
   const query = useQuery({
-    queryKey: ['settings', 'currency'],
+    queryKey: currencyKey,
     queryFn: () => settingsApi.getCurrency(),
   });
 
-  useEffect(() => {
-    if (query.data) setCurrency(query.data.currency);
-  }, [query.data]);
-
   const saveMutation = useMutation({
-    mutationFn: () => settingsApi.updateCurrency(currency),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(['settings', 'currency'], updated);
-      setError(null);
-      setSaved(true);
+    mutationFn: (currency: string) => settingsApi.updateCurrency(currency),
+    onSuccess: async (updated) => {
+      // A refetch started before the write must not replace the confirmed response.
+      await queryClient.cancelQueries({ queryKey: currencyKey });
+      queryClient.setQueryData(currencyKey, updated);
+      setDraft(null);
       showToast('Display currency updated.');
     },
-    onError: (err) => {
-      setSaved(false);
-      setError(err instanceof ApiError ? err.message : 'Could not update currency.');
-    },
   });
+
+  const currency = draft ?? query.data?.currency;
 
   return (
     <div className={uiStyles.page}>
@@ -46,20 +40,22 @@ export function CurrencySettingsPage() {
       />
 
       <Card>
-        {query.isLoading ? (
+        {query.isPending ? (
           <p className={uiStyles.hint}>Loading currency…</p>
+        ) : !query.data || currency === undefined ? (
+          <p className={uiStyles.errorBanner} role="alert">Could not load currency.</p>
         ) : (
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
-              saveMutation.mutate();
+              saveMutation.mutate(currency);
             }}
             className={uiStyles.cardBody}
             style={{ padding: 0 }}
           >
-            {error && (
+            {saveMutation.isError && (
               <div className={uiStyles.errorBanner} role="alert">
-                {error}
+                {saveMutation.error instanceof ApiError ? saveMutation.error.message : 'Could not update currency.'}
               </div>
             )}
             <div className={uiStyles.field} style={{ maxWidth: 320 }}>
@@ -70,12 +66,13 @@ export function CurrencySettingsPage() {
                 id="settings-currency"
                 className={uiStyles.select}
                 value={currency}
+                disabled={saveMutation.isPending}
                 onChange={(e) => {
-                  setCurrency(e.target.value);
-                  setSaved(false);
+                  setDraft(e.target.value === query.data.currency ? null : e.target.value);
+                  saveMutation.reset();
                 }}
               >
-                {(query.data?.options ?? []).map((opt) => (
+                {query.data.options.map((opt) => (
                   <option key={opt.code} value={opt.code}>
                     {opt.label}
                   </option>
@@ -90,7 +87,9 @@ export function CurrencySettingsPage() {
               >
                 {saveMutation.isPending ? 'Saving…' : 'Save'}
               </button>
-              {saved && <Badge tone="success">Setting saved</Badge>}
+              {saveMutation.isSuccess && saveMutation.data.currency === currency && (
+                <Badge tone="success">Setting saved</Badge>
+              )}
             </div>
           </form>
         )}
