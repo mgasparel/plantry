@@ -141,8 +141,14 @@ public sealed class ProductStockRepository(PlantryDbContext db, ILogger<ProductS
     public Task SaveChangesAsync(CancellationToken ct = default) =>
         db.SaveChangesAsync(ct);
 
+    public void AfterCommit(Action notify) => db.AfterCommit(notify);
+
     public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct = default)
     {
+        // A cook owns the transaction and therefore all locks and saves until its final result.
+        if (db.Database.CurrentTransaction is not null)
+            return await work(ct);
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         T result;
         try

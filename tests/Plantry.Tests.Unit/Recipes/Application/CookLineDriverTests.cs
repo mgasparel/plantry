@@ -191,7 +191,7 @@ public sealed class CookLineDriverTests
         var outcome = await driver.DriveProduceAsync(line, Guid.NewGuid(), Guid.NewGuid());
 
         Assert.Equal(CookProduceDriveStatus.Failed, outcome.Status);
-        Assert.IsType<InvalidOperationException>(outcome.Failure); // handed back so the caller can log it
+        Assert.IsType<YieldRejectedException>(outcome.Failure); // handed back so the caller can log it
         Assert.Equal(CookProduceLineStatus.Failed, line.Status);
     }
 

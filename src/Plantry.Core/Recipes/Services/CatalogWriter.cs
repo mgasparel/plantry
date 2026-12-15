@@ -34,6 +34,9 @@ public sealed class CatalogWriter(
             products, units, categories, locations, clock, tenant, trackStock: true, isProduced: isProduced);
 
         var result = await command.ExecuteAsync(ct);
+        if (isProduced && result.IsFailure && result.Error.Code is
+            "Catalog.DuplicateProductName" or "Catalog.UnknownUnit" or "Catalog.UnknownCategory" or "Catalog.UnknownLocation")
+            throw new YieldRejectedException(result.Error.Description);
         if (result.IsFailure)
             throw new InvalidOperationException($"Create tracked product failed ({result.Error.Code}): {result.Error.Description}");
 

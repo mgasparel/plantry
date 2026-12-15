@@ -84,6 +84,104 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
 
     public Task DisposeAsync() => Task.CompletedTask;
 
+    [Theory]
+    [InlineData("yield")]
+    [InlineData("consume")]
+    [InlineData("produce")]
+    [InlineData("event")]
+    public async Task Atomic_cook_rolls_back_flushed_writes_and_retries_once(string fault)
+    {
+        var recipe = Recipe.Create(_household, "Rice bowl", 1, Clock).Value;
+        recipe.ReplaceIngredients([new IngredientLine(_productId, 30m, _unitId, null, 0)], Clock);
+        var other = HouseholdId.New();
+        await using (var setup = NewRecipesDb(_household))
+        {
+            setup.Units.Add(CatalogUnit.Create(_household, "srv", "serving", Dimension.Count, 1m, isBase: true));
+            setup.Recipes.Add(recipe);
+            foreach (var owner in new[] { _household, other })
+            {
+                var initial = InventoryProductStock.Start(owner, _productId, Clock);
+                initial.AddStock(100m, _unitId, _firstActiveLocationId, _userId, Clock);
+                setup.ProductStocks.Add(initial);
+            }
+            await setup.SaveChangesAsync();
+        }
+
+        var command = new CookRecipeCommand(recipe.Id, 1, _userId, [], StoredYieldQuantity: 1,
+            PlannedDishId: Guid.NewGuid());
+        await using (var attempt = NewRecipesDb(_household))
+        {
+            // Fault after the actual SQL flush. An InvalidOperationException must never turn into
+            // a tolerated no-stock outcome or an invalid leftovers selection.
+            attempt.SavedChanges += (_, _) =>
+            {
+                var step = attempt.CookEvents.Local.Any() ? "event"
+                    : attempt.StockJournalEntries.Local.Any(x => x.Reason == StockReason.Cook) ? "produce"
+                    : attempt.StockJournalEntries.Local.Any(x => x.Reason == StockReason.Consumed) ? "consume"
+                    : "yield";
+                if (step == fault) throw new InvalidOperationException($"fault after {fault}");
+            };
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => BuildCook(attempt).ExecuteAsync(command));
+            Assert.Equal($"fault after {fault}", error.Message);
+            Assert.Empty(attempt.ChangeTracker.Entries());
+        }
+
+        await using (var beforeRetry = NewRecipesDb(_household))
+        {
+            Assert.Empty(await beforeRetry.CookEvents.ToListAsync());
+            Assert.Null((await beforeRetry.Recipes.SingleAsync()).YieldProductId);
+            Assert.Single(await beforeRetry.Products.ToListAsync());
+            Assert.Equal(100m, (await beforeRetry.StockEntries.SingleAsync()).Quantity);
+            Assert.Single(await beforeRetry.StockJournalEntries.ToListAsync());
+        }
+
+        await using var retry = NewRecipesDb(_household);
+        var result = Assert.IsType<CookRecipeResult.Cooked>(await BuildCook(retry).ExecuteAsync(command));
+        await using var verify = NewRecipesDb(_household);
+        var cooked = await verify.CookEvents.Include(e => e.ConsumeLines).Include(e => e.ProduceLines).SingleAsync();
+        Assert.Equal(result.CookEventId, cooked.Id);
+        Assert.Equal(command.PlannedDishId, cooked.PlannedDishId);
+        var consume = Assert.Single(cooked.ConsumeLines);
+        var produce = Assert.Single(cooked.ProduceLines);
+        Assert.Equal(CookConsumeLineStatus.Applied, consume.Status);
+        Assert.Equal(CookProduceLineStatus.Applied, produce.Status);
+        Assert.Equal(produce.ProductId, (await verify.Recipes.SingleAsync()).YieldProductId);
+        var movements = await verify.StockJournalEntries.Where(j => j.SourceRef == cooked.Id.Value).ToListAsync();
+        Assert.Equal(2, movements.Count);
+        Assert.Equal(-30m, Assert.Single(movements, m => m.SourceLineRef == consume.Id.Value).Delta);
+        Assert.Equal(1m, Assert.Single(movements, m => m.SourceLineRef == produce.Id.Value).Delta);
+        Assert.Equal(70m, (await verify.StockEntries.SingleAsync(e => e.ProductId == _productId)).Quantity);
+        await using var neighbor = NewRecipesDb(other);
+        Assert.Equal(100m, (await neighbor.StockEntries.SingleAsync()).Quantity);
+        Assert.Empty(await neighbor.CookEvents.ToListAsync());
+    }
+
+    private CookRecipe BuildCook(PlantryDbContext context)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var products = new ProductRepository(context);
+        var units = new UnitRepository(context);
+        var locations = new CatalogLocationRepository(context);
+        var categories = new CatalogCategoryRepository(context);
+        var catalog = new CatalogReadFacade(products, new UnitCodesAccessor(units), categories, locations,
+            new FakeHouseholdExpiryDefaultsReader());
+        var stocks = new ProductStockRepository(context);
+        var consumer = new InventoryConsumer(stocks, new LowStockRuleRepository(context), catalog,
+            new CatalogConversionProvider(products, units), Clock, tenant, NullLogger<ConsumeStockCommand>.Instance);
+        var defaults = new HouseholdDefaultLocationService(new HouseholdInventorySettingsRepository(context),
+            locations, tenant, NullLogger<HouseholdDefaultLocationService>.Instance);
+        var producer = new InventoryProducer(stocks, catalog, locations, defaults, Clock, tenant,
+            NullLogger<AddStockCommand>.Instance, NullLogger<InventoryProducer>.Instance);
+        var events = new CookEventRepository(context);
+        var recipes = new RecipeRepository(context);
+        return new CookRecipe(recipes, events, new CookLineDriver(consumer, producer),
+            new RecipeCatalogProductReader(products, units, categories),
+            new CatalogWriter(products, units, categories, locations, Clock, tenant),
+            new RecipeExpansionService(recipes), Clock, tenant, context,
+            new ApplyDeferredUnitGaps(events, consumer, tenant, NullLogger<ApplyDeferredUnitGaps>.Instance),
+            NullLogger<CookRecipe>.Instance);
+    }
+
     // ── Criterion 1: one Cook-sourced lot, first active location, user expiry ───────
 
     [Fact(DisplayName = "Produce adds one Cook-sourced lot in the first active location with the user-supplied expiry")]
@@ -249,7 +347,7 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             barrenUnit = grams.Id.Value;
         }
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<YieldRejectedException>(() =>
             BuildProducer(barren).ProduceAsync(
                 barrenProduct, quantity: 100m, barrenUnit, expiryDate: null,
                 ProduceReason.Recipe, Guid.CreateVersion7(), _userId, Guid.CreateVersion7()));

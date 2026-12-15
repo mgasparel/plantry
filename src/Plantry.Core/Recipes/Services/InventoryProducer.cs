@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Plantry.Pantry.Domain;
 using Plantry.Pantry.Application;
@@ -10,7 +9,7 @@ using Plantry.SharedKernel.Tenancy;
 namespace Plantry.Recipes.Services;
 
 public sealed class InventoryProducer(
-    [FromKeyedServices(typeof(CookLineDriver))] IProductStockRepository stocks,
+    IProductStockRepository stocks,
     ICatalogReadFacade catalog,
     ILocationRepository locations,
     IHouseholdDefaultLocationReader householdDefaultLocation,
@@ -42,7 +41,7 @@ public sealed class InventoryProducer(
 
         var activeLocations = await locations.ListActiveAsync(ct);
         if (activeLocations.Count == 0)
-            throw new InvalidOperationException(
+            throw new YieldRejectedException(
                 "Cannot store cooked yield — the household has no active storage location.");
 
         // Three-rung fallback chain (plantry-iypo): product default → household default → alphabetically-
@@ -100,6 +99,8 @@ public sealed class InventoryProducer(
             reason: stockReason);
 
         var result = await command.ExecuteAsync(ct);
+        if (result.IsFailure && result.Error.Code is "Inventory.UnknownProduct" or "Inventory.ProductCannotHoldStock")
+            throw new YieldRejectedException(result.Error.Description);
         if (result.IsFailure)
             throw new InvalidOperationException(
                 $"Inventory produce failed ({result.Error.Code}): {result.Error.Description}");

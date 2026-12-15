@@ -5,8 +5,7 @@ namespace Plantry.Recipes.Domain;
 /// Mirrors <see cref="CookConsumeLineStatus"/>: persisted as <c>text</c> + <c>CHECK</c> per
 /// DataModels/conventions.md.
 /// <list type="bullet">
-/// <item><see cref="Pending"/> — planned before the inventory add ran; the anchor-first commit records
-/// it here before <c>IInventoryProducer.ProduceAsync</c> is issued.</item>
+/// <item><see cref="Pending"/> — awaiting inventory processing in memory or legacy recovery.</item>
 /// <item><see cref="Applied"/> — the produce landed: a positive journal row / lot exists in Inventory.
 /// Idempotent re-drives (reconciliation) short-circuit at the Inventory layer via the line's
 /// <c>sourceLineRef</c> token, so re-applying never double-adds.</item>

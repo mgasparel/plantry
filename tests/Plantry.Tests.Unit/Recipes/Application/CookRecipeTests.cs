@@ -54,10 +54,9 @@ public sealed class CookRecipeTests
         var catalogWriter = new FakeCatalogWriter(products, converter);
         var tenant = new FakeTenantContext(authenticated ? _householdGuid : null);
         var lineDriver = new CookLineDriver(consumer, producer);
-        var reconciler = new ReconcilePendingCooks(cookEvents, lineDriver, tenant, NullLogger<ReconcilePendingCooks>.Instance);
         var deferredUnitGaps = new ApplyDeferredUnitGaps(cookEvents, consumer, tenant, NullLogger<ApplyDeferredUnitGaps>.Instance);
         var expansion = new RecipeExpansionService(recipes);
-        var service = new CookRecipe(recipes, cookEvents, lineDriver, products, catalogWriter, expansion, Clock, tenant, reconciler,
+        var service = new CookRecipe(recipes, cookEvents, lineDriver, products, catalogWriter, expansion, Clock, tenant, new InlineTransaction(),
             deferredUnitGaps, NullLogger<CookRecipe>.Instance);
         return new Harness
         {
@@ -120,9 +119,9 @@ public sealed class CookRecipeTests
         // No consumes for an untracked staple.
         Assert.Empty(h.Consumer.Calls);
         Assert.Empty(cooked.LineResults);
-        // CookEvent is still written (anchor commit + status commit = 2 saves).
+        // CookEvent is still written.
         Assert.Single(h.CookEvents.Items);
-        Assert.Equal(2, h.CookEvents.SaveChangesCalls);
+        Assert.Equal(1, h.CookEvents.SaveChangesCalls);
     }
 
     [Fact]
@@ -357,9 +356,9 @@ public sealed class CookRecipeTests
         var result = await h.Service.ExecuteAsync(command);
 
         var cooked = Assert.IsType<CookRecipeResult.Cooked>(result);
-        // CookEvent is written even with a 100% shortfall (anchor commit + status commit = 2 saves).
+        // CookEvent is written even with a 100% shortfall.
         Assert.Single(h.CookEvents.Items);
-        Assert.Equal(2, h.CookEvents.SaveChangesCalls);
+        Assert.Equal(1, h.CookEvents.SaveChangesCalls);
         // The shortfall is reported but did not block.
         var line = Assert.Single(cooked.LineResults);
         Assert.Equal(100m, line.ShortfallAmount);
@@ -427,9 +426,9 @@ public sealed class CookRecipeTests
 
         // Cook must not propagate the exception — treat it as a full shortfall (C8/R9).
         var cooked = Assert.IsType<CookRecipeResult.Cooked>(result);
-        // CookEvent is still written (anchor commit + status commit = 2 saves).
+        // CookEvent is still written.
         Assert.Single(h.CookEvents.Items);
-        Assert.Equal(2, h.CookEvents.SaveChangesCalls);
+        Assert.Equal(1, h.CookEvents.SaveChangesCalls);
         // The line reports a full shortfall equal to the requested quantity.
         var line = Assert.Single(cooked.LineResults);
         Assert.Equal(150m, line.ShortfallAmount);
@@ -437,26 +436,16 @@ public sealed class CookRecipeTests
         Assert.True(line.HasShortfall);
     }
 
-    // ── Anchor-first ordering: CookEvent+lines committed before any consume (292b L2) ───
-
     [Fact]
-    public async Task AnchorFirst_CookEvent_And_Lines_Committed_Before_First_Consume()
+    public async Task Unexpected_Consume_Failure_Propagates_Without_Recording_A_Cook()
     {
         var h = BuildHarness();
-        var (recipe, productId, unitId) = BuildTrackedRecipe(h, quantity: 100m);
+        var (recipe, _, _) = BuildTrackedRecipe(h);
+        h.Consumer.OnConsumeAsync = () => throw new InvalidOperationException("unexpected failure");
 
-        // Record the order of saves vs. consume calls.
-        var saveCount = 0;
-        var consumeCallsSeen = new List<int>(); // consume count at each save
-        h.CookEvents.OnSaveChanges = () => saveCount++;
-        h.Consumer.OnConsumeAsync = () => consumeCallsSeen.Add(saveCount);
-
-        var command = new CookRecipeCommand(recipe.Id, DesiredServings: 4, _userId, Resolutions: []);
-        await h.Service.ExecuteAsync(command);
-
-        // First consume must have seen exactly 1 SaveChanges already (the anchor commit).
-        Assert.NotEmpty(consumeCallsSeen);
-        Assert.Equal(1, consumeCallsSeen[0]);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            h.Service.ExecuteAsync(new CookRecipeCommand(recipe.Id, 4, _userId, [])));
+        Assert.Empty(h.CookEvents.Items);
     }
 
     // ── Yield-on-cook produce step (plantry-854a, recipe-composition.md §9) ───────
@@ -676,30 +665,16 @@ public sealed class CookRecipeTests
     }
 
     [Fact]
-    public async Task Cook_Stored_Yield_Produce_Line_Pending_At_Anchor_Commit_Before_Produce_Call()
+    public async Task Unexpected_Produce_Failure_Propagates_Without_Recording_A_Cook()
     {
         var h = BuildHarness();
-        var (recipe, _, _) = BuildTrackedRecipe(h, defaultServings: 4);
+        var (recipe, _, _) = BuildTrackedRecipe(h);
         AddYield(recipe);
+        h.Producer.OnProduceAsync = () => throw new InvalidOperationException("unexpected failure");
 
-        // Capture the produce line's status at the moment the produce call is made — it must already be
-        // durable (the anchor commit staged it Pending before the inventory call runs).
-        CookProduceLineStatus? statusAtProduceTime = null;
-        h.Producer.OnProduceAsync = () =>
-        {
-            var evt = h.CookEvents.Items.Single();
-            statusAtProduceTime = evt.ProduceLines.Single().Status;
-        };
-
-        var command = new CookRecipeCommand(
-            recipe.Id, DesiredServings: 4, _userId, Resolutions: [],
-            StoredYieldQuantity: 2m);
-
-        await h.Service.ExecuteAsync(command);
-
-        // At produce time the line was still Pending (staged in the anchor commit); it is Applied afterwards.
-        Assert.Equal(CookProduceLineStatus.Pending, statusAtProduceTime);
-        Assert.Equal(CookProduceLineStatus.Applied, h.CookEvents.Items.Single().ProduceLines.Single().Status);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            h.Service.ExecuteAsync(new CookRecipeCommand(recipe.Id, 4, _userId, [], StoredYieldQuantity: 2m)));
+        Assert.Empty(h.CookEvents.Items);
     }
 
     [Fact]
@@ -875,12 +850,12 @@ public sealed class CookRecipeTests
     }
 
     [Fact]
-    public async Task AnchorFirst_ConsumeLines_Present_And_Pending_At_First_Save()
+    public async Task Only_Resolved_Consume_Lines_Are_Saved()
     {
         var h = BuildHarness();
         var (recipe, productId, unitId) = BuildTrackedRecipe(h, quantity: 100m);
 
-        // Capture a snapshot of each line's status at the time of the first (anchor) save.
+        // Capture a snapshot of each line's status at the time of the first save.
         // Must capture value types (Status is an enum) not object references, because
         // MarkApplied/MarkShorted mutate the line in-place after the first save.
         List<CookConsumeLineStatus>? statusesAtFirstSave = null;
@@ -893,10 +868,10 @@ public sealed class CookRecipeTests
         var command = new CookRecipeCommand(recipe.Id, DesiredServings: 4, _userId, Resolutions: []);
         await h.Service.ExecuteAsync(command);
 
-        // Lines should have been present and Pending at the time of the first (anchor) save.
+        // Lines should have been present and Applied at the time of the first save.
         Assert.NotNull(statusesAtFirstSave);
         Assert.Single(statusesAtFirstSave);
-        Assert.Equal(CookConsumeLineStatus.Pending, statusesAtFirstSave[0]);
+        Assert.Equal(CookConsumeLineStatus.Applied, statusesAtFirstSave[0]);
     }
 
     // ── Untracked variant in explicit allocation is skipped (C12) ────────────────────
@@ -1098,15 +1073,8 @@ public sealed class CookRecipeTests
         Assert.DoesNotContain(h.Consumer.Calls, c => c.ProductId == added.Id);
     }
 
-    // ── Opportunistic reconciliation sweep (292c) ────────────────────────────────
-
-    /// <summary>
-    /// Verifies that ReconcilePendingCooks runs before the new cook starts: a Pending consume line
-    /// from a prior interrupted cook is transitioned to Applied during the sweep, and the new cook
-    /// still completes successfully.
-    /// </summary>
     [Fact]
-    public async Task Opportunistic_Sweep_Reconciles_Pending_Lines_Before_New_Cook()
+    public async Task New_Cook_Leaves_Legacy_Pending_Lines_For_Explicit_Recovery()
     {
         var h = BuildHarness();
 
@@ -1127,31 +1095,8 @@ public sealed class CookRecipeTests
         // New cook completed successfully.
         Assert.IsType<CookRecipeResult.Cooked>(result);
 
-        // The prior Pending line was swept to Applied or Shorted during reconciliation.
-        var priorLine = Assert.Single(priorCook.ConsumeLines);
-        Assert.NotEqual(CookConsumeLineStatus.Pending, priorLine.Status);
-    }
-
-    /// <summary>
-    /// Verifies that a non-cancellation failure in the reconciliation sweep is swallowed and
-    /// the new cook still proceeds to a Cooked result (reconciliation is best-effort).
-    /// </summary>
-    [Fact]
-    public async Task Cook_Proceeds_When_Reconciliation_Sweep_Fails()
-    {
-        var h = BuildHarness();
-
-        // Wire the repository to throw a non-OCE on ListWithPendingLinesAsync so the
-        // sweep fails before it can do any work.
-        h.CookEvents.OnListWithPendingLines = _ =>
-            throw new InvalidOperationException("Simulated reconciliation failure.");
-
-        var (recipe, _, _) = BuildTrackedRecipe(h);
-        var command = new CookRecipeCommand(recipe.Id, DesiredServings: 4, _userId, Resolutions: []);
-
-        // Should not throw — reconciliation failure is swallowed, cook proceeds.
-        var result = await h.Service.ExecuteAsync(command);
-        Assert.IsType<CookRecipeResult.Cooked>(result);
+        Assert.Equal(CookConsumeLineStatus.Pending, Assert.Single(priorCook.ConsumeLines).Status);
+        Assert.DoesNotContain(h.Consumer.Calls, call => call.ProductId == priorProductId);
     }
 
     // ── Idempotency scope: each cook uses its own per-line token (plantry-fks) ─────
@@ -1180,8 +1125,6 @@ public sealed class CookRecipeTests
         Assert.IsType<CookRecipeResult.Cooked>(result2);
 
         // Each cook must have issued its OWN consume call — two total, not one.
-        // (The reconciler runs as an opportunistic sweep before the second cook, but the
-        // first cook's lines are already Applied, so the reconciler is a no-op here.)
         var cookCalls = h.Consumer.Calls.Where(c => c.ProductId == productId).ToList();
         Assert.Equal(2, cookCalls.Count);
 
@@ -1192,27 +1135,6 @@ public sealed class CookRecipeTests
 
         var lineRefs = cookCalls.Select(c => c.SourceLineRef).Distinct().ToList();
         Assert.Equal(2, lineRefs.Count); // two different sourceLineRef tokens
-    }
-
-    /// <summary>
-    /// Verifies that an OperationCanceledException from the reconciliation sweep propagates out
-    /// of ExecuteAsync (a cancelled request should abort the whole cook, not silently continue).
-    /// </summary>
-    [Fact]
-    public async Task Cook_Aborts_When_Request_Cancelled_During_Reconciliation()
-    {
-        var h = BuildHarness();
-
-        // Wire the repository to throw OCE on ListWithPendingLinesAsync so cancellation
-        // propagates before any other work begins.
-        using var cts = new CancellationTokenSource();
-        h.CookEvents.OnListWithPendingLines = _ => throw new OperationCanceledException(cts.Token);
-
-        var (recipe, _, _) = BuildTrackedRecipe(h);
-        var command = new CookRecipeCommand(recipe.Id, DesiredServings: 4, _userId, Resolutions: []);
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => h.Service.ExecuteAsync(command));
     }
 
     // ── Recipe composition: cooking with inclusions (recipe-composition.md §6, plantry-fqb0.4) ────
@@ -1469,14 +1391,6 @@ internal sealed class FakeCookEventRepository : ICookEventRepository
     /// </summary>
     public Action? OnSaveChanges { get; set; }
 
-    /// <summary>
-    /// Optional factory invoked instead of the default implementation of
-    /// <see cref="ListWithPendingLinesAsync"/>. Used in opportunistic-sweep tests (292c) to
-    /// inject failures (throw an exception) or a cancelled token.
-    /// When set, the real list logic is bypassed entirely.
-    /// </summary>
-    public Func<CancellationToken, Task<IReadOnlyList<CookEvent>>>? OnListWithPendingLines { get; set; }
-
     public Task AddAsync(CookEvent cookEvent, CancellationToken ct = default)
     {
         Items.Add(cookEvent);
@@ -1489,8 +1403,6 @@ internal sealed class FakeCookEventRepository : ICookEventRepository
 
     public Task<IReadOnlyList<CookEvent>> ListWithPendingLinesAsync(CancellationToken ct = default)
     {
-        if (OnListWithPendingLines is not null)
-            return OnListWithPendingLines(ct);
         return Task.FromResult<IReadOnlyList<CookEvent>>(Items
             .Where(e => e.ConsumeLines.Any(l => l.Status == CookConsumeLineStatus.Pending)
                 || e.ProduceLines.Any(p => p.Status == CookProduceLineStatus.Pending))
@@ -1557,7 +1469,7 @@ internal sealed class FakeInventoryConsumer : IInventoryConsumer
         _shortfalls[productId] = shortfall;
 
     /// <summary>
-    /// Configures the fake to throw <see cref="InvalidOperationException"/> for
+    /// Configures the fake to throw <see cref="MissingStockException"/> for
     /// <paramref name="productId"/> — simulating the no-stock-record case (see
     /// IInventoryConsumer.cs contract: throws when product has no stock record at all).
     /// </summary>
@@ -1587,7 +1499,7 @@ internal sealed class FakeInventoryConsumer : IInventoryConsumer
         OnConsumeAsync?.Invoke();
 
         if (_noStockThrows.Contains(productId))
-            throw new InvalidOperationException($"No stock record for product {productId}.");
+            throw new MissingStockException($"No stock record for product {productId}.");
 
         if (_unitGapThrows.Contains(productId))
             throw new DeferredUnitGapException($"No conversion bridges the unit gap for product {productId}.");
@@ -1611,7 +1523,7 @@ internal sealed class FakeInventoryProducer : IInventoryProducer
     public Action? OnProduceAsync { get; set; }
 
     /// <summary>
-    /// Configures the fake to throw <see cref="InvalidOperationException"/> for
+    /// Configures the fake to throw <see cref="YieldRejectedException"/> for
     /// <paramref name="productId"/> — simulating an unrecordable add (unknown product / no location).
     /// </summary>
     public void ThrowFail(Guid productId) => _failThrows.Add(productId);
@@ -1624,7 +1536,7 @@ internal sealed class FakeInventoryProducer : IInventoryProducer
         OnProduceAsync?.Invoke();
 
         if (_failThrows.Contains(productId))
-            throw new InvalidOperationException($"Produce failed for product {productId}.");
+            throw new YieldRejectedException($"Produce failed for product {productId}.");
 
         Calls.Add(new ProduceCall(productId, quantity, unitId, expiryDate, reason, cookEventId, userId, sourceLineRef));
         return Task.CompletedTask;

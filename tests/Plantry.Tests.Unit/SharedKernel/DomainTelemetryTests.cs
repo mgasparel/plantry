@@ -128,7 +128,7 @@ public sealed class DomainTelemetryTests
             new MetricsTestReviewReferenceDataProvider(),
             new MetricsTestSeedConversionPort(),
             clock, new MetricsTestTenantContext(household),
-            NullLogger<CommitSessionCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
 
         var before = meter.Read("plantry.intake.sessions_committed");
         await cmd.ExecuteAsync();
@@ -159,7 +159,7 @@ public sealed class DomainTelemetryTests
             new MetricsTestReviewReferenceDataProvider(),
             new MetricsTestSeedConversionPort(),
             clock, new MetricsTestTenantContext(household),
-            NullLogger<CommitSessionCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
 
         var before = meter.Read("plantry.intake.sessions_committed");
         await cmd.ExecuteAsync();
@@ -375,7 +375,6 @@ public sealed class DomainTelemetryTests
         var products = new MetricsTestCatalogProductReader();
         var tenant = new MetricsTestTenantContext(household);
         var lineDriver = new CookLineDriver(consumer, producer);
-        var reconciler = new ReconcilePendingCooks(cookEvents, lineDriver, tenant, NullLogger<ReconcilePendingCooks>.Instance);
         var deferredUnitGaps = new ApplyDeferredUnitGaps(cookEvents, consumer, tenant, NullLogger<ApplyDeferredUnitGaps>.Instance);
 
         products.AddTracked(productId, unitId);
@@ -385,7 +384,7 @@ public sealed class DomainTelemetryTests
         recipes.Items.Add(recipe);
 
         var expansion = new RecipeExpansionService(recipes);
-        var service = new CookRecipe(recipes, cookEvents, lineDriver, products, new MetricsTestCatalogWriter(), expansion, clock, tenant, reconciler,
+        var service = new CookRecipe(recipes, cookEvents, lineDriver, products, new MetricsTestCatalogWriter(), expansion, clock, tenant, new InlineTransaction(),
             deferredUnitGaps, NullLogger<CookRecipe>.Instance);
 
         var before = meter.Read("plantry.recipes.cooked");
@@ -411,11 +410,10 @@ public sealed class DomainTelemetryTests
         var products = new MetricsTestCatalogProductReader();
         var tenant = new MetricsTestTenantContext(household);
         var lineDriver = new CookLineDriver(consumer, producer);
-        var reconciler = new ReconcilePendingCooks(cookEvents, lineDriver, tenant, NullLogger<ReconcilePendingCooks>.Instance);
         var deferredUnitGaps = new ApplyDeferredUnitGaps(cookEvents, consumer, tenant, NullLogger<ApplyDeferredUnitGaps>.Instance);
 
         var expansion = new RecipeExpansionService(recipes);
-        var service = new CookRecipe(recipes, cookEvents, lineDriver, products, new MetricsTestCatalogWriter(), expansion, clock, tenant, reconciler,
+        var service = new CookRecipe(recipes, cookEvents, lineDriver, products, new MetricsTestCatalogWriter(), expansion, clock, tenant, new InlineTransaction(),
             deferredUnitGaps, NullLogger<CookRecipe>.Instance);
 
         var before = meter.Read("plantry.recipes.cooked");

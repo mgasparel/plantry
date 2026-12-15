@@ -11,7 +11,7 @@ namespace Plantry.Intake.Application;
 /// Detail "Amend" action posts here to fix a committed receipt line's quantity after the fact, without
 /// touching the append-only stock journal in place (ADR-011).
 ///
-/// <para><b>Ordering mirrors <c>CommitSessionCommand.CommitLineAsync</c> (ADR-010 resumability):</b> amend
+/// <para><b>Amendment ordering:</b> amend
 /// stock (Inventory) → supersede price (Pricing, only when it is actually fed by the corrected quantity,
 /// A8) → <see cref="ImportLine.MarkAmended"/> → save. Each step is idempotent under retry (A10): a
 /// zero-delta stock amend is a no-op success (<c>ProductStock.AmendPurchase</c>'s own delta-zero guard),

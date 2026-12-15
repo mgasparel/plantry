@@ -23,6 +23,10 @@ public sealed record ImportLineProvenanceRow(
 
 public interface IImportSessionRepository
 {
+    /// <summary>Serialize commits and read the current review after acquiring the session lock.</summary>
+    Task<ImportSession?> FindForCommitAsync(HouseholdId household, ImportSessionId id, CancellationToken ct) =>
+        FindAsync(id, ct);
+
     Task AddAsync(ImportSession session, CancellationToken ct = default);
     Task AddReceiptAsync(ImportReceipt receipt, CancellationToken ct = default);
     Task<ImportSession?> FindAsync(ImportSessionId sessionId, CancellationToken ct = default);

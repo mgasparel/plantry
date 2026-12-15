@@ -34,7 +34,7 @@ namespace Plantry.Recipes.Application;
 /// <item><see cref="DeferredUnitGapException"/> → left <see cref="CookConsumeLineStatus.DeferredUnitGap"/>:
 /// the conversion that landed did not bridge THIS pair (e.g. a different unit pair), so the line keeps
 /// waiting for the right factor.</item>
-/// <item><see cref="InvalidOperationException"/> (no stock record now) → <see cref="CookConsumeLine.MarkShorted"/>:
+/// <item><see cref="MissingStockException"/> (no stock record now) → <see cref="CookConsumeLine.MarkShorted"/>:
 /// the product's stock was fully removed since the cook, so the owed consume can never apply. Terminal —
 /// consistent with <c>ReconcilePendingCooks</c>' no-stock handling.</item>
 /// </list>
@@ -104,7 +104,7 @@ public sealed class ApplyDeferredUnitGaps(
                         "Deferred unit-gap line {LineId} for cook {CookEventId} still unbridged after a conversion landed for product {ProductId}.",
                         line.Id.Value, cookEvent.Id.Value, line.ProductId);
                 }
-                catch (InvalidOperationException)
+                catch (MissingStockException)
                 {
                     // The product's stock record is gone since the cook — the owed consume can never apply.
                     logger.LogWarning(

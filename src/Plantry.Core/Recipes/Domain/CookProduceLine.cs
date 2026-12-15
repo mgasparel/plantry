@@ -8,7 +8,7 @@ namespace Plantry.Recipes.Domain;
 /// the produce counterpart to <see cref="CookConsumeLine"/>. Persisted in
 /// <c>recipes.cook_produce_line</c> as the durable record of what a cook intended to STORE as leftover
 /// or prepped stock. Created in <see cref="CookProduceLineStatus.Pending"/> before any inventory call
-/// runs (anchor-first, joining the 292b protocol), then transitioned to
+/// runs, then transitioned to
 /// <see cref="CookProduceLineStatus.Applied"/> or <see cref="CookProduceLineStatus.Failed"/> after
 /// <c>IInventoryProducer.ProduceAsync</c> returns.
 /// <para>

@@ -73,11 +73,8 @@ public sealed record ManualPurchaseLineInput(
 /// a wrong or garbage label (a bogus "Unknown product" <see cref="ImportLine.ReceiptText"/>, or a misattributed
 /// store) rather than simply failing.</para>
 ///
-/// <para><b>Failure semantics.</b> A single submit, so a mid-commit failure leaves a <c>Ready</c> session with
-/// some lines already committed — resumable by <see cref="CommitSessionCommand"/>'s own design, but with no
-/// manual resume surface (accepted per the parent design). The session stays visible in Intake history either
-/// way; <see cref="ExecuteAsync"/> enriches <see cref="CommitSessionCommand"/>'s error with how many of the
-/// typed lines actually committed before the failure, rather than surfacing a bare "commit failed".</para>
+/// <para>The reviewed session is staged before the atomic purchase. A failed purchase
+/// leaves it Ready in history without any committed lines.</para>
 /// </summary>
 public sealed class LogManualPurchaseCommand(
     Guid userId,
@@ -94,6 +91,7 @@ public sealed class LogManualPurchaseCommand(
     ISeedConversionPort seedConversion,
     IClock clock,
     ITenantContext tenant,
+    ICommandTransaction transaction,
     ILogger<CommitSessionCommand> commitLogger,
     ILogger<LogManualPurchaseCommand>? logger = null)
 {
@@ -177,15 +175,14 @@ public sealed class LogManualPurchaseCommand(
 
         var commitResult = await new CommitSessionCommand(
             session.Id, sessions, createProduct, addStock, recordPrice, ensureStore,
-            referenceData, seedConversion, clock, tenant, commitLogger).ExecuteAsync(ct);
+            referenceData, seedConversion, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
 
         if (commitResult.IsFailure)
         {
-            logger?.LogWarning(
-                "Manual purchase commit failed for import session {SessionId}: {ErrorCode} ({CommittedLines} of {TotalLines} line(s) committed).",
-                session.Id.Value, commitResult.Error.Code,
-                session.Lines.Count(l => l.Status == LineStatus.Committed), session.Lines.Count);
-            return DescribePartialCommit(session, commitResult.Error);
+            logger?.LogWarning("Manual purchase commit failed for import session {SessionId}: {ErrorCode}.",
+                session.Id.Value, commitResult.Error.Code);
+            return Error.Custom(commitResult.Error.Code,
+                $"{commitResult.Error.Description} No lines were committed — the session remains in Intake history.");
         }
 
         logger?.LogInformation(
@@ -234,24 +231,5 @@ public sealed class LogManualPurchaseCommand(
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Enriches <see cref="CommitSessionCommand"/>'s error with how many of the typed lines actually
-    /// committed before the failure (the acceptance requirement: name what did commit, never a bare "commit
-    /// failed"). Reads <paramref name="session"/>'s own line statuses — the same tracked instance
-    /// <see cref="CommitSessionCommand"/> mutated via the shared <see cref="IImportSessionRepository"/> — so
-    /// this reflects the true post-failure state, not a stale in-memory guess. The session itself remains
-    /// <c>Ready</c> and stays visible in Intake history either way (unchanged <see cref="CommitSessionCommand"/>
-    /// behaviour).
-    /// </summary>
-    private static Error DescribePartialCommit(ImportSession session, Error commitError)
-    {
-        var committed = session.Lines.Count(l => l.Status == LineStatus.Committed);
-        var total = session.Lines.Count;
-        var detail = committed > 0
-            ? $"{commitError.Description} {committed} of {total} line(s) were committed before the failure — the rest are still pending in this session, which remains in Intake history."
-            : $"{commitError.Description} No lines were committed — the session remains in Intake history.";
-        return Error.Custom(commitError.Code, detail);
     }
 }

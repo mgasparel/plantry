@@ -9,11 +9,8 @@ namespace Plantry.Recipes.Domain;
 /// <c>Consume</c> stamps on the resulting journal rows. The <c>recipe_id</c> FK is <c>ON DELETE RESTRICT</c> —
 /// safe because a cooked recipe is soft-deleted, never physically removed.
 /// <para>
-/// Created via <see cref="Record"/>. Child <see cref="ConsumeLines"/> are added via
-/// <see cref="AddConsumeLine"/> during the anchor-first persist step (292b): all lines start
-/// <see cref="CookConsumeLineStatus.Pending"/> and are committed before any inventory call runs.
-/// After each consume the caller marks the line <see cref="CookConsumeLineStatus.Applied"/> or
-/// <see cref="CookConsumeLineStatus.Shorted"/> via the line's own mutators, then commits again.
+/// Lines start Pending in memory. The cook saves resolved lines, the event and stock changes
+/// together. Only interrupted legacy cooks can have durable Pending lines.
 /// </para>
 /// </summary>
 public sealed class CookEvent : AggregateRoot<CookEventId>
@@ -40,10 +37,7 @@ public sealed class CookEvent : AggregateRoot<CookEventId>
     private readonly List<CookConsumeLine> _lines = [];
 
     /// <summary>
-    /// The planned consume operations for this cook. Committed in
-    /// <see cref="CookConsumeLineStatus.Pending"/> before any inventory call; each line
-    /// transitions to <see cref="CookConsumeLineStatus.Applied"/> or
-    /// <see cref="CookConsumeLineStatus.Shorted"/> after its inventory call returns.
+    /// Ingredient deductions, including shortfalls and deferred unit gaps.
     /// </summary>
     public IReadOnlyList<CookConsumeLine> ConsumeLines => _lines.AsReadOnly();
 
@@ -51,11 +45,7 @@ public sealed class CookEvent : AggregateRoot<CookEventId>
     private readonly List<CookProduceLine> _produceLines = [];
 
     /// <summary>
-    /// The planned yield-on-cook inventory ADDs for this cook (plantry-854a). Committed in
-    /// <see cref="CookProduceLineStatus.Pending"/> in the same anchor-first commit as the consume
-    /// lines, before any inventory call; each transitions to <see cref="CookProduceLineStatus.Applied"/>
-    /// or <see cref="CookProduceLineStatus.Failed"/> after its inventory add returns. Empty for a cook
-    /// of a recipe with no yield, or when the user stored nothing.
+    /// Stores of leftover stock, empty when the user stored nothing.
     /// </summary>
     public IReadOnlyList<CookProduceLine> ProduceLines => _produceLines.AsReadOnly();
 
@@ -119,8 +109,7 @@ public sealed class CookEvent : AggregateRoot<CookEventId>
 
     /// <summary>
     /// Appends a planned consume line in <see cref="CookConsumeLineStatus.Pending"/> state
-    /// (292b anchor-first step). Called by <c>CookRecipe</c> before the first
-    /// <c>SaveChangesAsync</c> — all lines are committed together with the root.
+    /// before applying the inventory operation.
     /// </summary>
     /// <param name="ingredientId">
     /// The ingredient this line resolves (soft-ref, DM-3). The <c>sourceLineRef</c> idempotency
@@ -154,10 +143,7 @@ public sealed class CookEvent : AggregateRoot<CookEventId>
 
     /// <summary>
     /// Appends a planned yield-on-cook produce line in <see cref="CookProduceLineStatus.Pending"/> state
-    /// (plantry-854a). Called by <c>CookRecipe</c> before the anchor <c>SaveChangesAsync</c> so the
-    /// intended inventory ADD is durable before the produce call runs — reconcilable on interruption
-    /// exactly like a consume line. The <c>sourceLineRef</c> idempotency token on the produce call is the
-    /// returned line's own <see cref="CookProduceLine.Id"/>.
+    /// before applying the inventory operation. The journal token is the line's own ID.
     /// </summary>
     /// <param name="productId">The yield product to store (soft-ref, DM-3).</param>
     /// <param name="quantity">The stored quantity (must be &gt; 0 — the caller skips a zero store).</param>

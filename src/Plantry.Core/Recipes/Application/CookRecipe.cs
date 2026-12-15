@@ -7,33 +7,8 @@ using Plantry.SharedKernel.Tenancy;
 namespace Plantry.Recipes.Application;
 
 /// <summary>
-/// Application service that drives the J4 Cook-a-Recipe flow (recipes-domain-model.md §7).
-/// <para>
-/// Flow (anchor-first, plantry-292b):
-/// <list type="number">
-/// <item>Opportunistic reconciliation sweep (292c): re-drives any Pending lines from interrupted
-/// prior cooks before starting the new cook, so stale Pending lines are cleared at the earliest
-/// opportunity without needing a background poller (ADR-010).</item>
-/// <item>Applies <c>ServingsScale = desiredServings / recipe.DefaultServings</c> to each ingredient's
-/// required quantity.</item>
-/// <item>Accepts caller-supplied <see cref="IngredientResolution"/>[] — the Variant Disambiguation
-/// Picker output (C7/C11). Each resolution maps one recipe ingredient to one or more variant
-/// allocations (<c>variantProductId, quantity, unitId</c>). When no resolution is supplied for an
-/// ingredient, default auto-selection (C7) is applied: the ingredient's own product is used with
-/// its scaled quantity.</item>
-/// <item>Mints the <see cref="CookEvent"/> and adds all planned <see cref="CookConsumeLine"/>
-/// children in <see cref="CookConsumeLineStatus.Pending"/> state.</item>
-/// <item>Persists the <see cref="CookEvent"/> + its Pending lines in ONE Recipes transaction
-/// (the anchor commit) — before any Inventory consume call runs (292b L2).</item>
-/// <item>For each Pending line: calls <see cref="IInventoryConsumer.ConsumeAsync"/>; marks the
-/// line <see cref="CookConsumeLineStatus.Applied"/> (with any shortfall) on success,
-/// <see cref="CookConsumeLineStatus.DeferredUnitGap"/> on <see cref="DeferredUnitGapException"/>
-/// (no conversion bridges the unit gap — owed until a conversion lands, plantry-qll2.6), or
-/// <see cref="CookConsumeLineStatus.Shorted"/> on <see cref="InvalidOperationException"/>
-/// (no-stock). Persists the updated statuses in a second Recipes transaction.</item>
-/// <item>Skips untracked staples entirely (C12).</item>
-/// </list>
-/// </para>
+/// Applies the recipe yield, stock changes, journal and completed cook event atomically.
+/// Known shortfalls and unresolvable unit conversions are recorded as line outcomes.
 /// </summary>
 public sealed class CookRecipe(
     IRecipeRepository recipes,
@@ -44,12 +19,26 @@ public sealed class CookRecipe(
     RecipeExpansionService expansion,
     IClock clock,
     ITenantContext tenant,
-    ReconcilePendingCooks reconciler,
+    ICommandTransaction transaction,
     ApplyDeferredUnitGaps deferredUnitGaps,
     ILogger<CookRecipe> logger,
     Plantry.Pantry.Application.IHouseholdDefaultProducedCategoryReader? producedCategory = null)
 {
     public async Task<CookRecipeResult> ExecuteAsync(CookRecipeCommand command, CancellationToken ct = default)
+    {
+        var result = await transaction.RunAsync(token => CookAsync(command, token), ct);
+        if (result is CookRecipeResult.Cooked cooked)
+        {
+            DomainTelemetry.RecipesCooked.Add(1);
+            logger.LogInformation(
+                "Recipe cooked. CookEventId: {CookEventId}, RecipeId: {RecipeId}, Servings: {Servings}, Lines: {LineCount}, Shorted: {ShortedCount}, AdHocAdded: {AdHocAdded}.",
+                cooked.CookEventId.Value, command.RecipeId.Value, cooked.ServingsCooked, cooked.LineResults.Count,
+                cooked.LineResults.Count(l => l.ShortfallAmount == l.RequestedQuantity), command.AdHocLines?.Count ?? 0);
+        }
+        return result;
+    }
+
+    private async Task<CookRecipeResult> CookAsync(CookRecipeCommand command, CancellationToken ct)
     {
         if (tenant.HouseholdId is not { } householdGuid)
         {
@@ -57,10 +46,6 @@ public sealed class CookRecipe(
             return new CookRecipeResult.Invalid(Error.Unauthorized);
         }
         var household = HouseholdId.From(householdGuid);
-
-        // Opportunistic reconciliation sweep (292c): re-drive any Pending lines from interrupted prior
-        // cooks before this one. Best-effort — see TrySweepPendingCooksAsync.
-        await TrySweepPendingCooksAsync(ct);
 
         if (command.DesiredServings < 1)
         {
@@ -116,10 +101,8 @@ public sealed class CookRecipe(
 
         var catalogSummaries = await products.ResolveSummariesAsync(allCandidateIds.ToList(), ct);
 
-        // Opportunistic deferred unit-gap self-heal (plantry-qll2.6): retro-apply any DeferredUnitGap
-        // consume lines whose product is in this cook's candidate set. Best-effort — see
-        // TryHealDeferredUnitGapsAsync.
-        await TryHealDeferredUnitGapsAsync(allCandidateIds, command.RecipeId, ct);
+        // Previously owed deductions must precede the new deductions. Both roll back on failure.
+        await deferredUnitGaps.ExecuteAsync(allCandidateIds, ct);
 
         // ── Mint CookEvent up-front — its Id is the sourceRef on every consume ───
         var cookEventResult = CookEvent.Record(
@@ -145,25 +128,13 @@ public sealed class CookRecipe(
         var consumeTargets = CookConsumePlanner.Plan(
             expandedLines, command.Resolutions, adHocLines, catalogSummaries, scale);
 
-        // ── Anchor-first: add all consume lines as Pending, then commit (292b) ───
-        // Stage the CookEvent and all Pending CookConsumeLines in a single Recipes
-        // transaction BEFORE any inventory call runs. If the process dies mid-cook,
-        // a reconciler (292c) can detect Pending lines and re-drive them idempotently
-        // via the sourceLineRef token (292a).
+        // The event and line IDs are generated in memory, so stock provenance needs no early save.
         foreach (var target in consumeTargets)
             cookEvent.AddConsumeLine(
                 target.IngredientId.Value, target.ProductId, target.Quantity, target.UnitId, target.SourceRecipeId);
 
-        // ── Just-in-time yield-product resolution (plantry-iejb) ──────────────────
-        // The leftovers block now renders for every recipe, not just ones with a declared yield
-        // (recipe-composition.md §9 extension). When the recipe already declares a yield, its product/
-        // unit are used unchanged (854a, untouched below). When it does not, and the user is storing a
-        // positive quantity, resolve — and persist onto the recipe via SetYield so future cooks skip the
-        // prompt (Y1) — either the existing product the user picked or a freshly minted
-        // "«Recipe» (leftovers)" tracked product (unit = the household's serving unit, "srv"). Resolution
-        // failure never blocks the cook (C8/R9 mirror): nothing is persisted, and the produce line staged
-        // below carries Guid.Empty when nothing resolved — Inventory's own unknown-product check
-        // (Catalog.UnknownProduct) then marks it Failed exactly like today's unknown-yield-product path.
+        // A user storing leftovers can pick an existing tracked product or ask us to create one.
+        // Only expected selection errors are tolerated. Infrastructure failures abort the cook.
         var resolvedYieldProductId = recipe.YieldProductId;
         var resolvedYieldUnitId = recipe.YieldUnitId;
 
@@ -204,27 +175,14 @@ public sealed class CookRecipe(
                     var leftoverName = $"{recipe.Name} (leftovers)";
                     var units = await products.ListUnitsAsync(ct);
                     var countUnit = units.FirstOrDefault(u => u.Code == "srv")
-                        ?? throw new InvalidOperationException("No serving unit available for the leftovers product.");
+                        ?? throw new YieldRejectedException("No serving unit available for the leftovers product.");
 
                     var matches = await products.SearchAsync(leftoverName, ct);
                     var match = matches.FirstOrDefault(m =>
                         m.TrackStock && string.Equals(m.Name, leftoverName, StringComparison.OrdinalIgnoreCase));
-                    Guid? categoryId = null;
-                    if (producedCategory is not null)
-                    {
-                        try
-                        {
-                            categoryId = await producedCategory.GetDefaultProducedCategoryIdAsync(ct);
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            // Category settings are optional metadata. A stale or unavailable setting
-                            // must never prevent cooking or creation of the leftovers product.
-                            logger.LogWarning(ex,
-                                "Cook {RecipeId}: produced-product category could not be resolved; creating an uncategorized product.",
-                                recipe.Id.Value);
-                        }
-                    }
+                    var categoryId = producedCategory is null || match is not null
+                        ? null
+                        : await producedCategory.GetDefaultProducedCategoryIdAsync(ct);
 
                     var newProductId = match?.Id
                         ?? await catalogWriter.CreateTrackedProductAsync(leftoverName, countUnit.Id, categoryId, isProduced: true, ct: ct);
@@ -236,7 +194,7 @@ public sealed class CookRecipe(
                         resolvedYieldUnitId = countUnit.Id;
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (YieldRejectedException ex)
                 {
                     logger.LogWarning(ex,
                         "Cook {RecipeId}: just-in-time yield-product creation failed; leftovers recorded Failed this cook.",
@@ -245,36 +203,13 @@ public sealed class CookRecipe(
             }
         }
 
-        // ── Yield-on-cook produce line (plantry-854a, recipe-composition.md §9) ──
-        // A positive stored quantity always stages a Pending produce line in THIS anchor commit — before
-        // the produce call runs — so it is reconcilable on interruption exactly like a consume line
-        // (292b). An unresolved product (declaration/creation/pick all absent or failed above) stages
-        // Guid.Empty, which Inventory's AddStockCommand rejects as Catalog.UnknownProduct — the line is
-        // then driven to Failed by the same tolerant mapping every other unknown-yield-product case uses.
-        // Storing 0 adds nothing (no line staged at all).
-        var storeYield = command.StoredYieldQuantity > 0m;
-        if (storeYield)
+        // An invalid yield selection is recorded as a failed produce line, without adding stock.
+        if (command.StoredYieldQuantity > 0m)
             cookEvent.AddProduceLine(
                 resolvedYieldProductId ?? Guid.Empty,
                 command.StoredYieldQuantity,
                 resolvedYieldUnitId ?? Guid.Empty,
                 command.StoredYieldExpiry);
-
-        // Blessed multi-aggregate co-commit (plantry-kw52, ADR-010): when the just-in-time yield
-        // resolution above called recipe.SetYield(...) (:182/:216), that Recipe-aggregate mutation is
-        // still tracked, unsaved, on this same scoped PlantryDbContext (recipes/cookEvents share one
-        // context, ctor above). The SaveChangesAsync below therefore flushes BOTH the Recipe (SetYield)
-        // and this CookEvent anchor in ONE transaction. This is intentional, not an oversight: it is
-        // part of the sanctioned cook-orchestration fan-out ADR-010 names, not the "each downstream call
-        // is its own transaction" case (that clause governs the Inventory/Shopping calls AFTER this
-        // anchor, not the anchor commit itself — see ADR-010's Recipes aggregate bullet and its
-        // 2026-07-25 amendment). No invariant spans Recipe and CookEvent, so atomicity is strictly
-        // desirable here: splitting SetYield into its own prior transaction would let a yield-product
-        // mapping persist for a cook that then fails to anchor (recorded a yield for a cook that never
-        // happened), while splitting it after would let the anchor commit while SetYield fails
-        // (cook happened, yield forgotten). One flush guarantees both are durable together or not at all.
-        await cookEvents.AddAsync(cookEvent, ct);
-        await cookEvents.SaveChangesAsync(ct); // ← anchor commit: CookEvent + Pending consume & produce lines are durable
 
         // ── Execute consumes; transition each line to Applied or Shorted ─────────
         var lineResults = new List<CookLineResult>();
@@ -296,84 +231,18 @@ public sealed class CookRecipe(
                 outcome.ShortfallUnitId));
         }
 
-        // Persist the line status transitions (Applied / Shorted) — second Recipes commit.
+        foreach (var produceLine in cookEvent.ProduceLines)
+        {
+            var outcome = await lineDriver.DriveProduceAsync(produceLine, cookEvent.Id.Value, command.UserId, ct);
+            if (outcome.Status == CookProduceDriveStatus.Failed)
+                logger.LogWarning(outcome.Failure,
+                    "Yield produce failed for cook {CookEventId}, product {ProductId} — recorded Failed; cook proceeds.",
+                    cookEvent.Id.Value, produceLine.ProductId);
+        }
+
+        await cookEvents.AddAsync(cookEvent, ct);
         await cookEvents.SaveChangesAsync(ct);
-
-        // ── Execute produces; transition each produce line to Applied or Failed (854a) ──
-        // Mirrors the consume loop above: each Pending produce line drives one inventory ADD via
-        // IInventoryProducer, idempotent through its sourceLineRef token (the line's own Id). A produce
-        // that cannot be recorded (unknown product / cannot hold stock / no location) is marked Failed and
-        // the cook proceeds — a stored yield never blocks the cook, mirroring shortfall tolerance (C8/R9).
-        if (cookEvent.ProduceLines.Count > 0)
-        {
-            foreach (var produceLine in cookEvent.ProduceLines)
-            {
-                // Same driver-owned mapping as the consume loop (plantry-dq16): CookLineDriver drives the
-                // produce and marks the line Applied/Failed; this loop owns only how loudly to log a failure.
-                var outcome = await lineDriver.DriveProduceAsync(
-                    produceLine, cookEvent.Id.Value, command.UserId, ct);
-
-                if (outcome.Status == CookProduceDriveStatus.Failed)
-                    // Logged at Warning so a systematically failing produce is visible without failing the
-                    // whole cook — a stored yield never blocks the cook (mirrors shortfall tolerance, C8/R9).
-                    logger.LogWarning(outcome.Failure,
-                        "Yield produce failed for cook {CookEventId}, product {ProductId} — recorded Failed; cook proceeds.",
-                        cookEvent.Id.Value, produceLine.ProductId);
-            }
-
-            // Persist the produce line status transitions — third Recipes commit.
-            await cookEvents.SaveChangesAsync(ct);
-        }
-
-        DomainTelemetry.RecipesCooked.Add(1);
-
-        var shortedCount = lineResults.Count(l => l.ShortfallAmount == l.RequestedQuantity);
-        logger.LogInformation(
-            "Recipe cooked. CookEventId: {CookEventId}, RecipeId: {RecipeId}, Servings: {Servings}, Lines: {LineCount}, Shorted: {ShortedCount}, AdHocAdded: {AdHocAdded}.",
-            cookEvent.Id.Value, recipe.Id.Value, servingsCooked, lineResults.Count, shortedCount, adHocLines.Count);
-
         return new CookRecipeResult.Cooked(cookEvent.Id, servingsCooked, lineResults);
-    }
-
-    /// <summary>
-    /// Opportunistic reconciliation sweep (292c): re-drives any Pending consume lines from interrupted
-    /// prior cooks before starting a new cook, so stale Pending lines clear at the earliest opportunity
-    /// without a background poller (ADR-010). No-op when nothing is pending. Best-effort — non-cancellation
-    /// failures are swallowed so a stuck reconciliation never blocks the new cook.
-    /// <see cref="OperationCanceledException"/> propagates: if the request is cancelled there is no point
-    /// continuing the new cook either.
-    /// </summary>
-    private async Task TrySweepPendingCooksAsync(CancellationToken ct)
-    {
-        try { await reconciler.ExecuteAsync(ct); }
-        catch (OperationCanceledException) { throw; }
-        catch { /* reconciliation is best-effort; do not block the new cook */ }
-    }
-
-    /// <summary>
-    /// Opportunistic deferred unit-gap self-heal (plantry-qll2.6): retro-applies any DeferredUnitGap consume
-    /// lines from prior cooks whose product is in <paramref name="candidateProductIds"/> — a conversion for
-    /// the pair may have landed since (AI-seeded or user-entered) without the application trigger
-    /// firing (e.g. a failed background step). This is the self-healing net (ADR-014 "recoverable from
-    /// durable state"): any missed trigger settles on the next cook that touches the product. Best-effort —
-    /// a failure here must never block the new cook; <see cref="OperationCanceledException"/> still propagates.
-    /// </summary>
-    private async Task TryHealDeferredUnitGapsAsync(
-        IReadOnlyCollection<Guid> candidateProductIds, RecipeId recipeId, CancellationToken ct)
-    {
-        if (candidateProductIds.Count == 0)
-            return;
-
-        try { await deferredUnitGaps.ExecuteAsync(candidateProductIds, ct); }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            // Best-effort: never block the new cook. Logged (not swallowed silently) so a systematically
-            // failing self-heal — which would leave stock quietly diverging — is visible to operators.
-            logger.LogWarning(ex,
-                "Opportunistic deferred unit-gap self-heal failed at cook entry for recipe {RecipeId}; a application trigger or the next cook recovers from durable state.",
-                recipeId.Value);
-        }
     }
 }
 
@@ -539,8 +408,9 @@ public sealed record VariantAllocation(
 /// <see cref="Cooked"/> on success (even when some lines have shortfalls — shortfalls never block
 /// the cook, C8/R9); <see cref="Invalid"/> for a validation failure that precluded any DB write.
 /// </summary>
-public abstract record CookRecipeResult
+public abstract record CookRecipeResult : IResultOutcome
 {
+    public bool IsFailure => this is Invalid;
     private CookRecipeResult() { }
 
     /// <summary>

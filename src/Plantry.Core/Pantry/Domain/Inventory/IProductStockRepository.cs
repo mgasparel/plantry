@@ -85,6 +85,9 @@ public interface IProductStockRepository
     /// </summary>
     Task<bool> TryAddAndSaveAsync(ProductStock stock, CancellationToken ct = default);
 
+    /// <summary>Defer stock telemetry until the enclosing command commits.</summary>
+    void AfterCommit(Action notify) => notify();
+
     Task SaveChangesAsync(CancellationToken ct = default);
 
     /// <summary>

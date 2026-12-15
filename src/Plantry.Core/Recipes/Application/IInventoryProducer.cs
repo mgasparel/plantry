@@ -16,7 +16,7 @@ public interface IInventoryProducer
     /// cook) never adds the lot twice — the produce counterpart to the consume idempotency guarantee
     /// (plantry-292a / plantry-fks).
     ///
-    /// Throws <see cref="InvalidOperationException"/> when the add cannot be recorded (the product does not
+    /// Throws <see cref="YieldRejectedException"/> when the add cannot be recorded (the product does not
     /// exist, cannot hold stock, or no storage location is available) — the cook flow records the produce
     /// line <c>Failed</c> and proceeds.
     /// </summary>
@@ -41,3 +41,6 @@ public enum ProduceReason
     /// <summary>Yield stored while cooking a recipe (leftovers / batch prep).</summary>
     Recipe,
 }
+
+/// <summary>The chosen leftovers product or location is unavailable.</summary>
+public sealed class YieldRejectedException(string message) : InvalidOperationException(message);

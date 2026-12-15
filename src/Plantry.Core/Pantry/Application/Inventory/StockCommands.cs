@@ -223,7 +223,8 @@ public sealed class ConsumeStockCommand(
         var household = HouseholdId.From(householdId);
         var rule = await rules.FindAsync(household, productId, ct);
 
-        return await stocks.ExecuteInTransactionAsync(async innerCt =>
+        var low = false;
+        var result = await stocks.ExecuteInTransactionAsync(async innerCt =>
         {
             var stock = await stocks.FindForUpdateAsync(household, productId, innerCt);
             if (stock is null)
@@ -252,8 +253,6 @@ public sealed class ConsumeStockCommand(
 
             await stocks.SaveChangesAsync(innerCt);
 
-            DomainTelemetry.StockConsumed.Add(1);
-
             // Emit a low-stock event when the consume drops on-hand to or below the threshold.
             // Mirrors the InventoryQueryService read path (DisplayQuantity): convert active lots
             // to the product's display unit via IProductConversionProvider before looking up a
@@ -276,8 +275,7 @@ public sealed class ConsumeStockCommand(
             {
                 onHand = activeLots.Sum(e => e.Quantity);
             }
-            if (rule is not null && rule.IsRunningLow(onHand))
-                DomainTelemetry.LowStockEvents.Add(1);
+            low = rule is not null && rule.IsRunningLow(onHand);
 
             logger?.LogInformation(
                 "Stock consumed for product {ProductId}. Reason: {Reason}, SourceType: {SourceType}, Amount: {Amount}.",
@@ -285,6 +283,13 @@ public sealed class ConsumeStockCommand(
 
             return outcome;
         }, ct);
+        if (result.IsSuccess)
+            stocks.AfterCommit(() =>
+            {
+                DomainTelemetry.StockConsumed.Add(1);
+                if (low) DomainTelemetry.LowStockEvents.Add(1);
+            });
+        return result;
     }
 }
 
