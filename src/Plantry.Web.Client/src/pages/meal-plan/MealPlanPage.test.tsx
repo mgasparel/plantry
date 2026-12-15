@@ -86,6 +86,52 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('Meal plan', () => {
+  const cooked = {
+    ...dish, kind: 'recipe' as const, dishId: 'side', itemId: 'stew', name: 'Stew',
+    servings: 2, hasResolvedRecipeName: true, cookedAt: date, cookedAtLocalTime: '7:15 pm',
+  };
+  const enrichment = {
+    fulfillmentPercent: 100, totalCost: 4.35, costIsPartial: false, hasExpiringIngredients: true,
+  };
+
+  it('shows one cooked status with servings and local time even outside the cook window', async () => {
+    const past = { ...meal, isToday: false, showCookStrip: false, dishes: [cooked], enrichment };
+    setup({ ...base, cells: [{ ...cell, meals: [past] }] });
+    const card = await screen.findByRole('article');
+    expect(card.querySelector('img')).toHaveAttribute('src', bowl);
+    const view = within(card);
+    expect(view.getByText('Cooked')).toBeVisible();
+    expect(view.getByText('2 srv')).toBeVisible();
+    expect(view.getByText('7:15 pm')).toBeVisible();
+    expect(view.queryByText('Use soon')).toBeNull();
+    expect(view.queryByRole('link', { name: 'Cook' })).toBeNull();
+    expect(view.getByRole('link', { name: 'Stew' })).toHaveAttribute('href', '/recipes/stew');
+  });
+
+  it('restores unfinished actions and use-soon after undoing only the product dish', async () => {
+    const eaten = {
+      ...dish, cookedAt: date, cookedAtLocalTime: '7:22 pm', consumedQuantity: 100,
+      consumedUnitCode: 'g',
+    };
+    const finished = { ...meal, dishes: [cooked, eaten], enrichment };
+    const mixed = { ...meal, dishes: [cooked, dish], enrichment };
+    const fetch = setup({ ...base, cells: [{ ...cell, meals: [finished] }] });
+    const view = within(await screen.findByRole('article'));
+    expect(view.getByText('Cooked')).toBeVisible();
+    expect(view.getByText('Eaten')).toBeVisible();
+    expect(view.getByText('100 g')).toBeVisible();
+    expect(view.getByText('7:22 pm')).toBeVisible();
+    expect(view.queryByText('Use soon')).toBeNull();
+    fetch.mockResolvedValueOnce(Response.json({ ...base, cells: [{ ...cell, meals: [mixed] }] }));
+    fireEvent.click(view.getByRole('button', { name: 'Undo eat' }));
+    expect(await view.findByRole('button', { name: 'Eat' })).toBeEnabled();
+    expect(fetch.mock.calls[1]![0]).toContain('/meals/meal/dishes/rice/eat');
+    expect(fetch.mock.calls[1]![1].method).toBe('DELETE');
+    expect(view.getByText('Cooked')).toBeVisible();
+    expect(view.getByText('Use soon')).toBeVisible();
+    expect(view.queryByText('Eaten')).toBeNull();
+  });
+
   it('prefers a recipe cover over a product source photo and falls back when it fails', async () => {
     const dishes = [
       { ...dish, hasPhoto: true, photoRecipeId: 'source' },
@@ -437,7 +483,9 @@ describe('Meal plan', () => {
     fireEvent.click(screen.getByText('Confirm'));
     await screen.findByText('Undo eat');
     expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ quantity: 100 });
-    expect(screen.getByText('Eaten · 100 g')).toBeTruthy();
+    expect(screen.getByText('Eaten')).toBeVisible();
+    expect(screen.getByText('100 g')).toBeVisible();
+    expect(screen.queryByText('Cooked')).toBeNull();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Shop for week' }).hasAttribute('disabled')).toBe(
         true,
