@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="..\Plantry.Tests.Unit\SharedKernel\InlineTransaction.cs" Link="Infrastructure\InlineTransaction.cs" />
   </ItemGroup>
 
   <ItemGroup>

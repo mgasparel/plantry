@@ -8,6 +8,7 @@ using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
 using Plantry.Market.Application;
 using Plantry.Market.Domain;
+using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Web.Pantry;
@@ -82,6 +83,8 @@ public sealed class ReviewFragmentFactory : WebApplicationFactory<Program>
             // The repository is tenant-scoped via the same scoped ITenantContext the page uses.
             var referenceData = ReviewSessionFixture.ReferenceData();
 
+            services.RemoveAll<ICommandTransaction>();
+            services.AddScoped<ICommandTransaction, InlineTransaction>();
             services.RemoveAll<IImportSessionRepository>();
             services.AddScoped<IImportSessionRepository>(sp =>
                 new FakeImportSessionRepository(sp.GetRequiredService<ITenantContext>(), SessionA));

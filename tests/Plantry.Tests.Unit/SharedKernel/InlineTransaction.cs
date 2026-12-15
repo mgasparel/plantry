@@ -1,6 +1,6 @@
 using Plantry.SharedKernel;
 
-namespace Plantry.Tests.Unit;
+namespace Plantry.Tests;
 
 /// <summary>Only for in-memory ports. Rollback is exercised with PostgreSQL in integration tests.</summary>
 internal sealed class InlineTransaction : ICommandTransaction
