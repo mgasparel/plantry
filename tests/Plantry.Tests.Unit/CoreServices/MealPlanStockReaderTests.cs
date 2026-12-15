@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Planning.Services;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -21,7 +22,9 @@ public sealed class MealPlanStockReaderTests
 
     private static MealPlanStockReader Adapter(
         FakeProductStockRepository stocks, FakeCatalogReadFacade catalog, Guid? household) =>
-        new(stocks, catalog, new FakeConversionProvider(new IdentityQuantityConverter()), new FakeTenantContext(household));
+        new(new ProductAvailabilityQuery(new TestProductLots(stocks, catalog),
+            new FakeConversionProvider(new IdentityQuantityConverter()), new FakeTenantContext(household),
+            NullLogger<ProductAvailabilityQuery>.Instance));
 
     [Fact(DisplayName = "FindStockAsync returns null for a product unknown to Catalog")]
     public async Task Returns_Null_For_Unknown_Product()

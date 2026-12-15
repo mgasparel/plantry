@@ -51,7 +51,7 @@ public sealed class ProductRepository(PlantryDbContext db) : IProductRepository
         // translatable) rather than an IN over ParentProductId — Npgsql cannot build an array mapping
         // for the value-converted nullable FK, so `ParentProductId IN (...)` fails to translate. The
         // fulfillment DTO needs only ids/name/track_stock/units/archived flag — no Skus/Conversions.
-        return db.Products
+        return db.Products.AsNoTracking()
             .Where(p => idList.Contains(p.Id)
                      || db.Products.Any(parent => idList.Contains(parent.Id) && parent.Id == p.ParentProductId))
             .ToListAsync(ct);

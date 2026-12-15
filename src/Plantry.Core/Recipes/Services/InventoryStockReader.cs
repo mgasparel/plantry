@@ -1,103 +1,19 @@
 using Plantry.Pantry.Application;
-using Plantry.Pantry.Domain;
 using Plantry.Recipes.Application;
-using Plantry.SharedKernel;
-using Plantry.SharedKernel.Domain;
-using Plantry.SharedKernel.Tenancy;
-using RecipesProductStock = Plantry.Recipes.Application.ProductStock;
 
 namespace Plantry.Recipes.Services;
 
-public sealed class InventoryStockReader(
-    IProductStockRepository stocks,
-    ICatalogReadFacade catalog,
-    IProductConversionProvider conversions,
-    IClock clock,
-    ITenantContext tenant)
-    : IInventoryStockReader
+public sealed class InventoryStockReader(ProductAvailabilityQuery availability) : IInventoryStockReader
 {
-    public async Task<RecipesProductStock?> FindStockAsync(Guid productId, CancellationToken ct = default)
-    {
-        var batch = await FindStockBatchAsync([productId], ct);
-        return batch.GetValueOrDefault(productId);
-    }
+    public async Task<ProductStock?> FindStockAsync(Guid productId, CancellationToken ct = default)
+        => (await FindStockBatchAsync([productId], ct)).GetValueOrDefault(productId);
 
-    public async Task<IReadOnlyDictionary<Guid, RecipesProductStock>> FindStockBatchAsync(
+    public async Task<IReadOnlyDictionary<Guid, ProductStock>> FindStockBatchAsync(
         IReadOnlyList<Guid> productIds, CancellationToken ct = default)
     {
-        if (productIds.Count == 0)
-            return new Dictionary<Guid, RecipesProductStock>();
-
-        if (tenant.HouseholdId is not { } householdGuid)
-            return new Dictionary<Guid, RecipesProductStock>();
-
-        var householdId = HouseholdId.From(householdGuid);
-        var distinctIds = productIds.Distinct().ToList();
-        var wanted = new HashSet<Guid>(distinctIds);
-
-        // Load stock aggregates with lots for all household products, then filter.
-        // The RLS connection interceptor enforces household scoping at the DB level; the in-memory
-        // HouseholdId parameter mirrors the EF query filter — both must agree (ADR-008).
-        var allStock = await stocks.ListForHouseholdAsync(householdId, ct);
-        var relevantStock = allStock.Where(s => wanted.Contains(s.ProductId)).ToList();
-
-        if (relevantStock.Count == 0)
-            return new Dictionary<Guid, RecipesProductStock>();
-
-        // Load converters for all relevant products in a single batch call.
-        var stockProductIds = relevantStock.Select(s => s.ProductId).ToList();
-        var convertersByProduct = await conversions.ForProductsAsync(stockProductIds, ct);
-
-        // Load catalog info (for default unit id) for all relevant products in a single batch call
-        // (plantry-hbol) — FindManyAsync fetches products/units/categories/parents once each instead of
-        // fanning out a product+units+category+expiry-defaults round trip per product.
-        var catalogByProduct = await catalog.FindManyAsync(stockProductIds, ct);
-
-        var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
-        var result = new Dictionary<Guid, RecipesProductStock>(distinctIds.Count);
-
-        foreach (var productStock in relevantStock)
-        {
-            var activeLots = productStock.ActiveLotsFefo().ToList();
-            if (activeLots.Count == 0)
-                continue; // all lots depleted — no available stock
-
-            if (!catalogByProduct.TryGetValue(productStock.ProductId, out var catalogInfo))
-                continue; // product no longer in catalog — skip
-
-            var defaultUnitId = catalogInfo.DefaultUnitId;
-            var converter = convertersByProduct.TryGetValue(productStock.ProductId, out var c)
-                ? c
-                : await conversions.ForProductAsync(productStock.ProductId, ct);
-
-            // Aggregate quantity into the product's default unit (mirrors InventoryQueryService logic).
-            var total = 0m;
-            foreach (var lot in activeLots)
-            {
-                var converted = converter.Convert(lot.Quantity, lot.UnitId, defaultUnitId);
-                if (converted.IsSuccess)
-                    total += converted.Value;
-                // On conversion failure the lot contributes 0; honest degradation preferred over crash.
-            }
-
-            // Soonest expiry across active lots (null when no lot carries an expiry date).
-            DateOnly? soonestExpiry = activeLots
-                .Where(l => l.ExpiryDate.HasValue)
-                .Select(l => l.ExpiryDate!.Value)
-                .Cast<DateOnly?>()
-                .DefaultIfEmpty(null)
-                .Min();
-
-            result[productStock.ProductId] = new RecipesProductStock(
-                productStock.ProductId,
-                total,
-                defaultUnitId,
-                soonestExpiry,
-                activeLots
-                    .Select(l => new ActiveStockLot(l.Quantity, l.UnitId, l.ExpiryDate))
-                    .ToList());
-        }
-
-        return result;
+        var products = await availability.LoadAsync(productIds, ct);
+        return products.Where(p => p.Lots.Count > 0).ToDictionary(p => p.ProductId, p =>
+            new ProductStock(p.ProductId, p.Quantity, p.DefaultUnitId, p.SoonestExpiry,
+                p.Lots.Select(l => new ActiveStockLot(l.Quantity, l.UnitId, l.ExpiryDate)).ToList()));
     }
 }

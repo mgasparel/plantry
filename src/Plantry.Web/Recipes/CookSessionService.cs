@@ -35,7 +35,8 @@ public sealed class CookSessionService(
         // also yields each sub's ingredients pre-scaled by the expansion factor. On a defensive
         // expansion failure (missing sub / in-memory cycle — N4 prevents the latter at save) fall back
         // to the recipe's own direct ingredients so the page still renders rather than 500ing.
-        var expandResult = await expansion.ExpandAsync(recipe.Id, ct);
+        var graph = await expansion.LoadGraphAsync([recipe.Id], ct);
+        var expandResult = await expansion.ExpandAsync(recipe.Id, graph, ct);
         if (expandResult.IsFailure)
             logger.LogWarning(
                 "Cook page (GET) expansion failed for recipe {RecipeId}: {ErrorCode}. Falling back to the recipe direct ingredients; inclusion groups dropped.",
@@ -125,6 +126,8 @@ public sealed class CookSessionService(
             : new Dictionary<Guid, string>();
 
         var renderContext = new CookRenderContext(
+            unitConverter.ForProducts(allProductIds.Concat(variantIds)
+                .Concat(subCatalogById.Keys).Concat(subVariantIds)),
             catalogById, unitCodes, variantSummaries, variantDefaultUnits,
             stockById, stockUnitCodes,
             substitutionsByTarget, subCatalogById, subStockById, subVariantSummaries, subStockUnitCodes);
@@ -132,7 +135,7 @@ public sealed class CookSessionService(
         // Inclusion group metadata (sub name + effective servings) via a household-scoped walk of the
         // inclusion tree (recipe-composition.md §6, D2): effective servings = Inclusion.Servings × the
         // accumulated batch factor along the path × ServingsScale.
-        var groupMeta = await BuildInclusionGroupMetaAsync(recipe, desiredServings, ct);
+        var groupMeta = BuildInclusionGroupMeta(recipe, desiredServings, graph);
 
         // Build line views. Direct lines (empty path) render in the main card exactly as pre-composition;
         // inclusion lines are grouped under their path, in author (first-appearance) order.
@@ -336,7 +339,7 @@ public sealed class CookSessionService(
         {
             var candidates = await ComputeSubstituteCandidatesAsync(
                 line.ProductId, scaledQty.Value, line.UnitId.Value,
-                ctx.SubstitutionsByTarget, ctx.SubCatalogById, ctx.SubStockById, ct);
+                ctx.SubstitutionsByTarget, ctx.SubCatalogById, ctx.SubStockById, ctx.Converter, ct);
 
             substituteOptions = candidates.Select(c => new SubstituteOptionView(
                 ProductId: c.ProductId,
@@ -369,7 +372,7 @@ public sealed class CookSessionService(
                 {
                     if (variantDefaultUnit != line.UnitId.Value)
                     {
-                        var testConvert = await unitConverter.ConvertAsync(
+                        var testConvert = await ctx.Converter.ConvertAsync(
                             variantId, 1m, variantDefaultUnit, line.UnitId.Value, ct);
                         isCompatible = testConvert.IsSuccess;
                     }
@@ -379,7 +382,7 @@ public sealed class CookSessionService(
                 if (isCompatible && variantStock is not null &&
                     ctx.VariantDefaultUnits.TryGetValue(variantId, out var defUnit))
                 {
-                    var conv = await unitConverter.ConvertAsync(
+                    var conv = await ctx.Converter.ConvertAsync(
                         variantId, variantAvailable, defUnit, line.UnitId.Value, ct);
                     if (conv.IsSuccess) variantAvailableInIngUnit = conv.Value;
                 }
@@ -456,7 +459,7 @@ public sealed class CookSessionService(
             if (stock is not null && line.UnitId.HasValue
                 && stock.DefaultUnitId != line.UnitId.Value)
             {
-                var conv = await unitConverter.ConvertAsync(
+                var conv = await ctx.Converter.ConvertAsync(
                     line.ProductId, availableRaw, stock.DefaultUnitId, line.UnitId.Value, ct);
                 if (conv.IsSuccess)
                 {
@@ -539,18 +542,10 @@ public sealed class CookSessionService(
     /// (recipe-composition.md §6, D2). Keyed by the '/'-joined <c>InclusionId</c> path, matching
     /// <see cref="ExpandedLine.PathKey"/>. Carries a defensive ancestor set (N4 rejects cycles at save).
     /// </summary>
-    private async Task<IReadOnlyDictionary<string, GroupMeta>> BuildInclusionGroupMetaAsync(
-        Recipe root, int desiredServings, CancellationToken ct)
+    private static IReadOnlyDictionary<string, GroupMeta> BuildInclusionGroupMeta(
+        Recipe root, int desiredServings, IReadOnlyDictionary<RecipeId, Recipe> graph)
     {
         var map = new Dictionary<string, GroupMeta>();
-
-        // Breadth-first LEVEL walk (ADR-024 read-layer companion to ADR-021, plantry-g3da.3 critic pass
-        // 2) — was a depth-first walk materializing a full Recipe aggregate (ingredients, tags, photo)
-        // per node via recipes.GetByIdAsync. Each level now resolves in exactly TWO round-trips
-        // (GetInclusionsByParentIdsAsync + GetSummariesByIdsAsync) regardless of how many nodes are on
-        // that level, so query count scales with tree DEPTH, not node count. Behaviour — the
-        // batches/subServings math, the '/'-joined InclusionId PathKey, the per-branch ancestor cycle
-        // guard (N4), and "a missing sub is dropped from the group headers" — is preserved exactly.
         var frontier = new List<FrontierNode>
         {
             new(root.Id, root.DefaultServings, [], desiredServings, new HashSet<Guid> { root.Id.Value }),
@@ -558,27 +553,15 @@ public sealed class CookSessionService(
 
         while (frontier.Count > 0)
         {
-            var parentIds = frontier.Select(f => f.RecipeId).Distinct().ToList();
-            var inclusionsByParent = await recipes.GetInclusionsByParentIdsAsync(parentIds, ct);
-
-            // Every (frontier node, inclusion row) pair whose sub-recipe id is not an ancestor on THAT
-            // node's own lineage (the per-branch cycle guard N4 relies on — a sub-recipe reused on a
-            // sibling branch is not itself a cycle).
-            var candidates = frontier
-                .Where(f => inclusionsByParent.ContainsKey(f.RecipeId))
-                .SelectMany(f => inclusionsByParent[f.RecipeId]
+            var candidates = frontier.Where(f => graph.ContainsKey(f.RecipeId))
+                .SelectMany(f => graph[f.RecipeId].Inclusions
                     .Where(row => !f.Ancestors.Contains(row.SubRecipeId.Value))
-                    .Select(row => (Node: f, Row: row)))
-                .ToList();
-            if (candidates.Count == 0) break;
-
-            var subIds = candidates.Select(c => c.Row.SubRecipeId).Distinct().ToList();
-            var summaries = await recipes.GetSummariesByIdsAsync(subIds, ct);
+                    .Select(row => (Node: f, Row: row)));
 
             var nextFrontier = new List<FrontierNode>();
             foreach (var (node, row) in candidates)
             {
-                if (!summaries.TryGetValue(row.SubRecipeId, out var sub))
+                if (!graph.TryGetValue(row.SubRecipeId, out var sub))
                     continue; // defensive: a missing sub is dropped from the group headers
 
                 // How many DefaultServings-sized batches of the OWNING recipe are being made.
@@ -598,7 +581,7 @@ public sealed class CookSessionService(
         return map;
     }
 
-    /// <summary>One level-frontier node in <see cref="BuildInclusionGroupMetaAsync"/>'s breadth-first
+    /// <summary>One level-frontier node in <see cref="BuildInclusionGroupMeta"/>'s breadth-first
     /// inclusion-tree walk — the owning recipe's id/DefaultServings (needed to compute this level's
     /// <c>batches</c>), its path-so-far, the servings being made of it, and its lineage's ancestor set
     /// (the per-branch N4 cycle guard).</summary>
@@ -722,7 +705,7 @@ public sealed class CookSessionService(
                 {
                     var candidates = await ComputeSubstituteCandidatesAsync(
                         line.ProductId, effectiveQty, line.UnitId.Value,
-                        substitutionsByTarget, subCatalogById, subStockById, ct);
+                        substitutionsByTarget, subCatalogById, subStockById, unitConverter, ct);
                     var chosenSubstitute = candidates.FirstOrDefault(c => c.ProductId == chosenVariantId);
                     if (chosenSubstitute is not null)
                         allocation = new VariantAllocation(
@@ -820,6 +803,7 @@ public sealed class CookSessionService(
 
     /// <summary>Resolved catalog/stock context shared by <see cref="BuildLineViewAsync"/> across all lines.</summary>
     private sealed record CookRenderContext(
+        IUnitConverter Converter,
         IReadOnlyDictionary<Guid, CatalogProduct> CatalogById,
         IReadOnlyDictionary<Guid, string> UnitCodes,
         IReadOnlyDictionary<Guid, CatalogProductSummary> VariantSummaries,
@@ -908,6 +892,7 @@ public sealed class CookSessionService(
         IReadOnlyDictionary<Guid, IReadOnlyList<SubstitutionEdge>> substitutionsByTarget,
         IReadOnlyDictionary<Guid, CatalogProduct> subCatalogById,
         IReadOnlyDictionary<Guid, Plantry.Recipes.Application.ProductStock> subStockById,
+        IUnitConverter converter,
         CancellationToken ct)
     {
         var results = new List<SubstituteCandidate>();
@@ -927,7 +912,7 @@ public sealed class CookSessionService(
             // a separate multiplier can leave.
             var targetConv = requiredUnitId == edge.TargetUnitId
                 ? Result<decimal>.Success(requiredQuantity)
-                : await unitConverter.ConvertAsync(targetProductId, requiredQuantity, requiredUnitId, edge.TargetUnitId, ct);
+                : await converter.ConvertAsync(targetProductId, requiredQuantity, requiredUnitId, edge.TargetUnitId, ct);
             if (targetConv.IsFailure)
                 continue; // no path — every candidate under this edge is disqualified
             var qtyInTargetUnit = targetConv.Value;
@@ -948,7 +933,7 @@ public sealed class CookSessionService(
                 // ITS unit graph (each variant/leaf may carry its own household conversions).
                 var deductConv = edge.SubstituteUnitId == stock.DefaultUnitId
                     ? Result<decimal>.Success(qtyInSubstituteUnit)
-                    : await unitConverter.ConvertAsync(
+                    : await converter.ConvertAsync(
                         candidateId, qtyInSubstituteUnit, edge.SubstituteUnitId, stock.DefaultUnitId, ct);
                 if (deductConv.IsFailure)
                     continue; // broken path — disqualify this one candidate, not the cook

@@ -21,6 +21,10 @@ public sealed class PricingQueries(IPriceObservationRepository repository)
     public Task<PriceObservation?> CheapestActiveDealAsync(Guid productId, DateOnly today, CancellationToken ct = default) =>
         repository.CheapestActiveDealForProductAsync(productId, today, ct);
 
+    public Task<IReadOnlyDictionary<Guid, PriceObservation>> CheapestActiveDealsAsync(
+        IEnumerable<Guid> productIds, DateOnly today, CancellationToken ct) =>
+        repository.CheapestActiveDealsForProductsAsync(productIds, today, ct);
+
     /// <summary>Effective price for a product (for deal-aware costing, P5-9b): the cheapest active deal
     /// if one exists, otherwise the latest purchase. Null when neither exists.</summary>
     public async Task<PriceObservation?> EffectivePriceAsync(Guid productId, DateOnly today, CancellationToken ct = default) =>

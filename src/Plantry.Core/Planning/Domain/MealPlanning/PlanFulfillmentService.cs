@@ -5,7 +5,7 @@ namespace Plantry.Planning.Domain;
 
 /// <summary>
 /// Domain service that rolls up fulfillment for a planned meal or a full week (domain-model §7).
-/// Stateless. Borrows Recipes' FulfillmentResult via <see cref="IRecipeReadModel.GetEnrichmentAsync"/>
+/// Stateless. Borrows Recipes' FulfillmentResult via <see cref="IRecipeReadModel.GetEnrichmentsAsync"/>
 /// for recipe dishes; resolves product-dish fulfillment from <see cref="IMealPlanStockReader"/>
 /// directly. Note-meals contribute nothing.
 ///
@@ -30,104 +30,84 @@ public sealed class PlanFulfillmentService(
         DateOnly today,
         CancellationToken ct = default)
     {
-        // Note-meals have no dishes — contribute nothing (domain-model §3.2).
-        if (meal.Note is not null || meal.PlannedDishes.Count == 0)
-            return MealFulfillment.None;
-
-        var expiringSoonDays = await horizonReader.GetDaysAsync(ct);
-
-        var parts = new List<DishFulfillment>(meal.PlannedDishes.Count);
-        foreach (var dish in meal.PlannedDishes)
-        {
-            var df = await ComputeDishFulfillmentAsync(dish, today, expiringSoonDays, ct);
-            parts.Add(df);
-        }
-
-        return Aggregate(parts);
+        var result = await RollUpMealsAsync([meal], today, ct);
+        return result[meal];
     }
 
-    /// <summary>
-    /// Rolls up fulfillment across all meals in a <see cref="MealPlan"/> for the week.
-    /// </summary>
-    public async Task<MealFulfillment> RollUpWeekAsync(
-        MealPlan plan,
-        DateOnly today,
-        CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<PlannedMeal, MealFulfillment>> RollUpMealsAsync(
+        IReadOnlyList<PlannedMeal> meals, DateOnly today, CancellationToken ct)
     {
-        var expiringSoonDays = await horizonReader.GetDaysAsync(ct);
+        var parts = await EvaluateAsync(meals, today, ct);
+        return meals.ToDictionary(m => m, m => m.Note is null
+            ? Aggregate(m.PlannedDishes.Select(d => parts[d]).ToList())
+            : MealFulfillment.None);
+    }
 
-        var parts = new List<DishFulfillment>();
-        foreach (var meal in plan.PlannedMeals)
+    public async Task<MealFulfillment> RollUpWeekAsync(MealPlan plan, DateOnly today, CancellationToken ct = default)
+        => Aggregate((await EvaluateAsync(plan.PlannedMeals, today, ct)).Values.ToList());
+
+    private async Task<Dictionary<PlannedDish, MealFulfillment>> EvaluateAsync(
+        IEnumerable<PlannedMeal> meals, DateOnly today, CancellationToken ct)
+    {
+        var dishes = meals.Where(m => m.Note is null).SelectMany(m => m.PlannedDishes).ToList();
+        var result = new Dictionary<PlannedDish, MealFulfillment>();
+        if (dishes.Count == 0) return result;
+
+        var days = await horizonReader.GetDaysAsync(ct);
+        var recipes = await recipeReader.GetEnrichmentsAsync(dishes.Where(d => d.RecipeId.HasValue)
+            .Select(d => (d.RecipeId!.Value, d.Servings ?? 0)), today, ct);
+        var ids = dishes.Where(d => d.ProductId.HasValue).Select(d => d.ProductId!.Value).Distinct().ToList();
+        var stocks = await stockReader.FindManyAsync(ids, ct);
+        var converter = unitConverter?.ForProducts(ids);
+        foreach (var dish in dishes)
         {
-            if (meal.Note is not null || meal.PlannedDishes.Count == 0)
-                continue;
-
-            foreach (var dish in meal.PlannedDishes)
+            if (dish.RecipeId is { } id)
             {
-                var df = await ComputeDishFulfillmentAsync(dish, today, expiringSoonDays, ct);
-                parts.Add(df);
+                var enrichment = recipes.GetValueOrDefault((id, dish.Servings ?? 0));
+                result[dish] = enrichment is null ? MealFulfillment.None
+                    : new MealFulfillment(enrichment.FulfillmentPercent, enrichment.HasExpiringIngredients);
+            }
+            else
+            {
+                result[dish] = await ProductAsync(dish, stocks, converter, today, days, ct);
             }
         }
-
-        if (parts.Count == 0)
-            return MealFulfillment.None;
-
-        return Aggregate(parts);
+        return result;
     }
 
-    // ── private helpers ─────────────────────────────────────────────────────────
-
-    private async Task<DishFulfillment> ComputeDishFulfillmentAsync(
-        PlannedDish dish,
-        DateOnly today,
-        int expiringSoonDays,
-        CancellationToken ct)
+    public static async Task<MealFulfillment> ProductAsync(PlannedDish dish,
+        IReadOnlyDictionary<Guid, MealPlanProductStock> stocks, Plantry.Recipes.Application.IUnitConverter? unitConverter,
+        DateOnly today, int expiringSoonDays, CancellationToken ct)
     {
-        if (dish.RecipeId.HasValue)
+        if (dish.ProductId is not { } productId) return MealFulfillment.None;
+        var stock = stocks.GetValueOrDefault(productId);
+        if (stock is null)
+            return new MealFulfillment(0, false); // not tracked → 0% (missing)
+
+        var plannedQuantity = dish.Quantity;
+        if (dish.UnitId is not { } plannedUnit || plannedUnit == Guid.Empty || plannedQuantity is not > 0m)
+            return new MealFulfillment(0, false);
+        var available = stock.AvailableQuantity;
+        if (plannedUnit != stock.DefaultUnitId)
         {
-            var enrichment = await recipeReader.GetEnrichmentAsync(
-                dish.RecipeId.Value, dish.Servings ?? 0, today, ct);
-
-            if (enrichment is null)
-                return new DishFulfillment(0, false); // recipe not found → treat as 0%
-
-            return new DishFulfillment(enrichment.FulfillmentPercent, enrichment.HasExpiringIngredients);
+            var converted = unitConverter is null
+                ? Result<decimal>.Failure(Error.Custom("MealPlanning.ConversionUnavailable", "No unit converter is configured."))
+                : await unitConverter.ConvertAsync(
+                    productId, available, stock.DefaultUnitId, plannedUnit, ct);
+            if (converted.IsFailure)
+                available = 0m;
+            else
+                available = converted.Value;
         }
 
-        if (dish.ProductId.HasValue)
-        {
-            var stock = await stockReader.FindStockAsync(dish.ProductId.Value, ct);
-            if (stock is null)
-                return new DishFulfillment(0, false); // not tracked → 0% (missing)
+        bool inStock = plannedQuantity is > 0m && available >= plannedQuantity.Value;
+        bool useSoon = stock.SoonestExpiry.HasValue &&
+                       (stock.SoonestExpiry.Value.DayNumber - today.DayNumber) <= expiringSoonDays;
 
-            var plannedQuantity = dish.Quantity;
-            if (dish.UnitId is not { } plannedUnit || plannedUnit == Guid.Empty || plannedQuantity is not > 0m)
-                return new DishFulfillment(0, false);
-            var available = stock.AvailableQuantity;
-            if (plannedUnit != stock.DefaultUnitId)
-            {
-                var converted = unitConverter is null
-                    ? Result<decimal>.Failure(Error.Custom("MealPlanning.ConversionUnavailable", "No unit converter is configured."))
-                    : await unitConverter.ConvertAsync(
-                        dish.ProductId.Value, available, stock.DefaultUnitId, plannedUnit, ct);
-                if (converted.IsFailure)
-                    available = 0m;
-                else
-                    available = converted.Value;
-            }
-
-            bool inStock = plannedQuantity is > 0m && available >= plannedQuantity.Value;
-            bool useSoon = stock.SoonestExpiry.HasValue &&
-                           (stock.SoonestExpiry.Value.DayNumber - today.DayNumber) <= expiringSoonDays;
-
-            return new DishFulfillment(inStock ? 100 : 0, useSoon);
-        }
-
-        // Should never reach here (M12 guarantees exactly one of recipe/product).
-        return new DishFulfillment(0, false);
+        return new MealFulfillment(inStock ? 100 : 0, useSoon);
     }
 
-    private static MealFulfillment Aggregate(IReadOnlyList<DishFulfillment> dishes)
+    private static MealFulfillment Aggregate(IReadOnlyList<MealFulfillment> dishes)
     {
         if (dishes.Count == 0)
             return MealFulfillment.None;
@@ -137,8 +117,6 @@ public sealed class PlanFulfillmentService(
 
         return new MealFulfillment(avgPct, hasSoon);
     }
-
-    private sealed record DishFulfillment(int FulfillmentPercent, bool HasExpiringIngredients);
 }
 
 // ── Value objects ────────────────────────────────────────────────────────────────────────────────

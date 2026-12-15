@@ -86,57 +86,81 @@ public sealed class PlanCostingService(
         if (dish.ProductId.HasValue)
         {
             var price = await priceReader.FindLatestAsync(dish.ProductId.Value, ct);
-            if (price is null)
-                return new DishCost(null, false);
-
-            // Always derive from Price / Quantity — price per ONE price.UnitId. Deliberately NOT
-            // price.UnitPrice: that field is Pricing's normalized price per BASE unit of the
-            // dimension (per gram, per ml), a different basis than price.UnitId whenever that unit's
-            // FactorToBase != 1 (kg, lb, L, ...). Using it directly understated kg/lb-priced product
-            // dishes by exactly that factor (~1000x for kg) — plantry-9n7l, the same unit-basis
-            // mismatch CostingService.ComputeLineCore had, fixed in plantry-1oca. See
-            // Plantry.Recipes.Application.PricePoint.UnitPrice's doc for the full explanation.
-            if (price.Quantity <= 0m)
-                return new DishCost(null, false); // degenerate observation — never fabricate a number
-
-            var unitPrice = price.Price / price.Quantity;
-
-            // Product dishes retain the denomination selected in the plan.  A price observation can
-            // be recorded in another unit; convert one observation unit into the planned unit before
-            // deriving the per-planned-unit price, then multiply by the stored quantity.
-            // Persisted product dishes always carry their own unit snapshot.  A malformed
-            // in-memory dish is unpriced rather than silently deriving the current Catalog default.
-            var plannedUnitId = dish.UnitId;
-            var plannedQuantity = dish.Quantity;
-            if (plannedUnitId is not { } savedUnit || savedUnit == Guid.Empty || plannedQuantity is not > 0m)
-                return new DishCost(null, false); // product unresolvable — never fabricate a number
-
-            decimal costPerPlannedUnit;
-            if (price.UnitId == savedUnit)
-            {
-                // Common case: the observation is already in the saved planned unit — no conversion, no
-                // extra IO round trip.
-                costPerPlannedUnit = unitPrice;
-            }
-            else
-            {
-                var conversion = await unitConverter.ConvertAsync(
-                    dish.ProductId.Value, 1m, price.UnitId, savedUnit, ct);
-                if (conversion.IsFailure || conversion.Value <= 0m)
-                    // No conversion path — e.g. the planned unit is mass/volume and the observation
-                    // was recorded in an incompatible unit, so the saved quantity has no resolvable
-                    // magnitude. Never fabricate a number; flag the dish as unpriced instead.
-                    return new DishCost(null, false);
-
-                // conversion.Value = how many planned units one observation unit converts to.
-                costPerPlannedUnit = unitPrice / conversion.Value;
-            }
-
-            var cost = costPerPlannedUnit * plannedQuantity.Value;
-            return new DishCost(cost, false);
+            return await PriceProductAsync(dish, dish.ProductId.Value, price, unitConverter, ct);
         }
 
         return new DishCost(null, false);
+    }
+
+    public async Task<IReadOnlyDictionary<PlannedDish, MealCost>> ProductCostsAsync(
+        IEnumerable<PlannedDish> dishes, Plantry.Recipes.Application.IUnitConverter? converter, CancellationToken ct)
+    {
+        var products = dishes.Where(d => d.ProductId.HasValue).ToList();
+        var result = new Dictionary<PlannedDish, MealCost>();
+        if (products.Count == 0) return result;
+
+        var ids = products.Select(d => d.ProductId!.Value).Distinct().ToList();
+        converter ??= unitConverter.ForProducts(ids);
+        var prices = await priceReader.FindLatestManyAsync(ids, ct);
+        foreach (var dish in products)
+        {
+            var id = dish.ProductId!.Value;
+            result[dish] = Aggregate([await PriceProductAsync(dish, id, prices.GetValueOrDefault(id), converter, ct)]);
+        }
+        return result;
+    }
+
+    private static async Task<DishCost> PriceProductAsync(PlannedDish dish, Guid productId,
+        Plantry.Recipes.Application.PricePoint? price, Plantry.Recipes.Application.IUnitConverter converter, CancellationToken ct)
+    {
+        if (price is null)
+            return new DishCost(null, false);
+
+        // Always derive from Price / Quantity — price per ONE price.UnitId. Deliberately NOT
+        // price.UnitPrice: that field is Pricing's normalized price per BASE unit of the
+        // dimension (per gram, per ml), a different basis than price.UnitId whenever that unit's
+        // FactorToBase != 1 (kg, lb, L, ...). Using it directly understated kg/lb-priced product
+        // dishes by exactly that factor (~1000x for kg) — plantry-9n7l, the same unit-basis
+        // mismatch CostingService.ComputeLineCore had, fixed in plantry-1oca. See
+        // Plantry.Recipes.Application.PricePoint.UnitPrice's doc for the full explanation.
+        if (price.Quantity <= 0m)
+            return new DishCost(null, false); // degenerate observation — never fabricate a number
+
+        var unitPrice = price.Price / price.Quantity;
+
+        // Product dishes retain the denomination selected in the plan.  A price observation can
+        // be recorded in another unit; convert one observation unit into the planned unit before
+        // deriving the per-planned-unit price, then multiply by the stored quantity.
+        // Persisted product dishes always carry their own unit snapshot.  A malformed
+        // in-memory dish is unpriced rather than silently deriving the current Catalog default.
+        var plannedUnitId = dish.UnitId;
+        var plannedQuantity = dish.Quantity;
+        if (plannedUnitId is not { } savedUnit || savedUnit == Guid.Empty || plannedQuantity is not > 0m)
+            return new DishCost(null, false); // product unresolvable — never fabricate a number
+
+        decimal costPerPlannedUnit;
+        if (price.UnitId == savedUnit)
+        {
+            // Common case: the observation is already in the saved planned unit — no conversion, no
+            // extra IO round trip.
+            costPerPlannedUnit = unitPrice;
+        }
+        else
+        {
+            var conversion = await converter.ConvertAsync(
+                productId, 1m, price.UnitId, savedUnit, ct);
+            if (conversion.IsFailure || conversion.Value <= 0m)
+                // No conversion path — e.g. the planned unit is mass/volume and the observation
+                // was recorded in an incompatible unit, so the saved quantity has no resolvable
+                // magnitude. Never fabricate a number; flag the dish as unpriced instead.
+                return new DishCost(null, false);
+
+            // conversion.Value = how many planned units one observation unit converts to.
+            costPerPlannedUnit = unitPrice / conversion.Value;
+        }
+
+        var cost = costPerPlannedUnit * plannedQuantity.Value;
+        return new DishCost(cost, false);
     }
 
     private static MealCost Aggregate(IReadOnlyList<DishCost> dishes)

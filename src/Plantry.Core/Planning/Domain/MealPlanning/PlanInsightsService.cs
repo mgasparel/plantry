@@ -42,6 +42,7 @@ public sealed class PlanInsightsService(
     /// Household budget target for the week; null means "no target" — suppresses the over-budget rule.
     /// </param>
     /// <param name="today">Today's date (used for the expiry window calculation).</param>
+    /// <param name="enrich">Optional one-serving evaluator over already loaded week facts.</param>
     /// <param name="ct">Cancellation token.</param>
     /// </summary>
     public async Task<PlanInsights> InspectAsync(
@@ -50,7 +51,8 @@ public sealed class PlanInsightsService(
         decimal? weekTotalCost,
         decimal? budgetTarget,
         DateOnly today,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<Guid, Task<RecipeDishEnrichment?>>? enrich = null)
     {
         var callouts = new List<PlanInsight>();
 
@@ -60,7 +62,7 @@ public sealed class PlanInsightsService(
         var expiringSoonDays = await horizonReader.GetDaysAsync(ct);
 
         // ── Rule 1: Unused expiring stock ──────────────────────────────────────
-        var unusedExpiringInsights = await GetUnusedExpiringAsync(plan, today, expiringSoonDays, ct);
+        var unusedExpiringInsights = await GetUnusedExpiringAsync(plan, today, expiringSoonDays, ct, enrich);
         callouts.AddRange(unusedExpiringInsights);
 
         // ── Rule 2: Over budget ────────────────────────────────────────────────
@@ -107,7 +109,8 @@ public sealed class PlanInsightsService(
         MealPlan plan,
         DateOnly today,
         int expiringSoonDays,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<Guid, Task<RecipeDishEnrichment?>>? enrich)
     {
         // Get all product IDs whose stock is expiring soon.
         var expiringProductIds = await expiringStockReader.GetExpiringProductIdsAsync(today, expiringSoonDays, ct);
@@ -128,16 +131,15 @@ public sealed class PlanInsightsService(
             .Select(d => d.ProductId!.Value)
             .ToHashSet();
 
-        // Determine once (not per-product) whether any planned recipe uses expiring ingredients.
-        // Since IRecipeReadModel doesn't expose per-product ingredient lists, we use
-        // HasExpiringIngredients from enrichment as a proxy: if ANY planned recipe has
-        // expiring ingredients (given today's date), that expiring stock is consumed.
-        // The proxy is intentionally coarse; a per-product-exact check needs a new ACL port
-        // (tracked as a follow-up bead). Computing this once avoids N×M GetEnrichmentAsync calls.
+        // Keep the one-serving expiry proxy even when a planned serving count differs.
+        // Week pages reuse their in-memory graph. Other callers load a single batch.
+        var facts = enrich is null
+            ? await recipeReader.GetEnrichmentsAsync(plannedRecipeIds.Select(id => (id, 1)), today, ct)
+            : null;
         bool anyRecipeUsesExpiring = false;
         foreach (var recipeId in plannedRecipeIds)
         {
-            var enrichment = await recipeReader.GetEnrichmentAsync(recipeId, 1, today, ct);
+            var enrichment = enrich is null ? facts!.GetValueOrDefault((recipeId, 1)) : await enrich(recipeId);
             if (enrichment?.HasExpiringIngredients == true)
             {
                 anyRecipeUsesExpiring = true;

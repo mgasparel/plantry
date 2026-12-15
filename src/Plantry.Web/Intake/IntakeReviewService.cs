@@ -143,6 +143,7 @@ public sealed class IntakeReviewService(
             .Where(kv => kv.Value.UnitPrice is > 0m)
             .ToDictionary(kv => kv.Key, kv => kv.Value.UnitPrice!.Value);
 
+        if (confirmed.Count > 1) await priceCalculator.PrepareAsync(ct);
         var currentUnitPriceByLineId = new Dictionary<Guid, decimal>();
         foreach (var line in confirmed)
         {

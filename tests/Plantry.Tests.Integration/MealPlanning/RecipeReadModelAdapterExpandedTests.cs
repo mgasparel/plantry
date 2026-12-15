@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Planning.Infrastructure;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -353,7 +354,8 @@ public sealed class RecipeReadModelAdapterExpandedTests(PostgresFixture db) : IA
         var fulfillment = new FulfillmentService(
             stock, catalog, new IdentityConverter(), new FixedHorizon(7), substitutions ?? new FakeSubstitutions());
         var costing = new CostingService(prices, new IdentityConverter(), catalog);
-        return new RecipeReadModelAdapter(ctx, expansion, fulfillment, costing, Clock, new RecipeRatingRepository(ctx), catalog);
+        return new RecipeReadModelAdapter(ctx, expansion, fulfillment, costing, Clock, new RecipeRatingRepository(ctx), catalog,
+            NullLogger<RecipeReadModelAdapter>.Instance);
     }
 
     private PlantryDbContext NewContext()

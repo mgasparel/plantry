@@ -11,7 +11,7 @@ namespace Plantry.Tests.Unit.CoreServices;
 /// L2 tests for <see cref="DealCatalogProductReader"/> (plantry-riqy) — the Deals→Catalog ACL
 /// adapter that validates a deal's resolved product against Catalog's own product/category repositories.
 /// Covers existence (incl. archived), the stock-eligible candidate list (parents excluded, DM-19), and
-/// the batch resolve (incl. an archived product resolved individually and category-name join).
+/// the batch resolve (incl. archived products and category-name join).
 /// </summary>
 public sealed class DealCatalogProductReaderTests
 {

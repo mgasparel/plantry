@@ -17,15 +17,9 @@ public sealed class ShoppingDealReader(PricingQueries pricing, IStoreRepository 
 
         // Resolve the cheapest active deal per distinct product from Pricing's read model.
         var found = new Dictionary<Guid, (Guid DealId, Guid? StoreId)>();
-        foreach (var productId in productIds.Distinct())
-        {
-            var observation = await pricing.CheapestActiveDealAsync(productId, today, ct);
-            if (observation is not null)
-                // A Deal-sourced observation always carries a non-null SourceRef — ConfirmDeal
-                // always passes the deal id (SourceRef is only ever null for a Manual observation, plantry-3fqm,
-                // which never has Source == Deal). Guid.Empty fallback is defensive, never expected to trigger.
-                found[productId] = (observation.SourceRef ?? Guid.Empty, observation.StoreId);
-        }
+        var observations = await pricing.CheapestActiveDealsAsync(productIds, today, ct);
+        foreach (var (productId, observation) in observations)
+            found[productId] = (observation.SourceRef ?? Guid.Empty, observation.StoreId);
 
         if (found.Count == 0)
             return new Dictionary<Guid, ShoppingActiveDeal>();

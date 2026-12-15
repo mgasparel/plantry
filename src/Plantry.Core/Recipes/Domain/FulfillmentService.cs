@@ -91,7 +91,16 @@ public sealed class FulfillmentService(
         DateOnly today,
         CancellationToken ct = default)
     {
-        var scale = (decimal)desiredServings / defaultServings;
+        var compute = await PrepareAsync(lines, today, ct);
+        return compute(lines, defaultServings, desiredServings);
+    }
+
+    internal delegate ExpandedFulfillmentResult Evaluate(
+        IReadOnlyList<EffectiveIngredient> lines, int defaultServings, int desiredServings);
+
+    internal async Task<Evaluate> PrepareAsync(
+        IReadOnlyList<EffectiveIngredient> lines, DateOnly today, CancellationToken ct)
+    {
         var expiringSoonDays = await horizonReader.GetDaysAsync(ct);
 
         var allProductIds = lines.Select(l => l.ProductId).Distinct().ToList();
@@ -102,19 +111,22 @@ public sealed class FulfillmentService(
         var (converter, unitFactor) = await ResolveConverterAsync(
             lines.Select(l => (l.ProductId, l.UnitId)), catalogById, stockById, substitutionsByTarget, ct);
 
-        var resultLines = new List<ExpandedIngredientFulfillment>(lines.Count);
-        foreach (var line in lines)
+        return (ingredients, defaults, desired) =>
         {
-            var (status, expires, available, unitMismatch, contributingSubstitutes, hasContributingExpiringStock) = ComputeLineCore(
-                line.ProductId, line.Quantity, line.UnitId,
-                scale, catalogById, stockById, substitutionsByTarget, today, converter, unitFactor, expiringSoonDays);
-            resultLines.Add(new ExpandedIngredientFulfillment(
-                line.ProductId, line.UnitId, status, expires, available, unitMismatch, contributingSubstitutes,
-                hasContributingExpiringStock));
-        }
+            var scale = (decimal)desired / defaults;
+            var resultLines = new List<ExpandedIngredientFulfillment>(ingredients.Count);
+            foreach (var line in ingredients)
+            {
+                var (status, expires, available, unitMismatch, contributingSubstitutes, hasContributingExpiringStock) = ComputeLineCore(
+                    line.ProductId, line.Quantity, line.UnitId,
+                    scale, catalogById, stockById, substitutionsByTarget, today, converter, unitFactor, expiringSoonDays);
+                resultLines.Add(new ExpandedIngredientFulfillment(
+                    line.ProductId, line.UnitId, status, expires, available, unitMismatch, contributingSubstitutes,
+                    hasContributingExpiringStock));
+            }
 
-        var overall = BuildOverall(resultLines.Select(l => l.Status));
-        return new ExpandedFulfillmentResult(overall, resultLines);
+            return new ExpandedFulfillmentResult(BuildOverall(resultLines.Select(l => l.Status)), resultLines);
+        };
     }
 
     /// <summary>
@@ -194,6 +206,7 @@ public sealed class FulfillmentService(
         IReadOnlyDictionary<Guid, IReadOnlyList<SubstitutionEdge>> substitutionsByTarget,
         CancellationToken ct)
     {
+        var snapshot = unitConverter.ForProducts(stockById.Keys.Union(substitutionsByTarget.Keys));
         // Store a one-unit conversion factor rather than an amount-specific result. Fulfillment allocates
         // individual FEFO lots, so the same product/unit path must be reusable for every lot quantity.
         var resolved = new Dictionary<(Guid StockRef, Guid FromUnit, Guid ToUnit), Result<decimal>>();
@@ -203,14 +216,14 @@ public sealed class FulfillmentService(
         {
             var key = (stockRef, fromUnit, toUnit);
             if (resolved.ContainsKey(key)) return;
-            resolved[key] = await unitConverter.ConvertAsync(stockRef, 1m, fromUnit, toUnit, ct);
+            resolved[key] = await snapshot.ConvertAsync(stockRef, 1m, fromUnit, toUnit, ct);
         }
 
         async Task ResolveFactorAsync(Guid productId, Guid fromUnit, Guid toUnit)
         {
             var key = (productId, fromUnit, toUnit);
             if (resolvedFactors.ContainsKey(key)) return;
-            resolvedFactors[key] = await unitConverter.ConvertAsync(productId, 1m, fromUnit, toUnit, ct);
+            resolvedFactors[key] = await snapshot.ConvertAsync(productId, 1m, fromUnit, toUnit, ct);
         }
 
         foreach (var (productId, unitId) in lines)

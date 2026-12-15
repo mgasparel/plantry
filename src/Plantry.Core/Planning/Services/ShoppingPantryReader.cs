@@ -34,8 +34,7 @@ public sealed class ShoppingPantryReader(
         // ProductStock row is enough to tell "never stocked, omit" apart from "has a row, OnHand may be
         // zero, include". A PARENT never holds stock at all (epic constraint) so this check never applies
         // to it — every parent entry from the rollup below is kept.
-        var allStock = await stocks.ListForHouseholdAsync(householdId, ct);
-        var stockedIds = allStock.Select(s => s.ProductId).ToHashSet();
+        var stockedIds = await stocks.ListProductIdsWithStockAsync(householdId, distinctIds, ct);
 
         var rulesByProduct = await rules.ListForHouseholdAsync(householdId, ct);
 

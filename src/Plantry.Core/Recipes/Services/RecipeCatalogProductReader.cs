@@ -10,6 +10,11 @@ public sealed class RecipeCatalogProductReader(
     ICategoryRepository categories)
     : ICatalogProductReader
 {
+    private IReadOnlyList<Unit>? _units;
+
+    private async Task<IReadOnlyList<Unit>> UnitsAsync(CancellationToken ct) =>
+        _units ??= await units.ListAsync(ct);
+
     public async Task<CatalogProduct?> FindAsync(Guid productId, CancellationToken ct = default)
     {
         var product = await products.FindAsync(ProductId.From(productId), ct);
@@ -64,7 +69,7 @@ public sealed class RecipeCatalogProductReader(
         if (productIds.Count == 0) return EmptySummaries;
 
         // Single batched query (no per-row N+1); the variant tree is intentionally not loaded here.
-        var found = await products.ListWithConversionsAsync(productIds.Distinct().Select(ProductId.From), ct);
+        var found = await products.ListByIdsAsync(productIds.Distinct().Select(ProductId.From), ct);
         return found.ToDictionary(
             p => p.Id.Value,
             p => new CatalogProductSummary(p.Id.Value, p.Name, p.TrackStock, p.IsProduced));
@@ -90,6 +95,9 @@ public sealed class RecipeCatalogProductReader(
             .GroupBy(p => p.ParentProductId!.Value.Value)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<Guid>)g.Select(v => v.Id.Value).ToList());
 
+        var unitsByParent = loaded.Where(v => v.ParentProductId.HasValue)
+            .GroupBy(v => v.ParentProductId!.Value.Value)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(v => v.Id.Value, v => v.DefaultUnitId.Value));
         var result = new Dictionary<Guid, CatalogProduct>(distinctIds.Count);
         foreach (var id in distinctIds)
         {
@@ -105,7 +113,7 @@ public sealed class RecipeCatalogProductReader(
                 product.ParentProductId?.Value,
                 product.IsParent,
                 variantIds,
-                loaded.Where(v => v.ParentProductId?.Value == id).ToDictionary(v => v.Id.Value, v => v.DefaultUnitId.Value));
+                unitsByParent.GetValueOrDefault(id, []));
         }
         return result;
     }
@@ -115,10 +123,10 @@ public sealed class RecipeCatalogProductReader(
     {
         if (productIds.Count == 0) return EmptyLookups;
 
-        // Single batched query (no per-row N+1). ListWithConversionsAsync is RLS-scoped and returns
+        // Single batched query (no per-row N+1). ListByIdsAsync is RLS-scoped and returns
         // archived products too — matching FindAsync's existence semantics for the select path. The
         // parent/variant tree is intentionally not loaded (the authoring select path never reads it).
-        var found = await products.ListWithConversionsAsync(productIds.Distinct().Select(ProductId.From), ct);
+        var found = await products.ListByIdsAsync(productIds.Distinct().Select(ProductId.From), ct);
         return found.ToDictionary(
             p => p.Id.Value,
             p => new CatalogProductLookup(p.Id.Value, p.Name, p.TrackStock, p.DefaultUnitId.Value));
@@ -132,7 +140,7 @@ public sealed class RecipeCatalogProductReader(
         // Units are small household reference data; one ListAsync, filtered to the requested ids
         // (mirrors CatalogReadFacade.GetUnitCodesAsync).
         var wanted = unitIds.ToHashSet();
-        var all = await units.ListAsync(ct);
+        var all = await UnitsAsync(ct);
         return all
             .Where(u => wanted.Contains(u.Id.Value))
             .ToDictionary(u => u.Id.Value, u => u.Code);
@@ -146,7 +154,7 @@ public sealed class RecipeCatalogProductReader(
         // Units are small household reference data; one ListAsync, filtered to the requested ids
         // (mirrors ResolveUnitCodesAsync above).
         var wanted = unitIds.ToHashSet();
-        var all = await units.ListAsync(ct);
+        var all = await UnitsAsync(ct);
         return all
             .Where(u => wanted.Contains(u.Id.Value))
             .ToDictionary(u => u.Id.Value, u => u.DisplayStyle == DisplayStyle.Fraction);
@@ -154,7 +162,7 @@ public sealed class RecipeCatalogProductReader(
 
     public async Task<IReadOnlyList<CatalogUnitOption>> ListUnitsAsync(CancellationToken ct = default)
     {
-        var all = await units.ListAsync(ct);
+        var all = await UnitsAsync(ct);
         return all
             .OrderBy(u => u.Code)
             .Select(u => new CatalogUnitOption(u.Id.Value, u.Code, u.Dimension.ToDbValue(), u.FactorToBase))

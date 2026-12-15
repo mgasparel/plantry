@@ -746,28 +746,11 @@ public sealed class MealPlanService(
                     ? await recipeReader.FindSoleYieldPhotoRecipeIdsAsync(allProductDishIds, ct)
                     : new Dictionary<Guid, Guid>();
 
-            // plantry-yuy3: on-hand cache for the Eat auto-trigger check below, memoized per
-            // LoadWeekAsync CALL (not request-scoped) — a product referenced by more than one pending
-            // dish in the same call is only queried once. Deliberately NOT hoisted to a request-scoped
-            // field: CellFragmentAsync re-runs LoadWeekAsync AFTER EatAsync has already consumed stock
-            // (Eat/EatConfirm/UndoEat all reload post-write to re-render the cell), so a request-scoped
-            // cache would serve that re-render stale pre-write on-hand instead of the real post-write
-            // figure. Also a SEPARATE read from the one PlanFulfillmentService.RollUpMealAsync issues
-            // per product dish further below for the fulfillment%/cost roll-up (that service only
-            // returns a derived percent, not the raw AvailableQuantity the sliver check needs) —
-            // reusing that private figure would mean widening PlanFulfillmentService's public surface
-            // for a rare, non-hot-path dish kind, which isn't warranted here (interpretation, see
-            // bd comment on plantry-yuy3).
-            var stockCache = new Dictionary<Guid, MealPlanProductStock?>();
-            async Task<MealPlanProductStock?> GetCachedStockAsync(Guid productId)
-            {
-                if (!stockCache.TryGetValue(productId, out var cached))
-                {
-                    cached = await stockReader.FindStockAsync(productId, ct);
-                    stockCache[productId] = cached;
-                }
-                return cached;
-            }
+            // A post-write reload receives fresh stock. Direct product dishes never use recipe substitutions.
+            var stockCache = await stockReader.FindManyAsync(allProductDishIds, ct);
+            var converter = unitConverter?.ForProducts(allProductDishIds);
+            var productCosts = await costingService.ProductCostsAsync(
+                loadedPlan.PlannedMeals.SelectMany(m => m.PlannedDishes), converter, ct);
 
             foreach (var meal in loadedPlan.PlannedMeals.OrderBy(m => m.Ordinal))
             {
@@ -834,7 +817,7 @@ public sealed class MealPlanService(
                     var needsEatConfirm = false;
                     if (kind == DishKind.Product && showCookStrip && status is null)
                     {
-                        var stock = await GetCachedStockAsync(itemId);
+                        var stock = stockCache.GetValueOrDefault(itemId);
                         if (stock is not null
                             && d.UnitId is { } plannedUnit
                             && plannedUnit != Guid.Empty
@@ -843,9 +826,9 @@ public sealed class MealPlanService(
                             var availableInPlannedUnit = stock.AvailableQuantity;
                             if (stock.DefaultUnitId != plannedUnit)
                             {
-                                var converted = unitConverter is null
+                                var converted = converter is null
                                     ? Result<decimal>.Failure(Error.Custom("MealPlanning.UnitConversionUnavailable", "Stock cannot be converted to the planned unit."))
-                                    : await unitConverter.ConvertAsync(itemId, stock.AvailableQuantity, stock.DefaultUnitId, plannedUnit, ct);
+                                    : await converter.ConvertAsync(itemId, stock.AvailableQuantity, stock.DefaultUnitId, plannedUnit, ct);
                                 availableInPlannedUnit = converted.IsSuccess ? converted.Value : 0m;
                             }
                             needsEatConfirm = UseUpZone.IsInUseUpZone(
@@ -919,27 +902,16 @@ public sealed class MealPlanService(
                         }
                         else if (dish.ProductId.HasValue)
                         {
-                            // Product dishes: fulfillment via existing MealPlanStockReader path;
-                            // cost via existing RecipePriceReader path. These are rare —
-                            // not on the high-fan-out recipe path — so port calls are acceptable.
-                            var singleDishMeal = MakeSingleDishMeal(householdId, meal.Date, meal.MealSlotId, dish);
-                            if (singleDishMeal is not null)
+                            var dishFulfillment = await PlanFulfillmentService.ProductAsync(
+                                dish, stockCache, converter, today, expiringSoonDays, ct);
+                            var dishCost = productCosts[dish];
+                            totalFulfillmentPct += dishFulfillment.FulfillmentPercent;
+                            if (dishFulfillment.HasExpiringIngredients && !dishIsConsumed) hasExpiring = true;
+                            if (dishCost.Amount.HasValue)
                             {
-                                var dishFulfillment = await fulfillmentService.RollUpMealAsync(singleDishMeal, today, ct);
-                                var dishCost = await costingService.RollUpMealAsync(singleDishMeal, ct);
-
-                                totalFulfillmentPct += dishFulfillment.FulfillmentPercent;
-                                if (dishFulfillment.HasExpiringIngredients && !dishIsConsumed) hasExpiring = true;
-                                if (dishCost.Amount.HasValue)
-                                {
-                                    mealCostAmount = (mealCostAmount ?? 0m) + dishCost.Amount.Value;
-                                    mealAnyPriced = true;
-                                    if (dishCost.Completeness == CostCompleteness.Partial) mealCostPartial = true;
-                                }
-                                else
-                                {
-                                    mealAnyUnpriced = true;
-                                }
+                                mealCostAmount = (mealCostAmount ?? 0m) + dishCost.Amount.Value;
+                                mealAnyPriced = true;
+                                if (dishCost.Completeness == CostCompleteness.Partial) mealCostPartial = true;
                             }
                             else
                             {
@@ -1039,27 +1011,7 @@ public sealed class MealPlanService(
             ProjectedWeekCostIsPartial = projectedPartial && ProjectedWeekCost.HasValue;
         }
 
-        await BuildInsightsAsync(loadedPlan, emptyCells, ct);
-    }
-
-    /// <summary>
-    /// Builds a single-dish transient PlannedMeal for product-dish fulfillment/cost
-    /// computation via the existing port-backed services. Product dishes are rare (not on the
-    /// recipe×ingredient hot path), so a port call per product dish is acceptable.
-    /// Returns null when the aggregate does not produce a meal (should not occur in practice).
-    /// </summary>
-    private PlannedMeal? MakeSingleDishMeal(
-        HouseholdId householdId,
-        DateOnly date,
-        MealSlotId slotId,
-        PlannedDish dish)
-    {
-        var tempPlan = DomainMealPlan.Start(householdId, DomainMealPlan.NormalizeToMonday(date), clock);
-        var spec = dish.ProductId.HasValue
-            ? DishSpec.ForProduct(dish.ProductId.Value, dish.Quantity ?? 0m, dish.UnitId ?? Guid.Empty)
-            : DishSpec.ForRecipe(dish.RecipeId!.Value, dish.Servings ?? 0);
-        tempPlan.AssignMeal(date, slotId, [spec], null, "rollup-single-dish", Guid.Empty, clock);
-        return tempPlan.PlannedMeals.FirstOrDefault(m => m.Date == date && m.MealSlotId == slotId);
+        await BuildInsightsAsync(loadedPlan, emptyCells, enricher, ct);
     }
 
     /// <summary>
@@ -1069,6 +1021,7 @@ public sealed class MealPlanService(
     private async Task BuildInsightsAsync(
         DomainMealPlan? plan,
         int emptyCells,
+        WeekBagEnricher enricher,
         CancellationToken ct)
     {
         Insights = [];
@@ -1098,7 +1051,8 @@ public sealed class MealPlanService(
             weekTotalCost: WeekTotalCost,
             budgetTarget: WeekBudgetTarget, // user-entered from tune popover (null when not provided)
             today,
-            ct);
+            ct,
+            id => enricher.EnrichAsync(id, 1, today, ct));
 
         Insights = insights.Insights
             .Select(i => new InsightCallout(i.Tone, i.Icon, i.Title, i.Body, i.ActionUrl))

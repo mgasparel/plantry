@@ -64,6 +64,23 @@ public sealed class UnitPriceCalculatorTests
         Assert.Equal(1, repo.FindCallCount);
     }
 
+    [Fact]
+    public async Task Receipt_batch_loads_all_units_once_including_missing_unit_handling()
+    {
+        var household = HouseholdId.New();
+        var grams = CatalogUnit.Create(household, "g", "grams", Dimension.Mass, 1m, isBase: true);
+        var kg = CatalogUnit.Create(household, "kg", "kilograms", Dimension.Mass, 1000m);
+        var repo = new CountingUnitRepository(grams, kg);
+        var adapter = new UnitPriceCalculator(repo);
+        await adapter.PrepareAsync(default);
+        Assert.Equal(0.01m, await adapter.TryNormalizeAsync(5m, 500m, grams.Id.Value));
+        Assert.Equal(0.006m, await adapter.TryNormalizeAsync(12m, 2m, kg.Id.Value));
+        Assert.Null(await adapter.TryNormalizeAsync(1m, 1m, Guid.NewGuid()));
+        await adapter.PrepareAsync(default);
+        Assert.Equal(1, repo.ListCallCount);
+        Assert.Equal(0, repo.FindCallCount);
+    }
+
     private sealed class CountingUnitRepository(params CatalogUnit[] units) : IUnitRepository
     {
         public int FindCallCount { get; private set; }
@@ -77,8 +94,13 @@ public sealed class UnitPriceCalculatorTests
         public Task<CatalogUnit?> FindByCodeAsync(string code, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<List<CatalogUnit>> ListAsync(CancellationToken ct = default) =>
-            throw new NotSupportedException();
+        public int ListCallCount { get; private set; }
+
+        public Task<List<CatalogUnit>> ListAsync(CancellationToken ct = default)
+        {
+            ListCallCount++;
+            return Task.FromResult(units.ToList());
+        }
 
         public Task AddAsync(CatalogUnit unit, CancellationToken ct = default) =>
             throw new NotSupportedException();

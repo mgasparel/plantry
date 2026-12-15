@@ -35,6 +35,11 @@ public interface ICatalogReadFacade
         return result;
     }
 
+    /// <summary>Requested active products and live children for parent rollups.</summary>
+    async Task<IReadOnlyList<CatalogProductInfo>> ListFamiliesAsync(IReadOnlySet<Guid> ids, CancellationToken ct)
+        => (await ListProductsAsync(ct)).Where(p => ids.Contains(p.Id)
+            || (p.ParentProductId is { } parent && ids.Contains(parent))).ToList();
+
     /// <summary>All active products, for joining names onto the pantry list.</summary>
     Task<IReadOnlyList<CatalogProductInfo>> ListProductsAsync(CancellationToken ct = default);
 

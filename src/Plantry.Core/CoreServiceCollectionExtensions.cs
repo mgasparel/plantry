@@ -31,13 +31,13 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<DealShoppingListWriter>();
         services.AddScoped<ITagReader, TagReader>();
         services.AddScoped<Plantry.Identity.Application.IHouseholdMemberReader, HouseholdMemberReader>();
+        services.AddScoped<ProductAvailabilityQuery>();
         services.AddScoped<IMealPlanStockReader, MealPlanStockReader>();
         services.AddScoped<IMealPlanExpiringStockReader, MealPlanExpiringStockReader>();
         services.AddScoped<IMealPlanCookStatusReader, MealPlanCookStatusReader>();
         services.AddScoped<IMealPlanEatWriter, MealPlanEatWriter>();
         services.AddScoped<IShoppingCatalogReader, ShoppingCatalogReader>();
         services.AddScoped<IShoppingPantryReader, ShoppingPantryReader>();
-        services.AddScoped<IShoppingDealAttributionReader, ShoppingDealAttributionReader>();
         services.AddScoped<IShoppingDealReader, ShoppingDealReader>();
         services.AddScoped<IShoppingPriceReader, ShoppingPriceReader>();
         services.AddScoped<Plantry.Recipes.Application.ICatalogProductReader, RecipeCatalogProductReader>();

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Planning.Application;
@@ -19,8 +20,7 @@ namespace Plantry.Planning.Infrastructure;
 /// <para>The enrichment roll-up and ShopForWeek shortfall (J6) read a recipe's <b>expanded</b> view
 /// (recipe-composition.md §7, D4) via <see cref="RecipeExpansionService"/>, so a dish that draws its
 /// ingredients from included sub-recipes rolls up the SAME expanded cost/fulfillment/shortfall shown on the
-/// recipe's Details page (J5) — no J5/J6 drift. A meal-plan week is low-N (≈7–21 dishes), so each dish is
-/// expanded per call through the single repo-backed choke point. Defensive: if expansion fails because an
+/// recipe's Details page (J5) — no J5/J6 drift. Dishes share a single inclusion graph per batch. Defensive: if expansion fails because an
 /// inclusion dangles (a tampered request that bypassed the picker — N5 blocks archiving an included recipe,
 /// so this cannot happen for legitimate recipes), that dish degrades to FLAT computation rather than
 /// disappearing from the plan.</para>
@@ -32,7 +32,8 @@ public sealed class RecipeReadModelAdapter(
     CostingService costingService,
     IClock clock,
     IRecipeRatingRepository ratings,
-    ICatalogProductReader catalog) : IRecipeReadModel
+    ICatalogProductReader catalog,
+    ILogger<RecipeReadModelAdapter> logger) : IRecipeReadModel
 {
     public async Task<IReadOnlyList<RecipeReadModel>> LoadActiveCorpusAsync(CancellationToken ct = default)
     {
@@ -161,40 +162,36 @@ public sealed class RecipeReadModelAdapter(
         DateOnly today,
         CancellationToken ct = default)
     {
-        var rid = RecipeId.From(recipeId);
-        var recipe = await db.Recipes
-            .Include(r => r.Ingredients)
-            .FirstOrDefaultAsync(r => r.Id == rid && r.ArchivedAt == null, ct);
+        var facts = await GetEnrichmentsAsync([(recipeId, servings)], today, ct);
+        return facts.GetValueOrDefault((recipeId, servings));
+    }
 
-        if (recipe is null) return null;
+    public async Task<IReadOnlyDictionary<(Guid RecipeId, int Servings), RecipeDishEnrichment>> GetEnrichmentsAsync(
+        IEnumerable<(Guid RecipeId, int Servings)> dishes, DateOnly today, CancellationToken ct)
+    {
+        var keys = dishes.Distinct().ToList();
+        var result = new Dictionary<(Guid, int), RecipeDishEnrichment>();
+        if (keys.Count == 0) return result;
 
-        // Borrow Recipes' domain services — MealPlanning rolls up, never recomputes. Expand to the flat
-        // product-level view (D4 choke point) so included recipes' products are reflected; degrade to flat
-        // on the degenerate dangling-inclusion case (see class remarks).
-        var expandResult = await expansion.ExpandAsync(rid, ct);
-
-        IReadOnlyList<IngredientStatus> statuses;
-        bool hasExpiring;
-        bool hasContributingExpiringStock;
-        CostPerServing cost;
-        if (expandResult.IsSuccess)
+        var ids = keys.Select(k => RecipeId.From(k.RecipeId)).ToHashSet();
+        var graph = await expansion.LoadGraphAsync(ids, ct);
+        var roots = graph.Values.Where(r => ids.Contains(r.Id) && r.ArchivedAt == null).ToDictionary(r => r.Id);
+        var evaluation = await RecipeEvaluation.LoadAsync(roots.Values, graph, expansion,
+            fulfillmentService, costingService, today, logger, ct);
+        foreach (var key in keys)
         {
-            var effectiveLines = expandResult.Value.AggregateByProductAndUnit();
-            var fulfillment = await fulfillmentService.ComputeExpandedAsync(
-                effectiveLines, recipe.DefaultServings, servings, today, ct);
-            cost = await costingService.ComputeExpandedAsync(effectiveLines, recipe.DefaultServings, servings, ct);
-            statuses = fulfillment.Lines.Select(l => l.Status).ToList();
-            hasExpiring = fulfillment.Lines.Any(l => l.ExpiresWithinDays.HasValue);
-            hasContributingExpiringStock = fulfillment.Lines.Any(l => l.HasContributingExpiringStock);
+            if (!roots.TryGetValue(RecipeId.From(key.RecipeId), out var recipe)) continue;
+            var (fulfillment, cost) = evaluation.For(recipe, key.Servings);
+            result.Add(key, Enrichment(fulfillment, cost, key.Servings));
         }
-        else
-        {
-            var fulfillment = await fulfillmentService.ComputeAsync(recipe, servings, today, ct);
-            cost = await costingService.ComputeAsync(recipe, servings, ct);
-            statuses = fulfillment.Lines.Select(l => l.Status).ToList();
-            hasExpiring = fulfillment.Lines.Any(l => l.ExpiresWithinDays.HasValue);
-            hasContributingExpiringStock = fulfillment.Lines.Any(l => l.HasContributingExpiringStock);
-        }
+        return result;
+    }
+
+    private static RecipeDishEnrichment Enrichment(ExpandedFulfillmentResult fulfillment, CostPerServing cost, int servings)
+    {
+        var statuses = fulfillment.Lines.Select(l => l.Status).ToList();
+        var hasExpiring = fulfillment.Lines.Any(l => l.ExpiresWithinDays.HasValue);
+        var hasContributingExpiringStock = fulfillment.Lines.Any(l => l.HasContributingExpiringStock);
 
         // Compute fulfillment % from the (expanded or flat) line-level results.
         // Untracked staples are excluded (always satisfied, C12). Only tracked lines contribute.
