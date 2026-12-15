@@ -1,3 +1,5 @@
+using Plantry.Pantry.Services;
+using Plantry.Identity.Services;
 using Plantry.Intake.Application;
 using Plantry.Intake.Domain;
 using Plantry.Market.Application;
@@ -242,8 +244,8 @@ public sealed class PantryProductDetailService(
     ICatalogReadFacade catalog,
     IUnitRepository units,
     ILocationRepository locations,
-    IStockProvenanceReader provenance,
-    IAmendableLineReader amendableLineReader,
+    StockProvenanceReader provenance,
+    AmendableLineReader amendableLineReader,
     IExpiringSoonHorizon expiringSoonHorizon,
     IPriceObservationRepository priceRepository,
     IUnitPriceCalculator priceCalculator,

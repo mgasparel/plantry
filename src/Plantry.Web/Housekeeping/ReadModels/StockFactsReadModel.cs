@@ -1,3 +1,4 @@
+using Plantry.Infrastructure.Tenancy;
 using Npgsql;
 using Plantry.SharedKernel.Tenancy;
 

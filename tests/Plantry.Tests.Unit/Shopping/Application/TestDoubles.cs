@@ -6,27 +6,6 @@ using Plantry.Planning.Domain;
 
 namespace Plantry.Tests.Unit.Shopping.Application;
 
-/// <summary>
-/// In-memory <see cref="IShoppingRecipeReader"/> for unit tests.
-/// Recipe names are registered per recipe id; unregistered ids are omitted from results.
-/// </summary>
-internal sealed class FakeShoppingRecipeReader : IShoppingRecipeReader
-{
-    private readonly Dictionary<Guid, string> _names = [];
-
-    public void RegisterRecipe(Guid recipeId, string name) =>
-        _names[recipeId] = name;
-
-    public Task<IReadOnlyDictionary<Guid, string>> GetRecipeNamesAsync(
-        IReadOnlyList<Guid> recipeIds, CancellationToken ct = default)
-    {
-        IReadOnlyDictionary<Guid, string> result = recipeIds
-            .Where(_names.ContainsKey)
-            .ToDictionary(id => id, id => _names[id]);
-        return Task.FromResult(result);
-    }
-}
-
 internal sealed class FakeTenantContext(Guid? householdId) : ITenantContext
 {
     public Guid? HouseholdId { get; } = householdId;
@@ -139,7 +118,7 @@ internal sealed class FakeShoppingPantryReader : IShoppingPantryReader
     public Task<IReadOnlyList<ShoppingPantryStockLevel>> GetLowStockProductsAsync(
         CancellationToken ct = default)
     {
-        // Mirror ShoppingPantryReaderAdapter.GetLowStockProductsAsync: restock candidates are
+        // Mirror ShoppingPantryReader.GetLowStockProductsAsync: restock candidates are
         // running-low ∪ out (IsLow means running-low only, false when out — plantry-43y).
         IReadOnlyList<ShoppingPantryStockLevel> result = _levels.Values
             .Where(l => l.IsLow || l.OnHand <= 0m)

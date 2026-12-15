@@ -1,3 +1,4 @@
+using Plantry.Infrastructure.Tenancy;
 using Npgsql;
 using Plantry.Recipes.Application;
 using Plantry.SharedKernel.Domain;
@@ -128,7 +129,7 @@ public sealed class MealPlanWeekReadModel(
         // ── Query 2b: Substitution edges (recipes, plantry-aqpa.2) ───────────────
         // One batch query for edges whose TARGET is one of this week's ingredient/dish product ids —
         // mirrors FulfillmentService.ResolveCatalogAndStockAsync's fulfillment-direction read
-        // (src/Plantry.Recipes/Domain/FulfillmentService.cs). Every distinct substitute product id is
+        // (src/Plantry.Core/Recipes/Domain/FulfillmentService.cs). Every distinct substitute product id is
         // folded into allProductIds BEFORE Query 3 runs, so LoadProductsAsync's existing two-pass
         // parent/variant expansion also covers a substitute that is itself a parent product (DM-19
         // rollup, factor 1.0 — not a second substitution hop), and Query 5/3b (stock/conversions)
@@ -1007,7 +1008,7 @@ public sealed record StockLotFact(
 
 /// <summary>
 /// Latest purchase-price observation for one product from <c>pricing.price_observation</c>.
-/// Mirrors <see cref="Plantry.Planning.Application.MealPlanPricePoint"/> — a separate flat
+/// Mirrors <see cref="Plantry.Recipes.Application.PricePoint"/> — a separate flat
 /// record per ADR-021 (no port dependency in this read model).
 /// </summary>
 public sealed record PriceFact(

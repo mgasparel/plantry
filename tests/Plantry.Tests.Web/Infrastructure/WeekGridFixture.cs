@@ -1,3 +1,4 @@
+using Plantry.Planning.Services;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Plantry.Identity.Infrastructure;
@@ -30,8 +31,8 @@ public static class WeekGridFixture
 
     public static readonly Guid RecipeId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
 
-    public static readonly IReadOnlyList<HouseholdMember> Members =
-        [new HouseholdMember(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001"), "Alice", "A")];
+    public static readonly IReadOnlyList<Plantry.Identity.Application.HouseholdMember> Members =
+        [new Plantry.Identity.Application.HouseholdMember(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001"), "Alice", "A")];
 
     public static readonly IReadOnlyList<RecipeReadModel> Recipes =
         [new RecipeReadModel(RecipeId, "Pasta Bolognese", [], 4)];
@@ -65,9 +66,9 @@ internal sealed class FakeSlotRepo(MealSlotConfig? config) : IMealSlotConfigRepo
     public Task SaveChangesAsync(CancellationToken ct = default) => Task.CompletedTask;
 }
 
-internal sealed class FakeMemberReader(IReadOnlyList<HouseholdMember> members) : IHouseholdMemberReader
+internal sealed class FakeMemberReader(IReadOnlyList<Plantry.Identity.Application.HouseholdMember> members) : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public Task<IReadOnlyList<HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default)
         => Task.FromResult(members);
 }
 
@@ -172,10 +173,10 @@ internal sealed class NullStockReader : IMealPlanStockReader
         => Task.FromResult<MealPlanProductStock?>(null);
 }
 
-internal sealed class NullPriceReader : IMealPlanPriceReader
+internal sealed class NullPriceReader : Plantry.Recipes.Application.IPriceReader
 {
-    public Task<MealPlanPricePoint?> FindLatestAsync(Guid productId, CancellationToken ct = default)
-        => Task.FromResult<MealPlanPricePoint?>(null);
+    public Task<Plantry.Recipes.Application.PricePoint?> FindLatestAsync(Guid productId, CancellationToken ct = default)
+        => Task.FromResult<Plantry.Recipes.Application.PricePoint?>(null);
 }
 
 // The former IMealPlanShoppingWriter stub is gone — ShopForWeekService now calls Shopping's
@@ -229,7 +230,7 @@ internal sealed class NullShoppingCatalogReader : IShoppingCatalogReader
 /// <summary>
 /// Always-pending <see cref="IMealPlanCookStatusReader"/> — every dish resolves to absent (pending).
 /// Registered wherever a WAF factory seeds real planned dishes but does not itself exercise the Cook
-/// strip, so <see cref="MealPlanCookStatusReaderAdapter"/>'s real Recipes/Inventory DB dependency is
+/// strip, so <see cref="MealPlanCookStatusReader"/>'s real Recipes/Inventory DB dependency is
 /// never constructed in these hermetic fragment tests (mirrors NullStockReader/NullPriceReader).
 /// </summary>
 internal sealed class NullCookStatusReader : IMealPlanCookStatusReader

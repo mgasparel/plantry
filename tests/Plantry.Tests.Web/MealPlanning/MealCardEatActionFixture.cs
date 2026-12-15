@@ -15,7 +15,7 @@ public sealed class EatActionFactory(decimal? onHand = null, bool stubUnitCodes 
     protected override string FakeUserId => "00000000-0000-0000-0000-0000000000cc";
     protected override IMealPlanRepository MealPlanRepo => Repo;
     protected override IMealSlotConfigRepository SlotConfigRepo => new FakeSlotRepo(EatActionFixture.SlotConfig);
-    protected override IHouseholdMemberReader MemberReader => new FakeMemberReader([]);
+    protected override Plantry.Identity.Application.IHouseholdMemberReader MemberReader => new FakeMemberReader([]);
     protected override IRecipeReadModel RecipeReadModel => new FakeRecipeReader([]);
 
     // Reuses the plantry-ri26 stub (MealPlanProductUnitLabelTests.cs) when a sheet test needs a
@@ -35,7 +35,7 @@ public sealed class EatActionFactory(decimal? onHand = null, bool stubUnitCodes 
             ? new FixedCookStatusReader(new Dictionary<Guid, DishCookStatus>
                 {
                     // ConsumedQuantity/ConsumedUnitId both null — the mixed-unit fallback
-                    // MealPlanCookStatusReaderAdapter produces when a dish's journal movements span
+                    // MealPlanCookStatusReader produces when a dish's journal movements span
                     // more than one unit.
                     [Repo.ProductDishId] = new DishCookStatus(MealPlanningTestClock.Instant),
                 })
@@ -127,7 +127,7 @@ public sealed class SpyEatWriter : IMealPlanEatWriter, IMealPlanCookStatusReader
         EatCalls.Add((plannedDishId, productId, quantity, userId));
         if (!NextEatConsumes)
             return Task.FromResult(false);
-        // plantry-vqa7: mirrors the real MealPlanCookStatusReaderAdapter's netting — a single-movement
+        // plantry-vqa7: mirrors the real MealPlanCookStatusReader's netting — a single-movement
         // eat is always uniform-unit, so ConsumedQuantity is set to exactly the quantity consumed,
         // denominated in the fixture's single "each" unit (see EatActionFixture.EachUnitId's doc
         // comment for the load-bearing constraint on that value).

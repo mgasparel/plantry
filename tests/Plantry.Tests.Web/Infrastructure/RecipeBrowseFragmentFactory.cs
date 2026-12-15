@@ -54,12 +54,12 @@ public class RecipeBrowseFragmentFactory : WebApplicationFactory<Program>
     protected virtual IReadOnlyList<RecipeRating> Ratings => [];
 
     /// <summary>
-    /// Household member directory (plantry-zlwp.4) backing <see cref="IHouseholdMemberReader"/> — display
+    /// Household member directory (plantry-zlwp.4) backing <see cref="Plantry.Identity.Application.IHouseholdMemberReader"/> — display
     /// names/initials for the rating popover breakdown. Default empty, mirroring
     /// <c>RecipeDetailFragmentFactory.Members</c>'s convention. A derived factory populates this alongside
     /// <see cref="Ratings"/> to exercise the multi-member popover.
     /// </summary>
-    protected virtual IReadOnlyList<HouseholdMember> Members => [];
+    protected virtual IReadOnlyList<Plantry.Identity.Application.HouseholdMember> Members => [];
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -128,8 +128,8 @@ public class RecipeBrowseFragmentFactory : WebApplicationFactory<Program>
             // Household member directory (plantry-zlwp.4): backs BrowseRecipesQuery's per-row popover
             // breakdown. The real adapter is Postgres-backed (IHouseholdDirectory), so it's replaced here
             // like every other cross-context seam above. Default empty; a derived factory seeds Members.
-            services.RemoveAll<IHouseholdMemberReader>();
-            services.AddSingleton<IHouseholdMemberReader>(new FakeBrowseHouseholdMemberReader(Members));
+            services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
+            services.AddSingleton<Plantry.Identity.Application.IHouseholdMemberReader>(new FakeBrowseHouseholdMemberReader(Members));
 
             // AuthorRecipe is registered in Program.cs and requires ICatalogWriter — replaced below.
             services.RemoveAll<ICatalogWriter>();
@@ -158,7 +158,7 @@ public sealed class RecipeBrowseRatedFactory : RecipeBrowseFragmentFactory
     protected override IReadOnlyList<RecipeRating> Ratings =>
         RecipeBrowseFixture.RatedPancakesAndOmelette(Pancakes.Id, Omelette.Id);
 
-    protected override IReadOnlyList<HouseholdMember> Members => RecipeBrowseFixture.TwoMemberHousehold();
+    protected override IReadOnlyList<Plantry.Identity.Application.HouseholdMember> Members => RecipeBrowseFixture.TwoMemberHousehold();
 }
 
 /// <summary>
@@ -229,8 +229,8 @@ internal sealed class FakeBrowseRecipeRatingRepository(IReadOnlyList<RecipeRatin
 
 /// <summary>Fixed household member directory for Browse L4 tests (plantry-zlwp.4), mirroring
 /// <c>FakeDetailHouseholdMemberReader</c>.</summary>
-internal sealed class FakeBrowseHouseholdMemberReader(IReadOnlyList<HouseholdMember> members) : IHouseholdMemberReader
+internal sealed class FakeBrowseHouseholdMemberReader(IReadOnlyList<Plantry.Identity.Application.HouseholdMember> members) : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public Task<IReadOnlyList<HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<HouseholdMember>>(members.OrderBy(m => m.DisplayName).ToList());
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>(members.OrderBy(m => m.DisplayName).ToList());
 }

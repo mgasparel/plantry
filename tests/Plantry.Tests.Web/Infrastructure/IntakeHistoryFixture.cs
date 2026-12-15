@@ -192,10 +192,10 @@ public sealed class FakeSessionStockRepository(params Guid[] stockedProductIds) 
     public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct = default) => work(ct);
 }
 
-public sealed class FakeSessionMemberReader : IHouseholdMemberReader
+public sealed class FakeSessionMemberReader : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public Task<IReadOnlyList<HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<HouseholdMember>>([new HouseholdMember(Guid.Empty, "Michael", "M")]);
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>([new Plantry.Identity.Application.HouseholdMember(Guid.Empty, "Michael", "M")]);
 }
 
 /// <summary>
@@ -256,8 +256,8 @@ public sealed class IntakeHistorySessionFragmentFactory : WebApplicationFactory<
             services.AddScoped<IProductStockRepository>(
                 _ => new FakeSessionStockRepository(ExistingProduct.Id.Value));
 
-            services.RemoveAll<IHouseholdMemberReader>();
-            services.AddScoped<IHouseholdMemberReader, FakeSessionMemberReader>();
+            services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
+            services.AddScoped<Plantry.Identity.Application.IHouseholdMemberReader, FakeSessionMemberReader>();
         });
     }
 

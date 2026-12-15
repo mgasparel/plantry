@@ -94,7 +94,7 @@ public sealed class PlanCostingServiceTests
         // Price/Quantity = $10/1 = $10/unit, servings = 3 → expected cost = $30. UnitPrice (2m) is
         // Pricing's per-base-unit figure and must NOT be used directly (plantry-9n7l) — if it were,
         // the (wrong) result would be 2m * 3 = 6m.
-        var pricePoint = new MealPlanPricePoint(productId, 10m, 1m, unitId, 2m);
+        var pricePoint = new Plantry.Recipes.Application.PricePoint(productId, 10m, 1m, unitId, 2m);
         var fakePriceReader = new FakePriceReader(pricePoint);
         var svc = BuildService(priceReader: fakePriceReader);
         var plan = MealPlan.Start(HouseholdId, Monday, Clock);
@@ -114,7 +114,7 @@ public sealed class PlanCostingServiceTests
         var productId = Guid.NewGuid();
         var unitId = Guid.NewGuid();
         // Price = $5 for qty 2 → unit price = $2.50; servings = 2 → expected $5
-        var pricePoint = new MealPlanPricePoint(productId, 5m, 2m, unitId, null);
+        var pricePoint = new Plantry.Recipes.Application.PricePoint(productId, 5m, 2m, unitId, null);
         var fakePriceReader = new FakePriceReader(pricePoint);
         var svc = BuildService(priceReader: fakePriceReader);
         var plan = MealPlan.Start(HouseholdId, Monday, Clock);
@@ -135,7 +135,7 @@ public sealed class PlanCostingServiceTests
         // $12.99 for 1 kg → correct unit price = $12.99. UnitPrice here simulates Pricing's
         // per-BASE-unit (per gram) figure for the same observation (12.99 / 1000) — using it
         // directly would understate the cost ~1000x, the exact bug this ticket fixes.
-        var pricePoint = new MealPlanPricePoint(productId, 12.99m, 1m, kgUnitId, 0.01299m);
+        var pricePoint = new Plantry.Recipes.Application.PricePoint(productId, 12.99m, 1m, kgUnitId, 0.01299m);
         var fakePriceReader = new FakePriceReader(pricePoint);
         // Product's default unit IS the kg the observation was recorded in — identity, no conversion.
         var svc = BuildService(priceReader: fakePriceReader);
@@ -157,7 +157,7 @@ public sealed class PlanCostingServiceTests
         var eaUnitId = Guid.NewGuid();
         var dozUnitId = Guid.NewGuid();
         // Priced per-ea at $1.00; default unit is doz (12 ea). Expected per-doz price = $12.00.
-        var pricePoint = new MealPlanPricePoint(productId, 1.00m, 1m, eaUnitId, null);
+        var pricePoint = new Plantry.Recipes.Application.PricePoint(productId, 1.00m, 1m, eaUnitId, null);
         var fakePriceReader = new FakePriceReader(pricePoint);
         // 1 ea converts to 1/12 doz.
         var converter = new FakeMealPlanUnitConverter((from, to) =>
@@ -181,7 +181,7 @@ public sealed class PlanCostingServiceTests
         var productId = Guid.NewGuid();
         var kgUnitId = Guid.NewGuid();
         var gramUnitId = Guid.NewGuid();
-        var pricePoint = new MealPlanPricePoint(productId, 10m, 1m, kgUnitId, null);
+        var pricePoint = new Plantry.Recipes.Application.PricePoint(productId, 10m, 1m, kgUnitId, null);
         var converter = new FakeMealPlanUnitConverter((from, to) =>
             from == kgUnitId && to == gramUnitId ? 1000m : null);
         var svc = BuildService(
@@ -208,7 +208,7 @@ public sealed class PlanCostingServiceTests
         var kgUnitId = Guid.NewGuid(); // mass default unit, priced in an unrelated count unit
 
         var recipeReader = new FakePriceEnrichmentReader(pricedRecipe, new RecipeDishEnrichment(100, 4m, false, false));
-        var pricePoint = new MealPlanPricePoint(productId, 3m, 1m, eaUnitId, null);
+        var pricePoint = new Plantry.Recipes.Application.PricePoint(productId, 3m, 1m, eaUnitId, null);
         var fakePriceReader = new FakePriceReader(pricePoint);
         // No path from ea to kg — no ProductConversion registered for this product.
         var converter = new FakeMealPlanUnitConverter((_, _) => null);
@@ -327,8 +327,8 @@ public sealed class PlanCostingServiceTests
 
     private static PlanCostingService BuildService(
         IRecipeReadModel? recipeReader = null,
-        IMealPlanPriceReader? priceReader = null,
-        IMealPlanUnitConverter? unitConverter = null,
+        Plantry.Recipes.Application.IPriceReader? priceReader = null,
+        Plantry.Recipes.Application.IUnitConverter? unitConverter = null,
         IClock? clock = null)
         => new(
             recipeReader ?? new FakePriceEnrichmentReader(Guid.Empty, null),
@@ -394,9 +394,9 @@ internal sealed class FakeMultiPriceEnrichmentReader(
         => Task.FromResult(true);
 }
 
-internal sealed class FakePriceReader(MealPlanPricePoint? price) : IMealPlanPriceReader
+internal sealed class FakePriceReader(Plantry.Recipes.Application.PricePoint? price) : Plantry.Recipes.Application.IPriceReader
 {
-    public Task<MealPlanPricePoint?> FindLatestAsync(Guid productId, CancellationToken ct = default)
+    public Task<Plantry.Recipes.Application.PricePoint?> FindLatestAsync(Guid productId, CancellationToken ct = default)
         => Task.FromResult(price);
 }
 
@@ -424,7 +424,7 @@ internal sealed class FakeMealPlanCatalogProductReader(IReadOnlyDictionary<Guid,
 /// <summary>Unit converter driven by a configurable (fromUnit, toUnit) -> factor lookup
 /// (plantry-9n7l); returns a same-unit identity without consulting the lookup, and fails loudly
 /// (mirroring the real port) when the lookup has no entry for a differing pair.</summary>
-internal sealed class FakeMealPlanUnitConverter(Func<Guid, Guid, decimal?> lookup) : IMealPlanUnitConverter
+internal sealed class FakeMealPlanUnitConverter(Func<Guid, Guid, decimal?> lookup) : Plantry.Recipes.Application.IUnitConverter
 {
     public Task<Result<decimal>> ConvertAsync(
         Guid productId, decimal amount, Guid fromUnitId, Guid toUnitId, CancellationToken ct = default)

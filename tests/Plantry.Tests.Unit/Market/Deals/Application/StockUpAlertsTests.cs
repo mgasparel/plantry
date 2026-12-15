@@ -8,7 +8,7 @@ namespace Plantry.Tests.Unit.Market.Deals.Application;
 /// <summary>
 /// L2 tests for <see cref="StockUpAlerts"/> (P5-10 / DJ5). Proves the intersection — a product surfaces as
 /// an alert only when it is BOTH frequently bought (purchase-journal threshold, via
-/// <see cref="IPurchaseFrequencyReader"/>) AND currently has an active deal (Deals' own
+/// <see cref="Plantry.Pantry.Application.IPurchaseJournalReader"/>) AND currently has an active deal (Deals' own
 /// <see cref="BrowseDeals"/> active partition). A frequent product with no active deal yields no alert, and
 /// an active deal on a below-threshold product yields no alert. Also proves the cheapest-active-deal pick,
 /// the frequency threshold boundary, the trailing window passed to the reader, and that everything is
@@ -158,8 +158,8 @@ public sealed class StockUpAlertsTests
     }
 }
 
-/// <summary>In-memory <see cref="IPurchaseFrequencyReader"/>; records the window-start instants it was asked for.</summary>
-internal sealed class FakePurchaseFrequencyReader : IPurchaseFrequencyReader
+/// <summary>In-memory <see cref="Plantry.Pantry.Application.IPurchaseJournalReader"/>; records the window-start instants it was asked for.</summary>
+internal sealed class FakePurchaseFrequencyReader : Plantry.Pantry.Application.IPurchaseJournalReader
 {
     public Dictionary<Guid, int> Counts { get; } = new();
     public List<DateTimeOffset> SinceCalls { get; } = [];
@@ -169,7 +169,7 @@ internal sealed class FakePurchaseFrequencyReader : IPurchaseFrequencyReader
     /// batching test prove one whole-queue read, never one per card (plantry-gtgl).</summary>
     public int PurchaseDatesCalls { get; private set; }
 
-    public Task<IReadOnlyDictionary<Guid, int>> PurchaseCountsSinceAsync(
+    public Task<IReadOnlyDictionary<Guid, int>> CountPurchasesSinceAsync(
         DateTimeOffset since, CancellationToken ct = default)
     {
         SinceCalls.Add(since);

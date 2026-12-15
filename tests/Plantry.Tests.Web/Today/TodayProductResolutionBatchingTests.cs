@@ -251,8 +251,8 @@ internal static class TodayProductBatchingCommon
         services.RemoveAll<IMealPlanCookStatusReader>();
         services.AddSingleton<IMealPlanCookStatusReader>(new Plantry.Tests.Web.Infrastructure.NullCookStatusReader());
 
-        services.RemoveAll<Plantry.Planning.Application.IHouseholdMemberReader>();
-        services.AddSingleton<Plantry.Planning.Application.IHouseholdMemberReader>(new FakeTodayPlannedBandMemberReader());
+        services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
+        services.AddSingleton<Plantry.Identity.Application.IHouseholdMemberReader>(new FakeTodayPlannedBandMemberReader());
 
         TodayDealsStubs.RegisterEmpty(services);
         TodayWasteStatsStubs.RegisterEmpty(services);

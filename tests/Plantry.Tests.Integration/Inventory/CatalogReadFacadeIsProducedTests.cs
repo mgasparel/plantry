@@ -14,7 +14,7 @@ namespace Plantry.Tests.Integration.Inventory;
 /// <see cref="CatalogReadFacade"/>'s <c>ToInfo</c> (plantry-sn6v). That projection line is the
 /// single load-bearing link between the persisted domain flag and every consumer of
 /// <c>CatalogProductInfo.IsProduced</c> — above all the shopping restock-candidate exclusion in
-/// <c>ShoppingPantryReaderAdapter</c>, whose own tests run against a fake facade and so never
+/// <c>ShoppingPantryReader</c>, whose own tests run against a fake facade and so never
 /// touch this mapping. Without this test, dropping the projection (defaulting the flag to false)
 /// leaves every suite green while "buy your own leftovers" suggestions fully return.
 /// </summary>

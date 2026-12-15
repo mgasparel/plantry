@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 
 namespace Plantry.Web.Housekeeping;
 
@@ -65,7 +65,7 @@ public sealed class StapleNoLowStockAlertDetector(
 
         // Fold every variant without its own rule into its parent's group (plantry-oh27.3); a variant
         // WITH its own rule, or a leaf with no parent, is its own group — same shape GetFrequentStapleProductsAsync
-        // uses on the Shopping side (ShoppingPantryReaderAdapter).
+        // uses on the Shopping side (ShoppingPantryReader).
         var groups = bag.StockByProduct.Values.GroupBy(stock => GroupKey(stock.ProductId, bag));
 
         var findings = new List<Finding>();

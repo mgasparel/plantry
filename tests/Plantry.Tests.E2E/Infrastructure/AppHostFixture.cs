@@ -1,3 +1,4 @@
+using Plantry.Market.Infrastructure;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
@@ -61,7 +62,7 @@ public sealed class AppHostFixture : IAsyncLifetime
             .WithEnvironment("AI__UseSampleParser", "false")
             .WithEnvironment("AI__UseFakeParser", "true")
             .WithEnvironment("Testing__FixedUtcNow", FixedUtcNow.ToString("O"))
-            // Keep the deterministic canned StubFlyerSourceAdapter for the Stores & Deals journey
+            // Keep the deterministic canned StubFlyerSource for the Stores & Deals journey
             // (SpaSlice2JourneyTests) so no live Flipp call is made in CI. Honours the
             // Deals:UseStubFlyerSource seam in Program.cs; confined to the test AppHost (production wires
             // the real Flipp FlyerSource). ('__' is the .NET config section delimiter for "Deals:UseStubFlyerSource".)

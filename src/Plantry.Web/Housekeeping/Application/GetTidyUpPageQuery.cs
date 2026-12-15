@@ -1,6 +1,6 @@
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Tenancy;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 
 namespace Plantry.Web.Housekeeping;
 

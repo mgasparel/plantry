@@ -62,7 +62,7 @@ public class MealPlanFragmentFactory : WebApplicationFactory<Program>
     protected virtual IMealSlotConfigRepository SlotConfigRepo =>
         new FakeSlotRepo(NoSlots ? null : WeekGridFixture.SharedConfig);
 
-    protected virtual IHouseholdMemberReader MemberReader => new FakeMemberReader(WeekGridFixture.Members);
+    protected virtual Plantry.Identity.Application.IHouseholdMemberReader MemberReader => new FakeMemberReader(WeekGridFixture.Members);
 
     protected virtual IRecipeReadModel RecipeReadModel => new FakeRecipeReader(WeekGridFixture.Recipes);
 
@@ -137,7 +137,7 @@ public class MealPlanFragmentFactory : WebApplicationFactory<Program>
             services.AddSingleton(SlotConfigRepo);
 
             // Replace household member reader.
-            services.RemoveAll<IHouseholdMemberReader>();
+            services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
             services.AddSingleton(MemberReader);
 
             // Replace recipe and catalog readers.
@@ -156,8 +156,8 @@ public class MealPlanFragmentFactory : WebApplicationFactory<Program>
             // ShopForWeekService resolve without real Inventory/Pricing/Shopping infrastructure.
             services.RemoveAll<IMealPlanStockReader>();
             services.AddSingleton(StockReader);
-            services.RemoveAll<IMealPlanPriceReader>();
-            services.AddSingleton<IMealPlanPriceReader>(new NullPriceReader());
+            services.RemoveAll<Plantry.Recipes.Application.IPriceReader>();
+            services.AddSingleton<Plantry.Recipes.Application.IPriceReader>(new NullPriceReader());
             // ShopForWeekService calls Shopping's AddItemCommand directly (intra-context since the
             // Planning merge, ADR-024) — stub its two dependencies instead of the former
             // IMealPlanShoppingWriter port.

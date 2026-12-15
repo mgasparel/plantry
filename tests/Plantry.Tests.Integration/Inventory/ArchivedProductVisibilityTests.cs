@@ -7,7 +7,6 @@ using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Integration.Infrastructure;
-using Plantry.Web.Inventory;
 using Xunit;
 using CatalogProduct = Plantry.Pantry.Domain.Product;
 using InventoryProductStock = Plantry.Pantry.Domain.ProductStock;

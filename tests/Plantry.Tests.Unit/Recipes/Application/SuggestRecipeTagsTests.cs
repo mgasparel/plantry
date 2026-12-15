@@ -144,7 +144,7 @@ public sealed class SuggestRecipeTagsTests
 
 // ── Fakes ──────────────────────────────────────────────────────────────────────
 
-internal sealed class FakeAiAssistanceGateReader(bool enabled) : IAiAssistanceGateReader
+internal sealed class FakeAiAssistanceGateReader(bool enabled) : Plantry.Identity.Application.IAiAssistanceGate
 {
     public Task<bool> IsEnabledAsync(CancellationToken ct = default) => Task.FromResult(enabled);
 }

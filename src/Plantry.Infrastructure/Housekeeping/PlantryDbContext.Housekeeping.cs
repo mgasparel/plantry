@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Plantry.SharedKernel;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 
 namespace Plantry.Infrastructure;
 

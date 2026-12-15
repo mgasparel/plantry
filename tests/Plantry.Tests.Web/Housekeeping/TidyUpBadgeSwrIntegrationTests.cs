@@ -1,3 +1,4 @@
+using Plantry.Infrastructure.Housekeeping;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -8,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Plantry.SharedKernel;
 using Plantry.Tests.Web.Infrastructure;
 using Plantry.Web.Background;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 using Plantry.Web.Housekeeping;
 using Xunit;
 

@@ -1,3 +1,5 @@
+using Plantry.Intake.Services;
+using Plantry.Market.Services;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +17,6 @@ using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
 using Plantry.Tests.Integration.Infrastructure;
 using Plantry.Web.Intake;
-using Plantry.Web.Inventory;
 using Plantry.Web.Pricing;
 using Xunit;
 using CatalogUnit = Plantry.Pantry.Domain.Unit;
@@ -24,7 +25,7 @@ namespace Plantry.Tests.Integration.Intake;
 
 /// <summary>
 /// L3 test for <see cref="AmendCommittedLineCommand"/> wired over the REAL cross-context adapters
-/// (<see cref="AmendStockAdapter"/>/<see cref="AmendPriceAdapter"/>) against a real Postgres schema
+/// (<see cref="IntakeAmendStockService"/>/<see cref="IntakeAmendPriceService"/>) against a real Postgres schema
 /// (ADR-023, spec A8-A10, origin plantry-x3dy). Covers the §3 worked example end to end, the A10
 /// resumability re-run, and the A8 weight-priced no-touch case (spec acceptance #1/#2/#5/#7).
 /// </summary>
@@ -168,7 +169,7 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(3m, live.Quantity);
     }
 
-    [Fact(DisplayName = "A10 stale-id forward-walk: AmendPriceAdapter chains a NEW correction off the live tail, not the stale id ImportLine still holds")]
+    [Fact(DisplayName = "A10 stale-id forward-walk: IntakeAmendPriceService chains a NEW correction off the live tail, not the stale id ImportLine still holds")]
     public async Task StaleObservationId_ForwardWalks_To_Live_Tail_Before_Recording_A_New_Amendment()
     {
         var tenant = new TestTenant(_household.Value);
@@ -186,7 +187,7 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         {
             var outOfBandAmend = new RecordAmendedObservationCommand(
                 PriceObservationId.From(originalObservationId), 3m, _userId,
-                new PriceObservationRepository(pricingDb), new UnitPriceCalculatorAdapter(new UnitRepository(catalogDb)),
+                new PriceObservationRepository(pricingDb), new UnitPriceCalculator(new UnitRepository(catalogDb)),
                 tenant, NullLogger<RecordAmendedObservationCommand>.Instance);
             var outOfBandResult = await outOfBandAmend.ExecuteAsync();
             Assert.True(outOfBandResult.IsSuccess);
@@ -199,7 +200,7 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             Assert.Equal(originalObservationId, line.PriceObservationId); // still stale — nothing touched Intake yet
         }
 
-        // Drive a genuinely NEW correction through the real orchestrator, handing AmendPriceAdapter the
+        // Drive a genuinely NEW correction through the real orchestrator, handing IntakeAmendPriceService the
         // STALE id. If the adapter used it as-is, PriceObservation.Supersede would throw (it's already
         // superseded) and this would fail; the forward-walk must resolve it to the live tail first.
         var result = await RunAmend(tenant, lineId, 5m);
@@ -352,14 +353,14 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         var locations = new LocationRepository(catalogDb);
         var catalogFacade = new CatalogReadFacade(products, new UnitCodesAccessor(units), categories, locations, new FakeHouseholdExpiryDefaultsReader());
 
-        var createProduct = new CreateProductAdapter(products, units, categories, locations, Clock, tenant);
-        var addStock = new AddStockAdapter(new ProductStockRepository(inventoryDb), catalogFacade, Clock, tenant);
-        var recordPrice = new RecordPriceAdapter(
-            new PriceObservationRepository(pricingDb), new UnitPriceCalculatorAdapter(units), tenant,
+        var createProduct = new IntakeCreateProductService(products, units, categories, locations, Clock, tenant);
+        var addStock = new IntakeAddStockService(new ProductStockRepository(inventoryDb), catalogFacade, Clock, tenant);
+        var recordPrice = new IntakeRecordPriceService(
+            new PriceObservationRepository(pricingDb), new UnitPriceCalculator(units), tenant,
             NullLogger<RecordObservationCommand>.Instance);
-        var ensureStore = new EnsurePurchaseStoreAdapter(new StoreRepository(catalogDb), tenant, Clock);
+        var ensureStore = new IntakeEnsurePurchaseStoreService(new StoreRepository(catalogDb), tenant, Clock);
         var referenceData = new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(catalogDb));
-        var seedConversion = new SeedConversionAdapter(products, Clock, NullLogger<SeedConversionAdapter>.Instance);
+        var seedConversion = new IntakeSeedConversionService(products, Clock, NullLogger<IntakeSeedConversionService>.Instance);
 
         var command = new CommitSessionCommand(
             ImportSessionId.From(sessionId), new ImportSessionRepository(intakeDb), createProduct, addStock,
@@ -382,9 +383,9 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         await using var pricingDb = NewPricingDb();
         await using var intakeDb = NewIntakeDb();
 
-        var amendStock = new AmendStockAdapter(new ProductStockRepository(inventoryDb), Clock, tenant, NullLogger<AmendPurchaseCommand>.Instance);
-        var amendPrice = new AmendPriceAdapter(
-            new PriceObservationRepository(pricingDb), new UnitPriceCalculatorAdapter(new UnitRepository(catalogDb)),
+        var amendStock = new IntakeAmendStockService(new ProductStockRepository(inventoryDb), Clock, tenant, NullLogger<AmendPurchaseCommand>.Instance);
+        var amendPrice = new IntakeAmendPriceService(
+            new PriceObservationRepository(pricingDb), new UnitPriceCalculator(new UnitRepository(catalogDb)),
             tenant, NullLogger<RecordAmendedObservationCommand>.Instance);
 
         var command = new AmendCommittedLineCommand(

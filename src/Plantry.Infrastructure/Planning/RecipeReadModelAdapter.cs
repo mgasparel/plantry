@@ -345,8 +345,8 @@ public sealed class RecipeReadModelAdapter(
         // produce) from the week's shopping list: the household makes these at home, so suggesting a
         // purchase is wrong by definition (plantry-4osq). RecipeShortfallCalculator stays a pure
         // fulfillment→shortfall transform with no catalog dependency (the ticket's stated lock); the
-        // purchasability filter lives here in the Composition adapter instead — mirroring 4ac08dee's
-        // ShoppingPantryReaderAdapter.AggregateStockLevelsAsync(excludeProduced: true) placement. A
+        // purchasability filter lives here in the Infrastructure query instead — mirroring 4ac08dee's
+        // ShoppingPantryReader.AggregateStockLevelsAsync(excludeProduced: true) placement. A
         // product id absent from the resolved summaries (unknown to this household's catalog) is kept —
         // matches the "unresolvable → not excluded" default used elsewhere in this adapter.
         if (shortfallLines.Count == 0)

@@ -169,7 +169,7 @@ public sealed class ShopForWeekServiceTests
     {
         var productId = Guid.NewGuid();
         var unitId = Guid.NewGuid();
-        // Zero-qty snapshot returned by the fixed MealPlanStockReaderAdapter
+        // Zero-qty snapshot returned by the fixed MealPlanStockReader
         // (was previously null, which caused Guid.Empty guard to drop the item)
         var zeroStock = new MealPlanProductStock(productId, 0m, unitId, null);
         var fakeStock = new FakeStockReaderForShop(zeroStock);
@@ -525,7 +525,7 @@ public sealed class ShopForWeekServiceTests
         FakeMealPlanRepository? repo = null,
         IRecipeReadModel? recipeReader = null,
         IMealPlanStockReader? stockReader = null,
-        IMealPlanUnitConverter? unitConverter = null,
+        Plantry.Recipes.Application.IUnitConverter? unitConverter = null,
         FakeCookStatusReader? cookStatusReader = null)
     {
         var shopRepo = new FakeShoppingListRepository();

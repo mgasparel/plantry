@@ -1,3 +1,5 @@
+using Plantry.Intake.Services;
+using Plantry.Market.Services;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -89,14 +91,14 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         var locations = new LocationRepository(catalogDb);
         var catalogFacade = new CatalogReadFacade(products, new UnitCodesAccessor(units), categories, locations, new FakeHouseholdExpiryDefaultsReader());
 
-        var createProduct = new CreateProductAdapter(products, units, categories, locations, Clock, tenant);
-        var addStock = new AddStockAdapter(new ProductStockRepository(inventoryDb), catalogFacade, Clock, tenant);
-        var recordPrice = new RecordPriceAdapter(
-            new PriceObservationRepository(pricingDb), new UnitPriceCalculatorAdapter(units), tenant,
+        var createProduct = new IntakeCreateProductService(products, units, categories, locations, Clock, tenant);
+        var addStock = new IntakeAddStockService(new ProductStockRepository(inventoryDb), catalogFacade, Clock, tenant);
+        var recordPrice = new IntakeRecordPriceService(
+            new PriceObservationRepository(pricingDb), new UnitPriceCalculator(units), tenant,
             NullLogger<RecordObservationCommand>.Instance);
-        var ensureStore = new EnsurePurchaseStoreAdapter(new StoreRepository(catalogDb), tenant, Clock);
+        var ensureStore = new IntakeEnsurePurchaseStoreService(new StoreRepository(catalogDb), tenant, Clock);
         var referenceData = new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(catalogDb));
-        var seedConversion = new SeedConversionAdapter(products, Clock, NullLogger<SeedConversionAdapter>.Instance);
+        var seedConversion = new IntakeSeedConversionService(products, Clock, NullLogger<IntakeSeedConversionService>.Instance);
 
         var command = new CommitSessionCommand(
             sessionId, new ImportSessionRepository(intakeDb), createProduct, addStock, recordPrice, ensureStore,
@@ -297,7 +299,7 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         var catalogFacade = new CatalogReadFacade(
             products, new UnitCodesAccessor(units), categories, locations,
             new FakeHouseholdExpiryDefaultsReader());
-        var realAddStock = new AddStockAdapter(
+        var realAddStock = new IntakeAddStockService(
             new ProductStockRepository(inventoryDb), catalogFacade, Clock, tenant);
         IAddStockPort addStock = failAddStockOnCall is { } fail
             ? new FailOnCallAddStockPort(realAddStock, fail)
@@ -306,14 +308,14 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         var command = new CommitSessionCommand(
             sessionId,
             new ImportSessionRepository(intakeDb),
-            new CreateProductAdapter(products, units, categories, locations, Clock, tenant),
+            new IntakeCreateProductService(products, units, categories, locations, Clock, tenant),
             addStock,
-            new RecordPriceAdapter(
-                new PriceObservationRepository(pricingDb), new UnitPriceCalculatorAdapter(units), tenant,
+            new IntakeRecordPriceService(
+                new PriceObservationRepository(pricingDb), new UnitPriceCalculator(units), tenant,
                 NullLogger<RecordObservationCommand>.Instance),
-            new EnsurePurchaseStoreAdapter(new StoreRepository(catalogDb), tenant, Clock),
+            new IntakeEnsurePurchaseStoreService(new StoreRepository(catalogDb), tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(catalogDb)),
-            new SeedConversionAdapter(products, Clock, NullLogger<SeedConversionAdapter>.Instance),
+            new IntakeSeedConversionService(products, Clock, NullLogger<IntakeSeedConversionService>.Instance),
             Clock, tenant, NullLogger<CommitSessionCommand>.Instance);
 
         return await command.ExecuteAsync();

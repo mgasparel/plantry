@@ -1,3 +1,4 @@
+using Plantry.Recipes.Services;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
@@ -64,7 +65,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         }
 
         await using var read = NewCatalogDb();
-        var reader = new CatalogProductReaderAdapter(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
+        var reader = new RecipeCatalogProductReader(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
 
         var result = await reader.FindAsync(productId.Value);
 
@@ -101,7 +102,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         }
 
         await using var read = NewCatalogDb();
-        var reader = new CatalogProductReaderAdapter(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
+        var reader = new RecipeCatalogProductReader(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
 
         var parentView = await reader.FindAsync(parentId.Value);
         Assert.NotNull(parentView);
@@ -147,7 +148,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         }
 
         await using var read = NewCatalogDb();
-        var reader = new CatalogProductReaderAdapter(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
+        var reader = new RecipeCatalogProductReader(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
 
         var resolved = await reader.FindManyWithVariantsAsync([parentId.Value, flourId.Value, Guid.NewGuid()]);
 
@@ -179,7 +180,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         }
 
         await using var read = NewCatalogDb();
-        var reader = new CatalogProductReaderAdapter(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
+        var reader = new RecipeCatalogProductReader(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
 
         var flMatches = await reader.SearchAsync("fl");
         Assert.Equal(2, flMatches.Count);
@@ -213,7 +214,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         }
 
         await using var read = NewCatalogDb();
-        var reader = new CatalogProductReaderAdapter(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
+        var reader = new RecipeCatalogProductReader(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
 
         var summaries = await reader.ResolveSummariesAsync([trackedId.Value, stapleId.Value, Guid.NewGuid()]);
         Assert.Equal(2, summaries.Count); // the unknown id is omitted
@@ -247,7 +248,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         }
 
         await using var read = NewCatalogDb();
-        var reader = new CatalogProductReaderAdapter(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
+        var reader = new RecipeCatalogProductReader(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
 
         // Duplicate input id + one unknown id; the lookup carries DefaultUnitId — the field
         // ResolveSummariesAsync omits and the reason FindManyAsync exists.
@@ -280,7 +281,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         }
 
         await using var read = NewCatalogDb();
-        var reader = new CatalogProductReaderAdapter(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
+        var reader = new RecipeCatalogProductReader(new ProductRepository(read), new UnitRepository(read), new CategoryRepository(read));
 
         var lookups = await reader.FindManyAsync([archivedId.Value]);
 
@@ -411,7 +412,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
         Assert.Empty(await converter.FindUnconvertiblePathsAsync([]));
     }
 
-    private CatalogWriterAdapter NewWriter(PlantryDbContext ctx) =>
+    private CatalogWriter NewWriter(PlantryDbContext ctx) =>
         new(
             new ProductRepository(ctx),
             new UnitRepository(ctx),
@@ -420,7 +421,7 @@ public sealed class CatalogPortAdapterTests(PostgresFixture db) : IAsyncLifetime
             Clock,
             new TestTenant(_household.Value));
 
-    private RecipesUnitConverterAdapter NewConverter(PlantryDbContext ctx) =>
+    private ProductUnitConverter NewConverter(PlantryDbContext ctx) =>
         new(new ProductRepository(ctx), new UnitRepository(ctx));
 
     private PlantryDbContext NewCatalogDb()

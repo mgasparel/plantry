@@ -159,7 +159,7 @@ public sealed class FulfillmentServiceTests
 
         public FulfillmentService Service => new(Stock, Catalog, Converter, new FakeHorizonReader(HorizonDays), Substitutions);
 
-        private sealed class FakeHorizonReader(int days) : IExpiringSoonHorizonReader
+        private sealed class FakeHorizonReader(int days) : Plantry.Pantry.Application.IExpiringSoonHorizon
         {
             public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(days);
         }
@@ -1103,7 +1103,7 @@ public sealed class FulfillmentServiceTests
         Assert.Equal(0.52m, line.AvailableQuantity);
     }
 
-    private sealed class FakeHorizonReaderPublic(int days) : IExpiringSoonHorizonReader
+    private sealed class FakeHorizonReaderPublic(int days) : Plantry.Pantry.Application.IExpiringSoonHorizon
     {
         public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(days);
     }

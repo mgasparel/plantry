@@ -159,7 +159,7 @@ namespace Plantry.Infrastructure.Migrations
                     b.ToTable("AspNetUserTokens", "identity");
                 });
 
-            modelBuilder.Entity("Plantry.Composition.Infrastructure.Dismissal", b =>
+            modelBuilder.Entity("Plantry.Housekeeping.Domain.Dismissal", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")

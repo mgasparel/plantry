@@ -1,4 +1,4 @@
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 using Plantry.Web.Housekeeping;
 
 namespace Plantry.Tests.Unit.Housekeeping.Detectors;

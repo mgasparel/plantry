@@ -24,7 +24,7 @@ internal sealed class FixedClock(DateTimeOffset now, TimeZoneInfo? zone = null) 
 
 /// <summary>Returns a fixed "expiring soon" horizon for <c>FulfillmentService.ComputeAsync</c>.
 /// Defaults to 7 (the Inventory default) so browse "use soon" behaviour matches the widget.</summary>
-internal sealed class FakeExpiringSoonHorizonReader(int days = 7) : IExpiringSoonHorizonReader
+internal sealed class FakeExpiringSoonHorizonReader(int days = 7) : Plantry.Pantry.Application.IExpiringSoonHorizon
 {
     public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(days);
 }
@@ -207,12 +207,12 @@ internal sealed class FakeSubstitutionReader : ISubstitutionReader
         Task.FromResult<IReadOnlyList<SubstitutionEdge>>([]);
 }
 
-internal sealed class FakeHouseholdMemberReader : IHouseholdMemberReader
+internal sealed class FakeHouseholdMemberReader : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public List<HouseholdMember> Items { get; } = [];
+    public List<Plantry.Identity.Application.HouseholdMember> Items { get; } = [];
 
-    public Task<IReadOnlyList<HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<HouseholdMember>>(Items.OrderBy(m => m.DisplayName).ToList());
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>(Items.OrderBy(m => m.DisplayName).ToList());
 }
 
 internal sealed class FakeTagRepository : ITagRepository

@@ -1,3 +1,4 @@
+using Plantry.Recipes.Services;
 using Plantry.Planning.Application;
 using Plantry.Planning.Domain;
 using Plantry.Market.Application;
@@ -18,7 +19,7 @@ namespace Plantry.Tests.Web;
 /// L4/L5 deal-aware costing tests (P5-9b, DJ6) — proves the Web price adapters flip the recipe and
 /// meal-plan cost paths off the deal-blind (C7) reader onto Pricing's clock-driven effective-price read.
 ///
-/// Both <see cref="PriceReaderAdapter"/> (Recipes) and <see cref="MealPlanPriceReaderAdapter"/>
+/// Both <see cref="RecipePriceReader"/> (Recipes) and <see cref="RecipePriceReader"/>
 /// (MealPlanning) are composed over a <b>real</b> <see cref="PricingQueries"/> plus a window-aware fake
 /// <see cref="IPriceObservationRepository"/> and a mutable <see cref="IClock"/>. The same data is costed
 /// twice against two "today" values: a recipe / meal-plan cost reflects an active deal on an ingredient
@@ -53,7 +54,7 @@ public sealed class DealAwareCostingAdapterTests
         var repo = SeededRepo(productId);
         var clock = new MutableClock(InWindow);
         var costing = new CostingService(
-            new PriceReaderAdapter(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
+            new RecipePriceReader(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
             new IdentityUnitConverter(),
             EmptyCatalog);
 
@@ -70,7 +71,7 @@ public sealed class DealAwareCostingAdapterTests
         var repo = SeededRepo(productId);
         var clock = new MutableClock(AfterWindow); // deal expired; only latest purchase remains buyable
         var costing = new CostingService(
-            new PriceReaderAdapter(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
+            new RecipePriceReader(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
             new IdentityUnitConverter(),
             EmptyCatalog);
 
@@ -103,7 +104,7 @@ public sealed class DealAwareCostingAdapterTests
 
         var clock = new MutableClock(InWindow);
         var costing = new CostingService(
-            new PriceReaderAdapter(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
+            new RecipePriceReader(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
             new IdentityUnitConverter(),
             EmptyCatalog);
 
@@ -142,7 +143,7 @@ public sealed class DealAwareCostingAdapterTests
 
         var clock = new MutableClock(InWindow); // deal is active, but unitless
         var costing = new CostingService(
-            new PriceReaderAdapter(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
+            new RecipePriceReader(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
             new IdentityUnitConverter(),
             EmptyCatalog);
 
@@ -152,7 +153,7 @@ public sealed class DealAwareCostingAdapterTests
         Assert.Equal(PurchaseUnitPrice, cost.Amount); // never the unitless deal's price
     }
 
-    [Fact(DisplayName = "ADR-023 A7: PriceReaderAdapter (IPriceReader) never surfaces a superseded observation")]
+    [Fact(DisplayName = "ADR-023 A7: RecipePriceReader (IPriceReader) never surfaces a superseded observation")]
     public async Task PriceReaderAdapter_Excludes_Superseded_Observation()
     {
         var productId = Guid.CreateVersion7();
@@ -168,7 +169,7 @@ public sealed class DealAwareCostingAdapterTests
         repo.Add(original);
         repo.Add(amendment);
 
-        var reader = new PriceReaderAdapter(new PricingQueries(repo), new MutableClock(InWindow), EmptyCatalog, new IdentityUnitConverter());
+        var reader = new RecipePriceReader(new PricingQueries(repo), new MutableClock(InWindow), EmptyCatalog, new IdentityUnitConverter());
         var point = await reader.FindLatestAsync(productId);
 
         Assert.NotNull(point);
@@ -185,7 +186,7 @@ public sealed class DealAwareCostingAdapterTests
         var clock = new MutableClock(InWindow);
         var planCosting = new PlanCostingService(
             new UnusedRecipeReadModel(),
-            new MealPlanPriceReaderAdapter(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
+            new RecipePriceReader(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
             new IdentityMealPlanUnitConverter(),
             clock);
 
@@ -203,7 +204,7 @@ public sealed class DealAwareCostingAdapterTests
         var clock = new MutableClock(AfterWindow);
         var planCosting = new PlanCostingService(
             new UnusedRecipeReadModel(),
-            new MealPlanPriceReaderAdapter(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
+            new RecipePriceReader(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
             new IdentityMealPlanUnitConverter(),
             clock);
 
@@ -232,7 +233,7 @@ public sealed class DealAwareCostingAdapterTests
         var clock = new MutableClock(InWindow);
         var planCosting = new PlanCostingService(
             new UnusedRecipeReadModel(),
-            new MealPlanPriceReaderAdapter(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
+            new RecipePriceReader(new PricingQueries(repo), clock, EmptyCatalog, new IdentityUnitConverter()),
             new IdentityMealPlanUnitConverter(),
             clock);
 
@@ -412,7 +413,7 @@ public sealed class DealAwareCostingAdapterTests
 
     /// <summary>Identity unit converter for MealPlanning — never actually invoked in this file's
     /// fixtures since every price observation is already recorded in the product's default unit.</summary>
-    private sealed class IdentityMealPlanUnitConverter : IMealPlanUnitConverter
+    private sealed class IdentityMealPlanUnitConverter : IUnitConverter
     {
         public Task<Result<decimal>> ConvertAsync(
             Guid productId, decimal amount, Guid fromUnitId, Guid toUnitId, CancellationToken ct = default) =>

@@ -19,15 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Plantry.SharedKernel\Plantry.SharedKernel.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Identity\Plantry.Identity.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Pantry\Plantry.Pantry.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Planning\Plantry.Planning.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Market\Plantry.Market.csproj" />
+    <ProjectReference Include="..\..\src\Plantry.Core\Plantry.Core.csproj" />
     <ProjectReference Include="..\..\src\Plantry.Infrastructure\Plantry.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Intake\Plantry.Intake.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Recipes\Plantry.Recipes.csproj" />
-    <ProjectReference Include="..\..\src\Plantry.Composition\Plantry.Composition.csproj" />
     <ProjectReference Include="..\..\src\Plantry.Web\Plantry.Web.csproj" />
   </ItemGroup>
 

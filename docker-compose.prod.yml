@@ -114,7 +114,7 @@ services:
       Database__AppUserPassword: ${APP_USER_PASSWORD}
       # Local timezone for migration log timestamps (a human reads migrator logs).
       # The mcr.microsoft.com/dotnet/aspnet runtime image ships tzdata, so TZ resolves
-      # TimeZoneInfo.Local correctly. See src/Plantry.SharedKernel/Domain/IClock.cs.
+      # TimeZoneInfo.Local correctly. See src/Plantry.Core/Shared/Domain/IClock.cs.
       TZ: ${TZ:-America/Toronto}
 
   # ── Plantry Web ───────────────────────────────────────────────────────────
@@ -145,7 +145,7 @@ services:
       # the dp-cert-init one-shot service and mounted from the dp_certs volume.
       # Must match DP_CERT_PASSWORD in .env.
       DP_CERT_PASSWORD: ${DP_CERT_PASSWORD}
-      # Local timezone. TimeZoneInfo.Local (src/Plantry.SharedKernel/Domain/IClock.cs)
+      # Local timezone. TimeZoneInfo.Local (src/Plantry.Core/Shared/Domain/IClock.cs)
       # resolves from the container's TZ; without it the container defaults to UTC and
       # every local-time display (Today, MealPlan, etc.) shows UTC instead of local time.
       # The mcr.microsoft.com/dotnet/aspnet runtime image ships tzdata.

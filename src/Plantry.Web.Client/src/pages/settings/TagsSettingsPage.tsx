@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { settingsApi, type UpdateTagRequest } from '../../api/slice2';
+import { settingsApi, type SettingsTagsResponse, type UpdateTagRequest } from '../../api/slice2';
 import { ApiError } from '../../api/client';
 import { Badge, Card, PageHeader, uiStyles } from '../../components/ui/Primitives';
 import { useToast } from '../../components/ui/ToastContext';
 
+const tagsKey = ['settings', 'tags'] as const;
 const TAG_CATEGORIES = ['Diet', 'Protein', 'Flavor', 'Cuisine'] as const;
 
 export function TagsSettingsPage() {
@@ -18,17 +19,23 @@ export function TagsSettingsPage() {
   const [draftNames, setDraftNames] = useState<Record<string, string>>({});
 
   const query = useQuery({
-    queryKey: ['settings', 'tags'],
+    queryKey: tagsKey,
     queryFn: () => settingsApi.getTags(),
   });
 
+  async function applySavedTags(updated: SettingsTagsResponse) {
+    // A GET started before the save can finish later and replace the new list.
+    await queryClient.cancelQueries({ queryKey: tagsKey, exact: true });
+    queryClient.setQueryData(tagsKey, updated);
+  }
+
   const createMutation = useMutation({
     mutationFn: () => settingsApi.createTag(newName.trim(), newCategory || null),
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       setNewName('');
       setNewCategory('');
       setError(null);
-      queryClient.setQueryData(['settings', 'tags'], updated);
+      await applySavedTags(updated);
       showToast('Tag added.');
     },
     onError: (err) => {
@@ -39,9 +46,9 @@ export function TagsSettingsPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateTagRequest }) =>
       settingsApi.updateTag(id, body),
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       setError(null);
-      queryClient.setQueryData(['settings', 'tags'], updated);
+      await applySavedTags(updated);
       showToast('Tag updated.');
     },
     onError: (err) => {

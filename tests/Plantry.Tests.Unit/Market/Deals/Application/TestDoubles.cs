@@ -7,14 +7,14 @@ using Plantry.Tests.Unit.Market;
 namespace Plantry.Tests.Unit.Market.Deals.Application;
 
 /// <summary>
-/// Fake <see cref="IProductUnitConverter"/> (plantry-oh27.6) — the Market-side unit-conversion port
+/// Fake <see cref="Plantry.Recipes.Application.IUnitConverter"/> (plantry-oh27.6) — the Market-side unit-conversion port
 /// <c>ReviewDeals</c> uses both for <see cref="PriceHistoryRollup"/>'s per-observation conversion and for
 /// normalizing a deal's own price onto a parent's reference unit. Defaults to identity (factor 1, success)
 /// so tests with no parent scenario in play, or whose observations already share a unit with the reference,
 /// never need to configure it. Set <see cref="Factor"/>/<see cref="Fails"/> for a non-identity or
 /// no-conversion-path scenario.
 /// </summary>
-internal sealed class FakeProductUnitConverter : IProductUnitConverter
+internal sealed class FakeProductUnitConverter : Plantry.Recipes.Application.IUnitConverter
 {
     public decimal Factor { get; set; } = 1m;
     public bool Fails { get; set; }

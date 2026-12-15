@@ -127,7 +127,7 @@ internal sealed class IdentityConverter : IUnitConverter
             : Result<decimal>.Failure(Error.Custom("Catalog.NoConversionPath", "No path.")));
 }
 
-internal sealed class FixedHorizon(int days) : IExpiringSoonHorizonReader
+internal sealed class FixedHorizon(int days) : Plantry.Pantry.Application.IExpiringSoonHorizon
 {
     public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(days);
 }

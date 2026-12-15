@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
-using Plantry.Composition.Infrastructure;
+using Plantry.Housekeeping.Domain;
 
 namespace Plantry.Web.Housekeeping;
 

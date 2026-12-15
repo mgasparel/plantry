@@ -84,12 +84,12 @@ public class RecipeDetailFragmentFactory : WebApplicationFactory<Program>
     protected virtual IReadOnlyList<RecipeRating> Ratings => [];
 
     /// <summary>
-    /// Household member directory (plantry-zlwp.3) backing <see cref="IHouseholdMemberReader"/> — display
+    /// Household member directory (plantry-zlwp.3) backing <see cref="Plantry.Identity.Application.IHouseholdMemberReader"/> — display
     /// names/initials for the rating popover. Default empty (a single-member household with no directory
     /// entries still renders correctly: MyStars falls back to 0, no household line). A derived factory
     /// populates this to exercise the multi-member household summary line.
     /// </summary>
-    protected virtual IReadOnlyList<HouseholdMember> Members => [];
+    protected virtual IReadOnlyList<Plantry.Identity.Application.HouseholdMember> Members => [];
 
     /// <summary>
     /// The recipe fixture this factory serves. Default is the mixed-shape fixture
@@ -230,8 +230,8 @@ public class RecipeDetailFragmentFactory : WebApplicationFactory<Program>
             // connection required.
             services.RemoveAll<IRecipeRatingRepository>();
             services.AddSingleton<IRecipeRatingRepository>(new FakeDetailRatingRepository(Ratings));
-            services.RemoveAll<IHouseholdMemberReader>();
-            services.AddSingleton<IHouseholdMemberReader>(new FakeDetailHouseholdMemberReader(Members));
+            services.RemoveAll<Plantry.Identity.Application.IHouseholdMemberReader>();
+            services.AddSingleton<Plantry.Identity.Application.IHouseholdMemberReader>(new FakeDetailHouseholdMemberReader(Members));
         });
     }
 }
@@ -244,7 +244,7 @@ public class RecipeDetailFragmentFactory : WebApplicationFactory<Program>
 public sealed class RecipeDetailRatedMultiMemberFactory : RecipeDetailFragmentFactory
 {
     protected override IReadOnlyList<RecipeRating> Ratings => RecipeDetailFixture.RatedByMeAndAlex(Recipe.Id);
-    protected override IReadOnlyList<HouseholdMember> Members => RecipeDetailFixture.ThreeMemberHousehold();
+    protected override IReadOnlyList<Plantry.Identity.Application.HouseholdMember> Members => RecipeDetailFixture.ThreeMemberHousehold();
 }
 
 /// <summary>
@@ -254,7 +254,7 @@ public sealed class RecipeDetailRatedMultiMemberFactory : RecipeDetailFragmentFa
 public sealed class RecipeDetailRatedByOthersOnlyFactory : RecipeDetailFragmentFactory
 {
     protected override IReadOnlyList<RecipeRating> Ratings => RecipeDetailFixture.RatedByAlexOnly(Recipe.Id);
-    protected override IReadOnlyList<HouseholdMember> Members => RecipeDetailFixture.ThreeMemberHousehold();
+    protected override IReadOnlyList<Plantry.Identity.Application.HouseholdMember> Members => RecipeDetailFixture.ThreeMemberHousehold();
 }
 
 /// <summary>
@@ -309,10 +309,10 @@ internal sealed class FakeDetailRatingRepository(IEnumerable<RecipeRating> seed)
 }
 
 /// <summary>Fixed household member directory for the Detail L4 tests (plantry-zlwp.3).</summary>
-internal sealed class FakeDetailHouseholdMemberReader(IReadOnlyList<HouseholdMember> members) : IHouseholdMemberReader
+internal sealed class FakeDetailHouseholdMemberReader(IReadOnlyList<Plantry.Identity.Application.HouseholdMember> members) : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public Task<IReadOnlyList<HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<HouseholdMember>>(members.OrderBy(m => m.DisplayName).ToList());
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>(members.OrderBy(m => m.DisplayName).ToList());
 }
 
 /// <summary>

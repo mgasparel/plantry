@@ -273,7 +273,7 @@ public sealed class PlanFulfillmentServiceTests
         IRecipeReadModel? recipeReader = null,
         IMealPlanStockReader? stockReader = null,
         int horizonDays = 7,
-        IMealPlanUnitConverter? unitConverter = null)
+        Plantry.Recipes.Application.IUnitConverter? unitConverter = null)
         => new(
             recipeReader ?? new FakeEnrichmentRecipeReader(Guid.Empty, null),
             stockReader ?? new FakeStockReader(null),
@@ -333,10 +333,10 @@ internal sealed class FakeStockReader(MealPlanProductStock? stock) : IMealPlanSt
 }
 
 /// <summary>
-/// Fake <see cref="IExpiringSoonHorizonReader"/> that returns a fixed per-household horizon (days).
+/// Fake <see cref="Plantry.Pantry.Application.IExpiringSoonHorizon"/> that returns a fixed per-household horizon (days).
 /// Shared across the MealPlanning domain-service tests in this namespace.
 /// </summary>
-internal sealed class FakeExpiringSoonHorizonReader(int days) : IExpiringSoonHorizonReader
+internal sealed class FakeExpiringSoonHorizonReader(int days) : Plantry.Pantry.Application.IExpiringSoonHorizon
 {
     public Task<int> GetDaysAsync(CancellationToken ct = default) => Task.FromResult(days);
 }

@@ -1,3 +1,5 @@
+using Plantry.Infrastructure.Housekeeping;
+using Plantry.Infrastructure.Tenancy;
 using Plantry.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -12,8 +14,8 @@ using Plantry.Pantry.Infrastructure;
 using Plantry.Market.Application;
 using Plantry.Market.Domain;
 using Plantry.Market.Infrastructure;
-using Plantry.Composition;
-using Plantry.Composition.Infrastructure;
+using Plantry.Core;
+using Plantry.Housekeeping.Domain;
 using Plantry.Identity.Application;
 using Plantry.Identity.Domain;
 using Plantry.Identity.Infrastructure;
@@ -210,14 +212,6 @@ builder.Services.AddScoped<IAiAssistanceGate>(sp => sp.GetRequiredService<AiAssi
 // write path. Lives on the Household aggregate (identity schema).
 builder.Services.AddScoped<DisplayCurrencyService>();
 builder.Services.AddScoped<IDisplayCurrency>(sp => sp.GetRequiredService<DisplayCurrencyService>());
-// Per-request cache over IDisplayCurrency (plantry-2x6e.2): the presentation edge resolves the household
-// display currency once per request (one DB read) and threads it onto view models via MoneyDisplay.
-// Registered via AddCrossContextAdapters (Plantry.Composition), not here (plantry-47tc, absorbing
-// plantry-x9vm) — see CompositionServiceCollectionExtensions for the Scoped/tenant-load-bearing rationale.
-// Per-household freeze/thaw expiry defaults (plantry-hh1f): one settings service backs both the read
-// source (IHouseholdExpiryDefaults — Catalog's IHouseholdExpiryDefaultsReader ACL adapter, registered
-// below via AddCrossContextAdapters, delegates to this) and the future /Settings/Expiry write path
-// (plantry-qckx). Lives on the Household aggregate (identity schema).
 builder.Services.AddScoped<HouseholdExpiryDefaultsService>();
 builder.Services.AddScoped<IHouseholdExpiryDefaults>(sp => sp.GetRequiredService<HouseholdExpiryDefaultsService>());
 // Household membership invites (plantry-00v1): issue/revoke run under the authenticated household;
@@ -228,12 +222,7 @@ builder.Services.AddScoped<HouseholdInviteService>();
 // on the shared identity DbContext. Extracted from the Join page so it no longer orchestrates the saga.
 builder.Services.AddScoped<JoinHouseholdCommand>();
 
-// Composition stays transport-free. EF-backed planning readers and the independently
-// committed inventory leg of cooking live in Infrastructure.
-builder.Services.AddCrossContextAdapters().AddPlanningReaders().AddCookStockWrites();
-// Identity read-port implementation backing the moved MealPlanning HouseholdMemberReaderAdapter.
-// HouseholdDirectory is ASP.NET-Identity-coupled (UserManager<AppUser>), so it stays in the host and
-// Plantry.Composition depends only on the Plantry.Identity.Application IHouseholdDirectory port.
+builder.Services.AddCoreServices().AddPlanningReaders().AddCookStockWrites();
 builder.Services.AddScoped<IHouseholdDirectory, HouseholdDirectory>();
 
 builder.Services.AddScoped<IReferenceDataSeeder, CatalogReferenceDataSeeder>();
@@ -261,7 +250,7 @@ builder.Services.AddScoped<IHouseholdInventorySettingsRepository, HouseholdInven
 builder.Services.AddScoped<ExpiringSoonSettingsService>();
 builder.Services.AddScoped<IExpiringSoonHorizon>(sp => sp.GetRequiredService<ExpiringSoonSettingsService>());
 // Household default storage location (plantry-iypo): one service backs both the read port
-// (IHouseholdDefaultLocationReader, consumed by InventoryProducerAdapter's yield-placement fallback
+// (IHouseholdDefaultLocationReader, consumed by InventoryProducer's yield-placement fallback
 // chain) and the /Settings/Pantry write path — same per-household settings row as the "expiring soon"
 // horizon above.
 builder.Services.AddScoped<HouseholdDefaultLocationService>();
@@ -273,20 +262,15 @@ builder.Services.AddScoped<IPurchaseJournalReader, PurchaseJournalReader>();
 // Waste-journal read over the same stock journal — feeds the Today "did you know" stats widget
 // (plantry-h9z9), same shape/rationale as IPurchaseJournalReader just above but for Discarded rows.
 builder.Services.AddScoped<IWasteJournalReader, WasteJournalReader>();
-// Batched journal-by-SourceRef read (plantry-0eut) — feeds the MealPlanning cook-status composition
-// adapter's product-dish leg (Plantry.Composition, AddCrossContextAdapters). Inventory-only, so it is
-// registered here like IPurchaseJournalReader rather than in the composition root.
 builder.Services.AddScoped<IJournalEntriesBySourceRefReader, JournalEntriesBySourceRefReader>();
 // CatalogConversionProvider / CatalogReadFacade now live in Plantry.Pantry.Application (ADR-024
 // plantry-g3da.6 Pantry merge) rather than bridging Plantry.Web across two assemblies, but stay
 // registered from the host like the other Pantry-only services above.
 builder.Services.AddScoped<IProductConversionProvider, CatalogConversionProvider>();
 builder.Services.AddScoped<ICatalogReadFacade, CatalogReadFacade>();
-// ITakeStockReader/ITakeStockCatalogWriter adapters → Plantry.Composition (AddCrossContextAdapters).
 
 // Pricing context
 builder.Services.AddScoped<IPriceObservationRepository, PriceObservationRepository>();
-// IUnitPriceCalculator adapter → Plantry.Composition (AddCrossContextAdapters).
 builder.Services.AddScoped<PricingQueries>();
 
 // DM-16 part D: one-time backfill stamping store_id onto historical purchase observations recorded before
@@ -343,7 +327,6 @@ builder.Services.AddScoped<IUserPreferenceRepository, UserPreferenceRepository>(
 
 // Deals store subscriptions
 builder.Services.AddScoped<IStoreSubscriptionRepository, StoreSubscriptionRepository>();
-// ICatalogStoreReader/ICatalogStoreWriter adapters → Plantry.Composition (AddCrossContextAdapters).
 
 // Deals — P5-5 confirm/reject orchestration (DJ4). The Deal + DealMatchMemory repos, and the Catalog
 // product-existence check (ADR-010/DM-3). ConfirmDeal now calls RecordObservationCommand directly
@@ -351,7 +334,6 @@ builder.Services.AddScoped<IStoreSubscriptionRepository, StoreSubscriptionReposi
 // the Pricing/Deals merge (ADR-024), so the former cross-context observation-writer port is gone.
 builder.Services.AddScoped<IDealRepository, DealRepository>();
 builder.Services.AddScoped<IDealMatchMemoryRepository, DealMatchMemoryRepository>();
-// Deals ICatalogProductReader adapter → Plantry.Composition (AddCrossContextAdapters).
 builder.Services.AddScoped<ConfirmDeal>();
 builder.Services.AddScoped<RejectDeal>();
 
@@ -389,11 +371,10 @@ builder.Services.AddScoped<IntakeHistoryService>();
 builder.Services.AddScoped<IntakeSessionService>();
 
 // Deals — P5-10 stock-up alerts (DJ5). StockUpAlerts intersects an active-deal partition the caller supplies
-// (the Deals page's single BrowseDeals read, ADR-010) with Inventory's purchase-journal frequency (IPurchaseFrequencyReader over InventoryQueryService,
+// (the Deals page's single BrowseDeals read, ADR-010) with Inventory's purchase-journal frequency (IPurchaseJournalReader over InventoryQueryService,
 // DL-O4); "Add to list" reuses the P2-4 Shopping AddItems seam via a Deals-side writer port (DM-18). Both
 // adapters live in Web so Plantry.Market keeps its → SharedKernel-only dependency.
 builder.Services.AddScoped<StockUpAlerts>();
-// IPurchaseFrequencyReader + IDealShoppingListWriter adapters → Plantry.Composition (AddCrossContextAdapters).
 
 // Deals — P5-6 IngestFlyer worker (DJ2). IngestFlyer is the per-household unit of work (pull → dedup →
 // normalize → match → materialize → auto-confirm); IFlyerImportRepository is the new dedup/provenance
@@ -438,10 +419,6 @@ builder.Services.AddScoped<IStockFactsReadModel>(sp =>
 builder.Services.AddScoped<IRecipeFactsReadModel>(sp =>
     new RecipeFactsReadModel(appUserConnStr, sp.GetRequiredService<ITenantContext>()));
 
-// Tidy Up's 8 problem detectors (tidy-up.md T4/T8) — moved from Plantry.Composition's
-// AddCrossContextAdapters (ADR-024 Phase A: Plantry.Composition must never reference Plantry.Web
-// types, so this registration can only live here). Registered as IProblemDetector so
-// GetTidyUpPageQuery discovers every implementation via IEnumerable<IProblemDetector>.
 builder.Services.AddScoped<IProblemDetector, StockUnitUnconvertibleDetector>();
 builder.Services.AddScoped<IProblemDetector, RecipeConversionGapDetector>();
 builder.Services.AddScoped<IProblemDetector, StockExpiredDetector>();
@@ -456,7 +433,6 @@ builder.Services.AddScoped<IProblemDetector, MissingDefaultLocationDetector>();
 // the classic captive-dependency trap), so this factory hands the cache SystemClock.Instance
 // directly instead, mirroring WeekBagEnricher's singleton-context clock usage.
 builder.Services.AddSingleton<ITidyUpBadgeCache>(_ => new TidyUpBadgeCache(SystemClock.Instance));
-// IProblemDetector implementations (D1 + D2, v1 — T8) → Plantry.Composition (AddCrossContextAdapters).
 
 // T6 proactive population (plantry-h0qq): the layout's badge read path never runs detectors, but a
 // miss or stale (SWR-expired) cache read requests a single-flight background recompute here, and every
@@ -469,12 +445,12 @@ builder.Services.AddSingleton<TidyUpBadgeWarmup>();
 // IFlyerSource is the untrusted Flipp seam (D1). Production wires the real Flipp adapter (P5-3): a typed
 // HttpClient (base URL + locale + browser UA from the Deals:Flipp config; standard resilience — timeout +
 // retry — applied to every HttpClient by ServiceDefaults) mapping raw Flipp payloads to RawDeal/DirectoryMerchant.
-// The P5-2 canned StubFlyerSourceAdapter is kept as a deterministic seam behind Deals:UseStubFlyerSource so
+// The P5-2 canned StubFlyerSource is kept as a deterministic seam behind Deals:UseStubFlyerSource so
 // E2E / L4 fragment tests exercise the §7e journey with no live Flipp call (mirrors the AI:UseFakeParser seam).
 builder.Services.Configure<FlippOptions>(builder.Configuration.GetSection(FlippOptions.SectionName));
 if (builder.Configuration.GetValue<bool>("Deals:UseStubFlyerSource"))
 {
-    builder.Services.AddScoped<IFlyerSource, StubFlyerSourceAdapter>();
+    builder.Services.AddScoped<IFlyerSource, StubFlyerSource>();
 }
 else
 {
@@ -505,11 +481,6 @@ builder.Services.AddScoped<ManageSubscriptions>();
 builder.Services.AddScoped<ManageSlotsService>();
 builder.Services.AddScoped<IReferenceDataSeeder, MealPlanningReferenceDataSeeder>();
 
-// Meal Planning → Recipes / Identity anti-corruption adapters (P3-2, plantry-e78).
-// TagReaderAdapter supplies grouped tag vocabulary from Recipes; HouseholdMemberReaderAdapter
-// supplies household member display facts from Identity. SetPreferences orchestrates the
-// lazy-create aggregate and stance mutations.
-// ITagReader + IHouseholdMemberReader adapters → Plantry.Composition (AddCrossContextAdapters).
 builder.Services.AddScoped<SetPreferences>();
 
 // Meal Planning — P3-3 week grid services (plantry-7oy).
@@ -529,24 +500,10 @@ builder.Services.AddScoped<MoveMealService>();
 // Web-layer computation.
 builder.Services.AddScoped<MealPlanStreakQuery>();
 
-// Meal Planning — P3-4 roll-up + Shop for the week (plantry-ux2).
-// IMealPlanStockReader / IMealPlanPriceReader are MealPlanning-owned ACL ports onto the same
-// Inventory / Pricing stack used by Recipes — separate interface copies per context (DM-3).
-// ShopForWeekService calls Shopping's AddItemCommand with source=ItemSource.MealPlan directly — an
-// intra-context call since the MealPlanning/Shopping merge into Plantry.Planning (ADR-024, plantry-g3da.5;
-// formerly the IMealPlanShoppingWriter ACL port).
-// PlanFulfillmentService / PlanCostingService are stateless domain services that roll up
-// Recipes' enrichment across a meal's dishes — MealPlanning never recomputes these (domain-model §1).
-// IMealPlanStockReader + IMealPlanPriceReader adapters → Plantry.Composition (AddCrossContextAdapters).
 builder.Services.AddScoped<PlanFulfillmentService>();
 builder.Services.AddScoped<PlanCostingService>();
 builder.Services.AddScoped<ShopForWeekService>();
 
-// Meal Planning — P3-5 Plan insights (plantry-6si).
-// IMealPlanExpiringStockReader is the insights-specific ACL port onto Inventory; adapter is in Web.
-// PlanInsightsService is a stateless read-side domain service recomputed on every page load.
-// IMealPlanExpiringStockReader + the MealPlanning IExpiringSoonHorizonReader adapter →
-// Plantry.Composition (AddCrossContextAdapters).
 builder.Services.AddScoped<PlanInsightsService>();
 
 // Meal Planning — ADR-021 cross-schema read model (plantry-nz3u.1).
@@ -578,34 +535,12 @@ builder.Services.AddScoped<IHouseholdPlanningSettingsRepository, HouseholdPlanni
 builder.Services.AddScoped<IWeekPlanningOverrideRepository, WeekPlanningOverrideRepository>();
 builder.Services.AddScoped<SetPlanningSettingsService>();
 
-// Shopping ACL adapters → Plantry.Composition (AddCrossContextAdapters): IShoppingCatalogReader (→ Catalog,
-// P2-Sc), IShoppingPantryReader (→ Inventory, plantry-juh), IShoppingRecipeReader (→ Recipes, plantry-26g),
-// IShoppingDealAttributionReader (attribution lines, plantry-jwyb), IShoppingDealReader (→ Pricing
-// cheapest-active-deal badge, P5-9), and IShoppingPriceReader (→ Pricing raw price/qty/unit for the basket
-// cost estimate, plantry-e016). MealPlan-source attribution labels resolve via
-// IMealPlanRepository.FindSlotLabelsAsync directly — an intra-context call since the Planning merge
-// (ADR-024, plantry-g3da.5; formerly the IShoppingMealPlanReader ACL port). All keep Shopping.Application
-// off the other contexts' EF contexts (ADR-002 / ADR-010 / Gate 2).
-// ShoppingBasketCostingService is a stateless domain service (mirrors PlanCostingService above) that rolls
-// up the outstanding-basket estimate ShoppingListQueryService injects (plantry-e016).
 builder.Services.AddScoped<ShoppingBasketCostingService>();
 builder.Services.AddScoped<ShoppingListQueryService>();
 builder.Services.AddScoped<PantrySuggestionService>();
 
-// Recipes → Catalog anti-corruption adapters (P2-1b, recipes-domain-model.md §8). The Port +
-// Web-adapter seam: Recipes.Application owns the interfaces, these implement them over Catalog's
-// repositories/commands and pure UnitConverter, so the Recipes projects stay → SharedKernel only.
-// Recipes ICatalogProductReader + ICatalogWriter + IUnitConverter adapters → Plantry.Composition (AddCrossContextAdapters).
 
-// Recipes → Inventory anti-corruption adapters (P2-2a / P2-3b, recipes-domain-model.md §8).
-// Read port supplies FulfillmentService with live stock snapshots (available qty + soonest expiry).
-// Write port (IInventoryConsumer) lets the Cook flow decrement the pantry via Inventory's single
-// Consume primitive without the Recipes context touching Inventory tables directly (ADR-011).
-// IInventoryStockReader + IInventoryConsumer + the Recipes IExpiringSoonHorizonReader adapters →
-// Plantry.Composition (AddCrossContextAdapters).
 
-// Recipes → Pricing IPriceReader adapter → Plantry.Composition (AddCrossContextAdapters): supplies
-// CostingService with the latest PriceObservation per product from the Pricing context (P2-2b).
 
 // Recipe domain services (P2-2a/P2-2b). Both are pure domain computations over their ports.
 builder.Services.AddScoped<FulfillmentService>();
@@ -633,24 +568,12 @@ builder.Services.AddScoped<RecipeExpansionService>();
 builder.Services.AddScoped<ManageTagsService>();
 builder.Services.AddScoped<RecipeDiversityMetadataQuery>();
 
-// Edit-moment AI tag suggestions (plantry-qll2.2). SuggestRecipeTags orchestrates the gate check +
-// ingredient-name resolution + vocabulary load over the Recipes ACL ports; IRecipeTagSuggester is the
-// untrusted LLM seam. IAiAssistanceGateReader adapter → Plantry.Composition (AddCrossContextAdapters).
-// RecipeTagSuggester builds a ChatClient at construction (needs a non-empty key), so with no key
-// configured we register DisabledRecipeTagSuggester (soft-fails to no suggestions) — mirrors DealMatcher
-// — so a keyless dev/E2E host still resolves the port the editor consumes.
 builder.Services.AddScoped<SuggestRecipeTags>();
 if (string.IsNullOrWhiteSpace(builder.Configuration[$"{AiOptions.SectionName}:ApiKey"]))
     builder.Services.AddScoped<IRecipeTagSuggester, DisabledRecipeTagSuggester>();
 else
     builder.Services.AddScoped<IRecipeTagSuggester, RecipeTagSuggester>();
 
-// Edit-moment diet-tag contradiction nudge (plantry-qll2.3). DietTagNudgeService orchestrates the cheap
-// ProductId-set guard + the deferred gate check + ingredient-name resolution over the Recipes ACL ports;
-// IDietTagContradictionChecker is the untrusted LLM seam. It reuses the same IAiAssistanceGateReader adapter
-// (Plantry.Composition) as qll2.2. DietTagContradictionChecker builds a ChatClient at construction (needs a
-// non-empty key), so with no key configured we register DisabledDietTagContradictionChecker (soft-fails to no
-// nudge) — mirroring RecipeTagSuggester/DealMatcher — so a keyless dev/E2E host still resolves the port.
 builder.Services.AddScoped<DietTagNudgeService>();
 if (string.IsNullOrWhiteSpace(builder.Configuration[$"{AiOptions.SectionName}:ApiKey"]))
     builder.Services.AddScoped<IDietTagContradictionChecker, DisabledDietTagContradictionChecker>();
@@ -695,11 +618,6 @@ builder.Services.AddScoped<GetRecipeRatingBreakdownQuery>();
 // Product→recipes cross-context read (plantry-o0r8) — the Pantry product Detail page's "Recipes" section.
 builder.Services.AddScoped<RecipesUsingProductQuery>();
 
-// Cook line-drive protocol (plantry-dq16). The single owner of the anchor-first exception-to-status
-// mapping (Applied / DeferredUnitGap / Shorted for consumes; Applied / Failed for produces) shared by
-// CookRecipe and ReconcilePendingCooks, so a live cook and a reconcile can never classify the same
-// failure differently. Wraps the IInventoryConsumer / IInventoryProducer adapters registered in
-// Composition (AddCrossContextAdapters).
 builder.Services.AddScoped<CookLineDriver>();
 
 // Reconcile-pending-cooks service (P2-3d / plantry-292c). Re-drives Pending consume lines left by
@@ -707,12 +625,6 @@ builder.Services.AddScoped<CookLineDriver>();
 // endpoint. No background poller (ADR-010 defers infra until needed).
 builder.Services.AddScoped<ReconcilePendingCooks>();
 
-// Deferred unit-gap convergence (plantry-qll2.6). ApplyDeferredUnitGaps retro-applies DeferredUnitGap
-// consume lines once a conversion for their (product, unit-pair) lands — called synchronously from the
-// Composition layer after a conversion is added/promoted (manual product-detail add/promote + the qll2.4
-// AI-seed trigger) and opportunistically at CookRecipe entry as a self-heal. VoidDeferredUnitGapLines
-// supersedes them when an absolute Take Stock count observes the product's real level. Both re-use the
-// idempotent IInventoryConsumer path and the ICookEventRepository — same shape as ReconcilePendingCooks.
 builder.Services.AddScoped<ApplyDeferredUnitGaps>();
 builder.Services.AddScoped<VoidDeferredUnitGapLines>();
 
@@ -721,9 +633,6 @@ builder.Services.AddScoped<VoidDeferredUnitGapLines>();
 // Runs an opportunistic reconciliation sweep (292c) at entry before starting the new cook.
 builder.Services.AddScoped<CookRecipe>();
 
-// Recipes → Shopping anti-corruption write adapter (P2-4a, recipes-domain-model.md §8 IShoppingListWriter).
-// ShoppingListWriterAdapter (implements IShoppingListWriter over Shopping's SyncSourceContributionCommand,
-// stamping source=recipe + source_ref=recipeId; plantry-gsj / DM-18) → Plantry.Composition (AddCrossContextAdapters).
 
 // Add-missing-to-shopping-list application service (P2-4a, recipes-domain-model.md §7, J5).
 // Computes a fresh FulfillmentResult at the displayed servings, takes Missing lines (excluding untracked),
@@ -752,9 +661,6 @@ else if (string.IsNullOrWhiteSpace(builder.Configuration[$"{AiOptions.SectionNam
 else
     builder.Services.AddScoped<IReceiptParser, GeminiReceiptParser>();
 builder.Services.AddScoped<ICatalogHintProvider, CatalogHintProvider>();
-// Intake cross-context write adapters → Plantry.Composition (AddCrossContextAdapters): ICreateProductPort,
-// IAddStockPort, IRecordPricePort, IEnsurePurchaseStorePort (receipt merchant → catalog.store on commit,
-// DM-16), and ISeedConversionPort. All keep Intake off the other contexts' EF contexts (ADR-010).
 builder.Services.AddScoped<IReviewReferenceDataProvider, ReviewReferenceDataProvider>();
 
 if (builder.Environment.IsDevelopment())

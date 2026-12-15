@@ -160,11 +160,11 @@ internal sealed class FakeTagReader : ITagReader
         Task.FromResult<IReadOnlyList<TagGroup>>(_groups);
 }
 
-internal sealed class FakeHouseholdMemberReader : IHouseholdMemberReader
+internal sealed class FakeHouseholdMemberReader : Plantry.Identity.Application.IHouseholdMemberReader
 {
-    public Task<IReadOnlyList<HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<HouseholdMember>>([
-            new HouseholdMember(Guid.NewGuid(), "Demo User", "DU"),
+    public Task<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>> ListMembersAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Plantry.Identity.Application.HouseholdMember>>([
+            new Plantry.Identity.Application.HouseholdMember(Guid.NewGuid(), "Demo User", "DU"),
         ]);
 }
 
