@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { planner, type Schema, type Week, type EditTarget, type Commit } from '../../api/slice8';
 import { Avatar, Icon, Pantry, money } from './PlannerUI';
 import { ErrorMessage, useDebounced, primary, secondary } from '../recipes/RecipeShared';
+import { RecipeThumbnail } from '../../components/ui/RecipeThumbnail';
+import { recipeApi } from '../../api/slice7';
 import css from './MealPlan.module.css';
 
 type Dish = Schema['EditorDishVm'];
@@ -192,14 +194,13 @@ function Editor({
                       update(i, product ? { quantity: next } : { servings: next });
                     return (
                       <div className={css.edDish} key={dish.itemId + i}>
-                        {dish.hasPhoto && !product ? (
-                          <img
-                            className={css.eddThumb}
-                            alt=""
-                            src={'/api/v1/recipes/' + dish.itemId + '/photo'}
-                          />
-                        ) : (
+                        {product ? (
                           <span className={css.eddThumb + ' ' + css.letter}>{dish.name[0]}</span>
+                        ) : (
+                          <RecipeThumbnail
+                            className={css.eddThumb}
+                            src={dish.hasPhoto ? recipeApi.photo(dish.itemId) : null}
+                          />
                         )}
                         <div className={css.eddMain}>
                           <div className={css.eddName}>{dish.name}</div>
@@ -330,7 +331,9 @@ function Editor({
                               key={hit.itemId}
                               onClick={() => add(hit)}
                             >
-                              {hit.photoUrl ? (
+                              {kind === 'recipe' ? (
+                                <RecipeThumbnail className={css.doThumb} src={hit.photoUrl} />
+                              ) : hit.photoUrl ? (
                                 <img className={css.doThumb} alt="" src={hit.photoUrl} />
                               ) : (
                                 <span aria-hidden="true" className={css.doThumb + ' ' + css.letter}>

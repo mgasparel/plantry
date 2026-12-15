@@ -72,9 +72,7 @@
   flex-direction: column;
   min-height: 16rem;
   overflow: hidden;
-  background:
-    repeating-linear-gradient(120deg, #fff1 0 1px, transparent 1px 7px),
-    linear-gradient(145deg, var(--color-surface-2), #c8c9aa);
+  background: var(--recipe-placeholder-background);
   box-shadow: var(--shadow-sm);
 }
 /* Keep the fallback between tags and the caption, even when either wraps. */
@@ -88,7 +86,7 @@
   z-index: -1;
 }
 .tile:not(:has(.photo:not([hidden])))::before {
-  background: url(./recipe-bowl.svg) center / auto 100% no-repeat;
+  background: url(../../components/ui/recipe-bowl.svg) center / auto 100% no-repeat;
 }
 .tile .photo {
   position: absolute;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import bowl from '../../components/ui/recipe-bowl.svg';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { recipeApi, type Schema } from '../../api/slice7';
 import { RecipesPage } from './RecipePages';
@@ -211,6 +212,7 @@ it('keeps data aligned and tag and rating actions independent in both layouts', 
   const soupRow = screen.getByRole('row', { name: /Soup/ });
   const stewRow = screen.getByRole('row', { name: /Stew/ });
   expect(within(soupRow).getByRole('link')).toHaveAttribute('href', '/recipes/soup');
+  expect(soupRow.querySelector('img')).toHaveAttribute('src', bowl);
   const soup = within(soupRow);
   const match = soup.getByRole('cell', { name: /Pantry match/ });
   expect(within(match).getByRole('progressbar', { name: 'Pantry match' })).toHaveValue(50);
@@ -222,6 +224,8 @@ it('keeps data aligned and tag and rating actions independent in both layouts', 
   expect(soup.getByRole('cell', { name: /Serves/ })).toHaveTextContent('4');
   expect(within(stewRow).getByRole('link')).toHaveAttribute('href', '/recipes/stew');
   expect(stewRow.querySelector('img')).toHaveAttribute('src', '/api/v1/recipes/stew/photo');
+  fireEvent.error(stewRow.querySelector('img')!);
+  expect(stewRow.querySelector('img')).toHaveAttribute('src', bowl);
   expect(stewRow).toHaveTextContent('≥ ');
   expect(stewRow).toHaveTextContent('30 min');
   fireEvent.click(within(stewRow).getByText(/4.0 household/));

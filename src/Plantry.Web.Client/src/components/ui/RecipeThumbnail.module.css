@@ -1,0 +1,4 @@
+img.bowl {
+  object-fit: contain;
+  background: var(--recipe-placeholder-background);
+}

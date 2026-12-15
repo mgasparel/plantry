@@ -522,14 +522,11 @@
   object-fit: cover;
   display: block;
 }
-.mcPhotoImg.placeholder {
-  display: grid;
-  place-items: center;
-  color: rgba(255, 255, 255, 0.72);
+.mcPhotoImg[data-placeholder] + .mcPhotoScrim {
+  display: none;
 }
-.mcPhotoImg.placeholder svg {
-  width: 26px;
-  height: 26px;
+.mcPhoto:has(.mcSoon, .mcCooked) .mcPhotoImg[data-placeholder] {
+  padding-bottom: 22px;
 }
 .mcPhotoScrim {
   position: absolute;
@@ -1313,7 +1310,7 @@
   align-items: center;
   gap: 6px;
 }
-.dishOpt img.doThumb {
+.dishOpt :where(img.doThumb) {
   object-fit: cover;
 }
 
@@ -1971,9 +1968,6 @@ main:has(> .main) {
 .sbManage:focus-visible {
   opacity: 1;
   pointer-events: auto;
-}
-.placeholder {
-  background: linear-gradient(152deg, oklch(0.72 0.09 150), oklch(0.5 0.12 150));
 }
 .mcFulf[data-tone='hi'] {
   color: var(--color-success);

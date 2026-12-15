@@ -3,6 +3,8 @@ import type { Commit, EditTarget, Schema, Week } from '../../api/slice8';
 import { useState } from 'react';
 import { WeekCalendar } from './WeekCalendar';
 import { Icon, Avatar, money, Pantry } from './PlannerUI';
+import { RecipeThumbnail } from '../../components/ui/RecipeThumbnail';
+import { recipeApi } from '../../api/slice7';
 import css from './MealPlan.module.css';
 
 export type Panel =
@@ -314,7 +316,6 @@ function MealCard({
     meal.dishes?.find((d) => d.hasPhoto && d.kind === 'recipe') ??
     meal.dishes?.find((d) => d.hasPhoto && d.photoRecipeId);
 
-  const [broken, setBroken] = useState<string>();
   const imageId = photo?.photoRecipeId ?? photo?.itemId;
   const edit = () => open({ type: 'edit', target: { ...target, mealId } });
   const dishes = meal.dishes ?? [];
@@ -357,19 +358,11 @@ function MealCard({
       ) : (
         <>
           <div className={css.mcPhoto}>
-            {imageId && imageId !== broken ? (
-              <img
-                className={css.mcPhotoImg}
-                loading="lazy"
-                alt=""
-                onError={() => setBroken(imageId)}
-                src={'/api/v1/recipes/' + imageId + '/photo'}
-              />
-            ) : (
-              <div className={css.mcPhotoImg + ' ' + css.placeholder}>
-                <Icon name="book" />
-              </div>
-            )}
+            <RecipeThumbnail
+              className={css.mcPhotoImg}
+              loading="lazy"
+              src={imageId ? recipeApi.photo(imageId) : null}
+            />
             <div className={css.mcPhotoScrim} />
             {done ? (
               <span className={css.mcCooked}>

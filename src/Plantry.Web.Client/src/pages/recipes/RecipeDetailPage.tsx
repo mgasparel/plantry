@@ -26,6 +26,7 @@ function Hero({ data }: { data: Detail }) {
     <header className={css.hero}>
       {data.hasPhoto && (
         <img
+          key={data.id}
           src={recipeApi.photo(data.id)}
           alt=""
           onError={(e) => {

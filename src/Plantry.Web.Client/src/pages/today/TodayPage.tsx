@@ -9,6 +9,7 @@ import {
   uiStyles,
   type BadgeTone,
 } from '../../components/ui/Primitives';
+import { RecipeThumbnail } from '../../components/ui/RecipeThumbnail';
 import styles from './TodayPage.module.css';
 
 const AVATAR_HUES = [145, 35, 215, 10, 275, 175, 55, 320];
@@ -44,12 +45,16 @@ function MealSlotRow({ slot }: { slot: TodayMealSlotDto }) {
 
   return (
     <div className={styles.mealCard}>
-      {slot.hasPhoto && slot.photoUrl ? (
-        <img src={slot.photoUrl} alt={primaryTitle} className={styles.mealThumb} />
-      ) : (
+      {slot.note ? (
         <div className={styles.mealThumb} aria-hidden="true">
-          {slot.note ? '✎' : '🍲'}
+          ✎
         </div>
+      ) : (
+        <RecipeThumbnail
+          className={styles.mealThumb}
+          src={slot.hasPhoto ? slot.photoUrl : null}
+          alt={primaryTitle}
+        />
       )}
 
       <div className={styles.mealMain}>
