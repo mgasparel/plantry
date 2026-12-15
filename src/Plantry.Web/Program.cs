@@ -672,6 +672,9 @@ if (builder.Environment.IsDevelopment())
 // can always resolve it; the endpoints themselves are still only mapped in Development below.
 builder.Services.AddSingleton<DevEndpointRegistry>();
 
+builder.Services.AddResponseCompression(options =>
+    options.MimeTypes = ["text/javascript", "text/css"]);
+
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
@@ -683,6 +686,9 @@ if (!app.Environment.IsDevelopment())
 app.UseDevPagesGate();
 if (app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
+
+app.UseSpaBundles();
+
 // Never serve a stale bundle left on disk by a pre-cutover checkout.
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/app"), branch => branch.UseStaticFiles());
 app.UseRouting();
