@@ -40,6 +40,8 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
     private UnitId _gramsId;
     private ProductId _productId;
     private CategoryId _categoryId;
+    private readonly RecordingLogger<RecordObservationCommand> _priceLog = new();
+    private readonly RecordingLogger<IntakeSeedConversionService> _seedLog = new();
 
     public async Task InitializeAsync()
     {
@@ -374,6 +376,8 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
             await attempt.SaveChangesAsync();
         }
 
+        Assert.Empty(_priceLog.SuccessMessages);
+        Assert.Empty(_seedLog.SuccessMessages);
         await using (var verify = NewIntakeDb())
         {
             Assert.Empty(await verify.StockEntries.ToListAsync());
@@ -385,6 +389,8 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
             Assert.Equal(LineStatus.Confirmed, (await verify.ImportLines.SingleAsync()).Status);
         }
         Assert.True((await ExecuteCommitWithRealAdaptersAsync(sessionId, null)).IsSuccess);
+        Assert.Contains("recorded", Assert.Single(_priceLog.SuccessMessages));
+        Assert.Contains("Seeded", Assert.Single(_seedLog.SuccessMessages));
         await VerifySinglePurchaseAsync();
     }
 
@@ -445,10 +451,10 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
             addStock,
             new IntakeRecordPriceService(
                 new PriceObservationRepository(intakeDb), new UnitPriceCalculator(units), tenant,
-                NullLogger<RecordObservationCommand>.Instance),
+                _priceLog),
             new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb)),
-            new IntakeSeedConversionService(products, Clock, NullLogger<IntakeSeedConversionService>.Instance),
+            new IntakeSeedConversionService(products, Clock, _seedLog),
             Clock, tenant, intakeDb, NullLogger<CommitSessionCommand>.Instance);
     }
 

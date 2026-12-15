@@ -95,9 +95,9 @@ public sealed class AddStockCommand(
             await stocks.SaveChangesAsync(ct);
         }
 
-        logger?.LogInformation(
+        stocks.AfterCommit(() => logger?.LogInformation(
             "Stock added for product {ProductId}. Quantity: {Quantity}, SourceType: {SourceType}, EntryId: {EntryId}.",
-            productId, quantity, sourceType, entry.Id.Value);
+            productId, quantity, sourceType, entry.Id.Value));
 
         return entry.Id;
     }
@@ -277,15 +277,14 @@ public sealed class ConsumeStockCommand(
             }
             low = rule is not null && rule.IsRunningLow(onHand);
 
-            logger?.LogInformation(
-                "Stock consumed for product {ProductId}. Reason: {Reason}, SourceType: {SourceType}, Amount: {Amount}.",
-                productId, reason, sourceType, amount);
-
             return outcome;
         }, ct);
         if (result.IsSuccess)
             stocks.AfterCommit(() =>
             {
+                logger?.LogInformation(
+                    "Stock consumed for product {ProductId}. Reason: {Reason}, SourceType: {SourceType}, Amount: {Amount}.",
+                    productId, reason, sourceType, amount);
                 DomainTelemetry.StockConsumed.Add(1);
                 if (low) DomainTelemetry.LowStockEvents.Add(1);
             });

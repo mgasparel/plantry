@@ -55,30 +55,8 @@ public sealed class ReconcilePendingCooks(
 
             foreach (var line in pendingLines)
             {
-                // Re-drive via the shared CookLineDriver (plantry-dq16) — the SAME exception-to-status mapping
-                // a live cook applies, so a reconcile can never classify a failure differently. Idempotent
-                // through the sourceLineRef token (292a): if the consume already committed a journal row with
-                // this token the call is a no-op; if it never ran, consume-available deducts whatever stock
-                // exists now (C8/R9). This loop owns only the per-outcome log verbosity below.
-                var outcome = await lineDriver.DriveConsumeAsync(
-                    line, cookEvent.Id.Value, cookEvent.CookedBy, ct);
-
-                switch (outcome.Status)
-                {
-                    case CookConsumeDriveStatus.DeferredUnitGap:
-                        // Owed until a conversion lands (plantry-qll2.6) — not re-attempted as Shorted.
-                        logger.LogInformation(
-                            "Reconcile line {LineId} for cook {CookEventId} deferred — no conversion bridges the unit gap for product {ProductId}.",
-                            line.Id.Value, cookEvent.Id.Value, line.ProductId);
-                        break;
-                    case CookConsumeDriveStatus.Shorted:
-                        // No stock record — marked Shorted so it is not re-attempted on the next pass.
-                        logger.LogWarning(
-                            "Reconcile line {LineId} for cook {CookEventId} shorted — product {ProductId} has no stock record.",
-                            line.Id.Value, cookEvent.Id.Value, line.ProductId);
-                        break;
-                }
-
+                // The driver classifies and logs each expected consume exception once.
+                await lineDriver.DriveConsumeAsync(line, cookEvent.Id.Value, cookEvent.CookedBy, ct);
                 reconciledCount++;
             }
 
@@ -95,7 +73,7 @@ public sealed class ReconcilePendingCooks(
                     produceLine, cookEvent.Id.Value, cookEvent.CookedBy, ct);
 
                 if (outcome.Status == CookProduceDriveStatus.Failed)
-                    logger.LogWarning(
+                    logger.LogWarning(outcome.Failure,
                         "Reconcile produce line {LineId} for cook {CookEventId} failed — product {ProductId} could not be stored.",
                         produceLine.Id.Value, cookEvent.Id.Value, produceLine.ProductId);
 

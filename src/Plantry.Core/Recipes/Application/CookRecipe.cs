@@ -236,8 +236,8 @@ public sealed class CookRecipe(
             var outcome = await lineDriver.DriveProduceAsync(produceLine, cookEvent.Id.Value, command.UserId, ct);
             if (outcome.Status == CookProduceDriveStatus.Failed)
                 logger.LogWarning(outcome.Failure,
-                    "Yield produce failed for cook {CookEventId}, product {ProductId} — recorded Failed; cook proceeds.",
-                    cookEvent.Id.Value, produceLine.ProductId);
+                    "Yield rejected for line {LineId} of cook {CookEventId}, product {ProductId}.",
+                    produceLine.Id.Value, cookEvent.Id.Value, produceLine.ProductId);
         }
 
         await cookEvents.AddAsync(cookEvent, ct);

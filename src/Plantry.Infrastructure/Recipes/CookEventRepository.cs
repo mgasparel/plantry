@@ -6,6 +6,8 @@ namespace Plantry.Recipes.Infrastructure;
 
 public sealed class CookEventRepository(PlantryDbContext db) : ICookEventRepository
 {
+    public void AfterCommit(Action notify) => db.AfterCommit(notify);
+
     public async Task AddAsync(CookEvent cookEvent, CancellationToken ct = default) =>
         await db.CookEvents.AddAsync(cookEvent, ct);
 

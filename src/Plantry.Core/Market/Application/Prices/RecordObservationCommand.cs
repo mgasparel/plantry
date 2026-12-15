@@ -72,10 +72,10 @@ public sealed class RecordObservationCommand(
         await repository.AddAsync(observation, ct);
         await repository.SaveChangesAsync(ct);
 
-        logger.LogInformation(
+        repository.AfterCommit(() => logger.LogInformation(
             "RecordObservation: product {ProductId} — {Source} observation {ObservationId} recorded " +
             "(unit price normalization soft-failed: {UnitPriceSoftFailed}, matched deal: {MatchedDealId}).",
-            productId, source, observation.Id.Value, unitPrice is null, matchedDealId);
+            productId, source, observation.Id.Value, unitPrice is null, matchedDealId));
 
         return observation.Id;
     }

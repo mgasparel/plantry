@@ -84,6 +84,9 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
 
     public Task DisposeAsync() => Task.CompletedTask;
 
+    private readonly RecordingLogger<AddStockCommand> _addLog = new();
+    private readonly RecordingLogger<ConsumeStockCommand> _consumeLog = new();
+
     [Theory]
     [InlineData("yield")]
     [InlineData("consume")]
@@ -126,6 +129,8 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             Assert.Empty(attempt.ChangeTracker.Entries());
         }
 
+        Assert.Empty(_consumeLog.SuccessMessages);
+        Assert.Empty(_addLog.SuccessMessages);
         await using (var beforeRetry = NewRecipesDb(_household))
         {
             Assert.Empty(await beforeRetry.CookEvents.ToListAsync());
@@ -137,6 +142,10 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
 
         await using var retry = NewRecipesDb(_household);
         var result = Assert.IsType<CookRecipeResult.Cooked>(await BuildCook(retry).ExecuteAsync(command));
+        var consumed = Assert.Single(_consumeLog.SuccessMessages);
+        Assert.Contains("Reason: Consumed", consumed);
+        Assert.Contains("SourceType: Cook", consumed);
+        Assert.Contains("Stock added", Assert.Single(_addLog.SuccessMessages));
         await using var verify = NewRecipesDb(_household);
         var cooked = await verify.CookEvents.Include(e => e.ConsumeLines).Include(e => e.ProduceLines).SingleAsync();
         Assert.Equal(result.CookEventId, cooked.Id);
@@ -167,14 +176,14 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             new FakeHouseholdExpiryDefaultsReader());
         var stocks = new ProductStockRepository(context);
         var consumer = new InventoryConsumer(stocks, new LowStockRuleRepository(context), catalog,
-            new CatalogConversionProvider(products, units), Clock, tenant, NullLogger<ConsumeStockCommand>.Instance);
+            new CatalogConversionProvider(products, units), Clock, tenant, _consumeLog);
         var defaults = new HouseholdDefaultLocationService(new HouseholdInventorySettingsRepository(context),
             locations, tenant, NullLogger<HouseholdDefaultLocationService>.Instance);
         var producer = new InventoryProducer(stocks, catalog, locations, defaults, Clock, tenant,
-            NullLogger<AddStockCommand>.Instance, NullLogger<InventoryProducer>.Instance);
+            _addLog, NullLogger<InventoryProducer>.Instance);
         var events = new CookEventRepository(context);
         var recipes = new RecipeRepository(context);
-        return new CookRecipe(recipes, events, new CookLineDriver(consumer, producer),
+        return new CookRecipe(recipes, events, new CookLineDriver(consumer, producer, NullLogger<CookLineDriver>.Instance),
             new RecipeCatalogProductReader(products, units, categories),
             new CatalogWriter(products, units, categories, locations, Clock, tenant),
             new RecipeExpansionService(recipes), Clock, tenant, context,
@@ -557,7 +566,7 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
         var consumer = new InventoryConsumer(
             stocks, rules, catalog, conversions, Clock, tenant, NullLogger<ConsumeStockCommand>.Instance);
 
-        var lineDriver = new CookLineDriver(consumer, producer);
+        var lineDriver = new CookLineDriver(consumer, producer, NullLogger<CookLineDriver>.Instance);
         return new ReconcilePendingCooks(
             cookEvents, lineDriver, tenant, NullLogger<ReconcilePendingCooks>.Instance);
     }

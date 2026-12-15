@@ -33,8 +33,8 @@ public sealed class IntakeSeedConversionService(
         product.AddConversion(UnitId.From(fromUnitId), UnitId.From(toUnitId), factor, clock, ConversionSource.AiSuggested);
         await products.SaveChangesAsync(ct);
 
-        logger.LogInformation(
+        products.AfterCommit(() => logger.LogInformation(
             "Seeded AI-suggested weight→each conversion for product {ProductId}: {FromUnit}→{ToUnit} factor {Factor}.",
-            productId, fromUnitId, toUnitId, factor);
+            productId, fromUnitId, toUnitId, factor));
     }
 }

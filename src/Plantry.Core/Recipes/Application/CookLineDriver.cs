@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Recipes.Domain;
 
 namespace Plantry.Recipes.Application;
@@ -6,7 +7,8 @@ namespace Plantry.Recipes.Application;
 /// Classifies known inventory outcomes for new cooks and explicit legacy recovery.
 /// Unexpected faults and cancellation propagate to the command.
 /// </summary>
-public sealed class CookLineDriver(IInventoryConsumer consumer, IInventoryProducer producer)
+public sealed class CookLineDriver(
+    IInventoryConsumer consumer, IInventoryProducer producer, ILogger<CookLineDriver> logger)
 {
     /// <summary>
     /// Drives one Pending <see cref="CookConsumeLine"/>: calls <see cref="IInventoryConsumer.ConsumeAsync"/>
@@ -38,16 +40,22 @@ public sealed class CookLineDriver(IInventoryConsumer consumer, IInventoryProduc
             return new CookConsumeDriveOutcome(
                 CookConsumeDriveStatus.Applied, result.ShortfallAmount, result.RequestUnitId);
         }
-        catch (DeferredUnitGapException)
+        catch (DeferredUnitGapException ex)
         {
+            logger.LogWarning(ex,
+                "Deferred line {LineId} for cook {CookEventId} because product {ProductId} needs a unit conversion.",
+                line.Id.Value, cookEventId, line.ProductId);
             // No conversion bridges the ingredient unit to the stock unit (plantry-qll2.6). NOT a shortfall —
             // the pantry is untouched — so the consume is owed until a conversion lands.
             line.MarkDeferredUnitGap();
             return new CookConsumeDriveOutcome(
                 CookConsumeDriveStatus.DeferredUnitGap, line.Quantity, line.UnitId);
         }
-        catch (MissingStockException)
+        catch (MissingStockException ex)
         {
+            logger.LogWarning(ex,
+                "Shorted line {LineId} for cook {CookEventId} because product {ProductId} has no stock record.",
+                line.Id.Value, cookEventId, line.ProductId);
             // No stock record for this product — fully short (C8). Reserved for a genuine no-stock product
             // (never retried), distinct from the deferrable unit gap above.
             line.MarkShorted();

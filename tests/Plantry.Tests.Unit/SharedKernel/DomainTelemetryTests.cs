@@ -374,7 +374,7 @@ public sealed class DomainTelemetryTests
         var producer = new MetricsTestInventoryProducer();
         var products = new MetricsTestCatalogProductReader();
         var tenant = new MetricsTestTenantContext(household);
-        var lineDriver = new CookLineDriver(consumer, producer);
+        var lineDriver = new CookLineDriver(consumer, producer, NullLogger<CookLineDriver>.Instance);
         var deferredUnitGaps = new ApplyDeferredUnitGaps(cookEvents, consumer, tenant, NullLogger<ApplyDeferredUnitGaps>.Instance);
 
         products.AddTracked(productId, unitId);
@@ -409,7 +409,7 @@ public sealed class DomainTelemetryTests
         var producer = new MetricsTestInventoryProducer();
         var products = new MetricsTestCatalogProductReader();
         var tenant = new MetricsTestTenantContext(household);
-        var lineDriver = new CookLineDriver(consumer, producer);
+        var lineDriver = new CookLineDriver(consumer, producer, NullLogger<CookLineDriver>.Instance);
         var deferredUnitGaps = new ApplyDeferredUnitGaps(cookEvents, consumer, tenant, NullLogger<ApplyDeferredUnitGaps>.Instance);
 
         var expansion = new RecipeExpansionService(recipes);

@@ -1,6 +1,8 @@
+using Plantry.SharedKernel;
+
 namespace Plantry.Pantry.Domain;
 
-public interface IProductRepository
+public interface IProductRepository : ICommitNotifications
 {
     Task<Product?> FindAsync(ProductId id, CancellationToken ct = default);
     Task<Product?> FindByNameAsync(string name, CancellationToken ct = default);

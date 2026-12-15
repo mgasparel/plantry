@@ -96,18 +96,18 @@ public sealed class ApplyDeferredUnitGaps(
                     changed = true;
                     appliedCount++;
                 }
-                catch (DeferredUnitGapException)
+                catch (DeferredUnitGapException ex)
                 {
                     // The conversion that landed does not bridge this pair — keep waiting. No status
                     // change, so this line is re-considered the next time a conversion lands for the product.
-                    logger.LogInformation(
+                    logger.LogWarning(ex,
                         "Deferred unit-gap line {LineId} for cook {CookEventId} still unbridged after a conversion landed for product {ProductId}.",
                         line.Id.Value, cookEvent.Id.Value, line.ProductId);
                 }
-                catch (MissingStockException)
+                catch (MissingStockException ex)
                 {
                     // The product's stock record is gone since the cook — the owed consume can never apply.
-                    logger.LogWarning(
+                    logger.LogWarning(ex,
                         "Deferred unit-gap line {LineId} for cook {CookEventId} shorted on retro-apply — product {ProductId} has no stock record.",
                         line.Id.Value, cookEvent.Id.Value, line.ProductId);
                     line.MarkShorted();
@@ -120,8 +120,8 @@ public sealed class ApplyDeferredUnitGaps(
         }
 
         if (appliedCount > 0)
-            logger.LogInformation(
-                "ApplyDeferredUnitGaps retro-applied {AppliedCount} deferred consume line(s).", appliedCount);
+            cookEvents.AfterCommit(() => logger.LogInformation(
+                "ApplyDeferredUnitGaps retro-applied {AppliedCount} deferred consume line(s).", appliedCount));
 
         return appliedCount;
     }

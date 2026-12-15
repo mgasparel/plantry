@@ -6,6 +6,8 @@ namespace Plantry.Market.Infrastructure;
 
 public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObservationRepository
 {
+    public void AfterCommit(Action notify) => db.AfterCommit(notify);
+
     public async Task AddAsync(PriceObservation observation, CancellationToken ct = default) =>
         await db.PriceObservations.AddAsync(observation, ct);
 

@@ -53,7 +53,7 @@ public sealed class CookRecipeTests
         var converter = new FakeUnitConverter();
         var catalogWriter = new FakeCatalogWriter(products, converter);
         var tenant = new FakeTenantContext(authenticated ? _householdGuid : null);
-        var lineDriver = new CookLineDriver(consumer, producer);
+        var lineDriver = new CookLineDriver(consumer, producer, NullLogger<CookLineDriver>.Instance);
         var deferredUnitGaps = new ApplyDeferredUnitGaps(cookEvents, consumer, tenant, NullLogger<ApplyDeferredUnitGaps>.Instance);
         var expansion = new RecipeExpansionService(recipes);
         var service = new CookRecipe(recipes, cookEvents, lineDriver, products, catalogWriter, expansion, Clock, tenant, new InlineTransaction(),
