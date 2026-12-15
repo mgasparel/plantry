@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import bowl from '../../components/ui/recipe-bowl.svg';
 import { MemoryRouter } from 'react-router-dom';
 import { TodayPage } from './TodayPage';
 import { todayApi } from '../../api/slice3';
@@ -10,7 +11,7 @@ describe('TodayPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('deep-links expiring soon rows to SPA pantry product detail and renders banners without email copy', async () => {
+  it('preserves meal links after image failure alongside expiring products and banners', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const prodId = '22222222-2222-2222-2222-222222222222';
 
@@ -32,7 +33,14 @@ describe('TodayPage', () => {
           createdAt: '2026-06-18T10:00:00Z',
         },
       ],
-      plannedMealsToday: [],
+      plannedMealsToday: [
+        {
+          slotId: 'lunch', slotLabel: 'Lunch', isPlanned: true, mealId: 'meal',
+          recipeId: 'stew', recipeName: 'Stew', hasPhoto: true, photoUrl: '/stew.jpg',
+          dishes: [], note: null, cookTimeMinutes: null, effectiveAttendees: [],
+          isFullyCookable: false, hasExpiringIngredients: false, isCooked: false,
+        },
+      ],
       allMealsPlanned: false,
       expiringSoon: [
         {
@@ -64,6 +72,12 @@ describe('TodayPage', () => {
     );
 
     expect(await screen.findByText('Good morning, Rivera.')).toBeInTheDocument();
+    const cover = screen.getByRole('img', { name: 'Stew' });
+    const card = cover.parentElement!;
+    fireEvent.error(cover);
+    expect(card.querySelector('img')).toHaveAttribute('src', bowl);
+    expect(card.querySelector('img')).toHaveAttribute('alt', '');
+    expect(screen.getByRole('link', { name: 'Stew' })).toHaveAttribute('href', '/recipes/stew');
     expect(screen.getByText('Next 10 days')).toBeInTheDocument();
     expect(screen.getByText('Receipt · 2 hours ago')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/intake/review/sess-1');

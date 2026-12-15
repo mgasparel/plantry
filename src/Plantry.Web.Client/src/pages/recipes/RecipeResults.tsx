@@ -4,6 +4,7 @@ import { recipeApi, type Schema } from '../../api/slice7';
 import { Badge, uiStyles as ui } from '../../components/ui/Primitives';
 import { TagLabel } from './RecipeTags';
 import { RatingSummary, price } from './RecipeShared';
+import { RecipeThumbnail } from '../../components/ui/RecipeThumbnail';
 import css from './Recipes.module.css';
 
 export const sortColumns = [
@@ -35,18 +36,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: Props) {
   const tags = new Map(data.tags.map((tag) => [tag.id, tag.name]));
   const results = data.rows.map((row) => {
-    const photo = row.hasPhoto && (
-      <img
-        className={css.photo}
-        src={recipeApi.photo(row.recipeId)}
-        alt=""
-        loading="lazy"
-        onError={(e) => {
-          e.currentTarget.hidden = true;
-        }}
-      />
-    );
-
+    const photoUrl = row.hasPhoto ? recipeApi.photo(row.recipeId) : null;
     const title = (
       <Link className={css.title} to={'/recipes/' + row.recipeId}>
         {row.name}
@@ -91,7 +81,18 @@ export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: P
     if (!grid) {
       return (
         <article key={row.recipeId} className={css.tile}>
-          {photo}
+          {photoUrl && (
+            <img
+              key={photoUrl}
+              className={css.photo}
+              src={photoUrl}
+              alt=""
+              loading="lazy"
+              onError={(e) => {
+                e.currentTarget.hidden = true;
+              }}
+            />
+          )}
           <div className={css.tileTop}>
             <div className={css.labels}>{labels}</div>
             <div className={css.status}>{badges}</div>
@@ -121,7 +122,7 @@ export function RecipeResults({ data, grid, sort, descending, onSort, onTag }: P
       <tr key={row.recipeId}>
         <th scope="row">
           <div className={css.name}>
-            {photo}
+            <RecipeThumbnail className={css.photo} src={photoUrl} loading="lazy" />
             <div className={css.identity}>
               {title}
               <div className={css.labels}>

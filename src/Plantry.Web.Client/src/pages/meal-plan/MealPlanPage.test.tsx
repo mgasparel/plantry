@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import bowl from '../../components/ui/recipe-bowl.svg';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MealPlanPage } from './MealPlanPage';
@@ -85,6 +86,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('Meal plan', () => {
+  it('prefers a recipe cover over a product source photo and falls back when it fails', async () => {
+    const dishes = [
+      { ...dish, hasPhoto: true, photoRecipeId: 'source' },
+      { ...dish, kind: 'recipe' as const, dishId: 'side', itemId: 'stew', hasPhoto: true },
+    ];
+    setup({ ...base, cells: [{ ...cell, meals: [{ ...meal, dishes }] }] });
+    const card = await screen.findByRole('article');
+    const cover = card.querySelector('img')!;
+    expect(cover).toHaveAttribute('src', '/api/v1/recipes/stew/photo');
+    fireEvent.error(cover);
+    expect(card.querySelector('img')).toHaveAttribute('src', bowl);
+    expect(card.querySelector('img')).toHaveAttribute('alt', '');
+  });
+
+  it('uses the bowl on meal covers and recipe thumbnails but keeps pantry initials', async () => {
+    const fetch = setup({ ...base, cells: [{ ...cell, meals: [meal] }] });
+    const card = await screen.findByRole('article');
+    expect(card.querySelector('img')).toHaveAttribute('src', bowl);
+    fetch.mockResolvedValueOnce(Response.json({
+      ...meal, date, dishes: [], slotDefaultAttendees: [], attendeesOverride: null,
+    }));
+    fireEvent.click(card);
+    const search = await screen.findByRole('searchbox');
+    fetch.mockResolvedValueOnce(Response.json([
+      { kind: 'recipe', itemId: 'stew', name: 'Rice stew', defaultServings: 2 },
+      dish,
+    ]));
+    fireEvent.change(search, { target: { value: 'Rice' } });
+    const option = await screen.findByRole('button', { name: /Rice stew/ });
+    expect(option.querySelector('img')).toHaveAttribute('src', bowl);
+    const product = screen.getByRole('button', { name: /Rice Pantry item/ });
+    expect(within(product).getByText('R')).toBeVisible();
+    expect(product.querySelector('img')).toBeNull();
+    fetch.mockResolvedValueOnce(Response.json(null));
+    fireEvent.click(option);
+    const editor = screen.getByRole('dialog');
+    expect(editor.querySelector('img')).toHaveAttribute('src', bowl);
+    expect(within(editor).getByText('Rice stew')).toBeVisible();
+  });
+
   it('identifies today in the day strip and keeps the meal slot when jumping or scrolling', async () => {
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((dayName, i) => ({
       dayName,
