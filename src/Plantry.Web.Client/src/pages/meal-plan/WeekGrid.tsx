@@ -363,19 +363,12 @@ function MealCard({
               loading="lazy"
               src={imageId ? recipeApi.photo(imageId) : null}
             />
-            <div className={css.mcPhotoScrim} />
-            {done ? (
-              <span className={css.mcCooked}>
-                <Icon name="accept" />
-                Cooked
+            {!done && <div className={css.mcPhotoScrim} />}
+            {!done && info?.hasExpiringIngredients && (
+              <span className={css.mcSoon}>
+                <Icon name="warn" />
+                Use soon
               </span>
-            ) : (
-              info?.hasExpiringIngredients && (
-                <span className={css.mcSoon}>
-                  <Icon name="warn" />
-                  Use soon
-                </span>
-              )
             )}
           </div>
           <div className={css.mcBody}>
@@ -431,14 +424,18 @@ function MealCard({
                 if (dish.cookedAt)
                   return (
                     <div key={dishId} className={css.mcCookDone}>
-                      <Icon name="accept" />
-                      <span>
-                        {recipe ? 'Cooked' : 'Eaten'} ·{' '}
-                        {!recipe && dish.consumedQuantity != null
-                          ? dish.consumedQuantity + ' ' + dish.consumedUnitCode
-                          : amount}
+                      <span className={css.doneStatus}>
+                        <Icon name="accept" />
+                        {recipe ? 'Cooked' : 'Eaten'}
                       </span>
-                      <span className={css.doneMeta}>{dish.cookedAtLocalTime}</span>
+                      <div className={css.doneMeta}>
+                        <span>
+                          {!recipe && dish.consumedQuantity != null
+                            ? dish.consumedQuantity + ' ' + dish.consumedUnitCode
+                            : amount}
+                        </span>
+                        {dish.cookedAtLocalTime && <span>{dish.cookedAtLocalTime}</span>}
+                      </div>
                       {!recipe && meal.isToday && (
                         <button
                           className={css.undo}

@@ -525,7 +525,7 @@
 .mcPhotoImg[data-placeholder] + .mcPhotoScrim {
   display: none;
 }
-.mcPhoto:has(.mcSoon, .mcCooked) .mcPhotoImg[data-placeholder] {
+.mcPhoto:has(.mcSoon) .mcPhotoImg[data-placeholder] {
   padding-bottom: 22px;
 }
 .mcPhotoScrim {
@@ -747,26 +747,45 @@
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
 }
+.mealCard.cooked {
+  border-color: #bfceb9;
+}
+.cooked .mcCookStrip {
+  background: #e0ebd9;
+  border-color: #cdddc7;
+  padding-inline: 10px;
+}
 .mcCookDone {
   display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 16px;
+}
+.doneStatus {
+  display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 9px;
+  gap: 6px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--color-success);
+  font-weight: 700;
+  color: #305333;
 }
-.mcCookDone .icon {
-  width: 14px;
-  height: 14px;
-  flex: none;
+.doneStatus .icon {
+  width: 17px;
+  height: 17px;
+  padding: 2px;
+  border-radius: 50%;
+  background: #436341;
+  color: white;
 }
-.mcCookDone .doneMeta {
-  flex: none;
-  margin-left: auto;
+.doneMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1px 4px;
   font-size: 11px;
-  font-weight: 500;
-  color: var(--color-text-faint);
+  font-weight: 550;
+  color: #425c3c;
+  overflow-wrap: anywhere;
 }
 .mcCookDone .undo {
   font-size: 11px;
@@ -777,32 +796,6 @@
   padding: 0;
   cursor: pointer;
   margin-left: auto;
-}
-.mcCooked {
-  position: absolute;
-  left: 7px;
-  bottom: 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--color-success);
-  color: #fff;
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 3px 7px;
-  border-radius: 99px;
-  box-shadow: var(--shadow-sm);
-}
-.mcCooked svg {
-  width: 12px;
-  height: 12px;
-}
-.mealCard.cooked .mcPhotoImg {
-  filter: grayscale(0.75) brightness(0.9);
-}
-.mealCard.cooked .mcDishes,
-.mealCard.cooked .mcBodyfoot {
-  opacity: 0.72;
 }
 .mcell.empty {
   border: 1px dashed var(--color-border);
@@ -1982,7 +1975,6 @@ main:has(> .main) {
   background: currentColor;
 }
 .mcBodyfoot,
-.mcCookDone,
 .ghMeta,
 .eddMeta {
   flex-wrap: wrap;
@@ -2270,8 +2262,7 @@ main:has(> .main) {
    descendants when a pending proposal replaces an empty cell. */
 
 @media (min-width: 1001px) and (max-width: 1536px) {
-  .mcCookAct,
-  .mcCookDone {
+  .mcCookAct {
     gap: 5px;
     padding-inline: 5px;
   }
@@ -2307,8 +2298,7 @@ main:has(> .main) {
   .mcCookStrip {
     padding: 7px 5px;
   }
-  .mcCookAct,
-  .mcCookDone {
+  .mcCookAct {
     padding: 6px 4px;
     gap: 3px;
   }
