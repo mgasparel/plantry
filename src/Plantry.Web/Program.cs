@@ -222,7 +222,8 @@ builder.Services.AddScoped<HouseholdInviteService>();
 // on the shared identity DbContext. Extracted from the Join page so it no longer orchestrates the saga.
 builder.Services.AddScoped<JoinHouseholdCommand>();
 
-builder.Services.AddCoreServices().AddPlanningReaders().AddCookStockWrites();
+builder.Services.AddCoreServices().AddPlanningReaders();
+builder.Services.AddScoped<Plantry.SharedKernel.ICommandTransaction>(sp => sp.GetRequiredService<PlantryDbContext>());
 builder.Services.AddScoped<IHouseholdDirectory, HouseholdDirectory>();
 
 builder.Services.AddScoped<IReferenceDataSeeder, CatalogReferenceDataSeeder>();

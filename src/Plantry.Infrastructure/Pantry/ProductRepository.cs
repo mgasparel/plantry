@@ -6,6 +6,8 @@ namespace Plantry.Pantry.Infrastructure;
 
 public sealed class ProductRepository(PlantryDbContext db) : IProductRepository
 {
+    public void AfterCommit(Action notify) => db.AfterCommit(notify);
+
     public Task<Product?> FindAsync(ProductId id, CancellationToken ct = default) =>
         db.Products
             .Include(p => p.Skus)

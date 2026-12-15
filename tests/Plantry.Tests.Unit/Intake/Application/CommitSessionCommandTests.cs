@@ -9,7 +9,7 @@ namespace Plantry.Tests.Unit.Intake.Application;
 /// <summary>
 /// L1/L2 tests for <see cref="CommitSessionCommand"/> over fake ports — the per-line, cross-context
 /// commit orchestration (ADR-010): only confirmed lines write, new products are created on the fly, and
-/// a mid-batch failure is resumable without double-writing the lines that already committed.
+/// pre-existing committed lines from legacy sessions are never applied twice.
 /// </summary>
 public sealed class CommitSessionCommandTests
 {
@@ -45,7 +45,7 @@ public sealed class CommitSessionCommandTests
         FakeSeedConversionPort? seed = null) =>
         new(session.Id, repo, create, add, price, store ?? new FakeEnsurePurchaseStorePort(),
             reference ?? new FakeReviewReferenceDataProvider(), seed ?? new FakeSeedConversionPort(),
-            Clock, new FakeTenantContext(_household), NullLogger<CommitSessionCommand>.Instance);
+            Clock, new FakeTenantContext(_household), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
 
     [Fact]
     public async Task Commits_A_Confirmed_Existing_Product_Line_With_Stock_And_Price()
@@ -103,7 +103,7 @@ public sealed class CommitSessionCommandTests
         Assert.Equal(productId, second.CreatedProductId);
     }
 
-    [Fact(DisplayName = "A retry after a mid-batch failure reuses the persisted staged product")]
+    [Fact(DisplayName = "A legacy partially committed session reuses its staged product")]
     public async Task Shared_Staged_Product_Is_Not_Recreated_On_Resume()
     {
         var session = ReadySession();
@@ -118,20 +118,15 @@ public sealed class CommitSessionCommandTests
         var repo = new FakeImportSessionRepository();
         repo.Sessions.Add(session);
         var create = new FakeCreateProductPort();
-        var firstAdd = new FakeAddStockPort { FailOnCall = 2 };
-
-        var failed = await Commit(session, repo, create, firstAdd, new()).ExecuteAsync();
-
-        Assert.True(failed.IsFailure);
-        Assert.Single(create.Calls);
-        Assert.Equal(LineStatus.Committed, first.Status);
-        Assert.Equal(ImportStatus.Ready, session.Status);
+        var legacyId = Guid.NewGuid();
+        Assert.True(staged.MarkMaterialized(legacyId).IsSuccess);
+        Assert.True(first.MarkCommitted(Guid.NewGuid(), Guid.NewGuid(), legacyId).IsSuccess);
 
         var resumedAdd = new FakeAddStockPort();
         var resumed = await Commit(session, repo, create, resumedAdd, new()).ExecuteAsync();
 
         Assert.True(resumed.IsSuccess);
-        Assert.Single(create.Calls); // the staged alias's CreatedProductId was durable before stock writes
+        Assert.Empty(create.Calls);
         Assert.Equal(ImportStatus.Committed, session.Status);
         Assert.Single(resumedAdd.ProductIds);
         Assert.Equal(first.CreatedProductId, resumedAdd.ProductIds[0]);
@@ -448,7 +443,7 @@ public sealed class CommitSessionCommandTests
     }
 
     [Fact]
-    public async Task Mid_Batch_Failure_Is_Resumable_Without_Double_Writing()
+    public async Task Legacy_Committed_Line_Is_Not_Applied_Twice()
     {
         var session = ReadySession();
         var line1 = session.AddLine(1, "Flour", SuggestedConfidence.High, null);
@@ -462,17 +457,9 @@ public sealed class CommitSessionCommandTests
         var repo = new FakeImportSessionRepository();
         repo.Sessions.Add(session);
 
-        // First run: the second line's stock write blows up mid-batch.
-        var add1 = new FakeAddStockPort { FailOnCall = 2 };
-        var firstRun = await Commit(session, repo, new(), add1, new()).ExecuteAsync();
+        // Recreate a partial session written before ADR-026.
+        Assert.True(line1.MarkCommitted(Guid.NewGuid(), Guid.NewGuid()).IsSuccess);
 
-        Assert.True(firstRun.IsFailure);
-        Assert.Equal("Intake.CommitFailed", firstRun.Error.Code);
-        Assert.Equal(LineStatus.Committed, line1.Status);   // line 1 saved before the failure
-        Assert.Equal(LineStatus.Confirmed, line2.Status);   // line 2 never committed
-        Assert.Equal(ImportStatus.Ready, session.Status);   // session not marked committed
-
-        // Second run: re-commit resumes — line 1 is skipped, only line 2 is written.
         var add2 = new FakeAddStockPort();
         var secondRun = await Commit(session, repo, new(), add2, new()).ExecuteAsync();
 
@@ -717,7 +704,7 @@ public sealed class CommitSessionCommandTests
         var cmd = new CommitSessionCommand(
             session.Id, repo, new FakeCreateProductPort(), new FakeAddStockPort(), new FakeRecordPricePort(),
             new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(), new FakeSeedConversionPort(),
-            Clock, new FakeTenantContext(null), NullLogger<CommitSessionCommand>.Instance);
+            Clock, new FakeTenantContext(null), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);

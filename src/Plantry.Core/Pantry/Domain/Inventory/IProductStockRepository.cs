@@ -6,7 +6,7 @@ namespace Plantry.Pantry.Domain;
 /// Persistence port for the <see cref="ProductStock"/> aggregate. Implemented in
 /// Plantry.Pantry.Infrastructure.
 /// </summary>
-public interface IProductStockRepository
+public interface IProductStockRepository : ICommitNotifications
 {
     /// <summary>
     /// Loads the aggregate (with its lots) taking a <c>SELECT … FOR UPDATE</c> row lock on the

@@ -20,6 +20,7 @@ public sealed class IntakeManualService(
     IClock clock,
     ITenantContext tenant,
     DisplayCurrencyAccessor displayCurrency,
+    ICommandTransaction transaction,
     ILogger<CommitSessionCommand> commitLogger,
     ILogger<LogManualPurchaseCommand> logger)
 {
@@ -41,5 +42,5 @@ public sealed class IntakeManualService(
         DateOnly purchaseDate, IReadOnlyList<ManualPurchaseLineInput> lines, CancellationToken ct) =>
         new LogManualPurchaseCommand(userId, merchantText, selectedStoreId, purchaseDate, lines,
             sessions, createProduct, addStock, recordPrice, ensureStore, referenceData, seedConversion,
-            clock, tenant, commitLogger, logger).ExecuteAsync(ct);
+            clock, tenant, transaction, commitLogger, logger).ExecuteAsync(ct);
 }

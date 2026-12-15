@@ -8,8 +8,6 @@ using Plantry.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using CookLineDriver = Plantry.Recipes.Application.CookLineDriver;
-using Plantry.Recipes.Infrastructure;
 using Plantry.Identity.Domain;
 using Plantry.Infrastructure;
 using Plantry.Pantry.Domain;
@@ -139,31 +137,27 @@ public sealed class UnifiedPersistenceTests(PostgresFixture fixture) : IAsyncLif
     }
 
     [Fact]
-    public async Task Cook_inventory_save_does_not_flush_the_callers_pending_changes()
+    public async Task Failed_command_discards_flushed_stock_and_does_not_leak_later_writes()
     {
-        var tenant = new TenantContext();
-        tenant.Set(_first.Id.Value);
-        var services = new ServiceCollection();
-        services.AddSingleton<ITenantContext>(tenant);
-        services.AddDbContext<PlantryDbContext>(options => options.UseNpgsql(fixture.AppUserConnectionString)
-            .AddInterceptors(new HouseholdRlsConnectionInterceptor(tenant)));
-        services.AddCookStockWrites();
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        var caller = scope.ServiceProvider.GetRequiredService<PlantryDbContext>();
-        caller.SetHouseholdId(_first.Id.Value);
-        var pending = LowStockRule.Create(_first.Id, Guid.NewGuid(), 6m, SystemClock.Instance);
-        caller.LowStockRules.Add(pending);
-
-        var stock = scope.ServiceProvider.GetRequiredKeyedService<IProductStockRepository>(typeof(CookLineDriver));
+        await using var db = Owner();
+        db.SetHouseholdId(_first.Id.Value);
+        var stock = new ProductStockRepository(db);
         var product = Guid.NewGuid();
-        Assert.True(await stock.TryAddAndSaveAsync(ProductStock.Start(_first.Id, product, SystemClock.Instance)));
-        Assert.NotNull(await stock.FindAsync(_first.Id, product));
+        var notified = false;
+        var result = await db.RunAsync(async ct =>
+        {
+            Assert.True(await stock.TryAddAndSaveAsync(ProductStock.Start(_first.Id, product, SystemClock.Instance), ct));
+            stock.AfterCommit(() => notified = true);
+            db.LowStockRules.Add(LowStockRule.Create(_first.Id, product, 6m, SystemClock.Instance));
+            return Result.Failure(Error.NotFound);
+        }, default);
 
+        Assert.True(result.IsFailure);
+        Assert.False(notified);
+        await db.SaveChangesAsync();
         await using var verify = Owner();
-        Assert.True(await verify.ProductStocks.IgnoreQueryFilters().AnyAsync(s => s.ProductId == product));
+        Assert.False(await verify.ProductStocks.IgnoreQueryFilters().AnyAsync());
         Assert.False(await verify.LowStockRules.IgnoreQueryFilters().AnyAsync());
-        Assert.Equal(EntityState.Added, caller.Entry(pending).State);
     }
 
     [Fact]

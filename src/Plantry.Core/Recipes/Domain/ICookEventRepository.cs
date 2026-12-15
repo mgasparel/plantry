@@ -1,10 +1,12 @@
+using Plantry.SharedKernel;
+
 namespace Plantry.Recipes.Domain;
 
 /// <summary>
 /// Persistence port for the append-only <see cref="CookEvent"/> aggregate (R8).
 /// Implemented in Plantry.Recipes.Infrastructure.
 /// </summary>
-public interface ICookEventRepository
+public interface ICookEventRepository : ICommitNotifications
 {
     /// <summary>Stages a new <see cref="CookEvent"/> for insertion. Call <see cref="SaveChangesAsync"/> to commit.</summary>
     Task AddAsync(CookEvent cookEvent, CancellationToken ct = default);

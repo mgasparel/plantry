@@ -7,7 +7,7 @@ namespace Plantry.Recipes.Domain;
 /// A planned consume operation that is a child of <see cref="CookEvent"/> (plantry-292b).
 /// Persisted in <c>recipes.cook_consume_line</c> as the durable plan that records what a cook
 /// intended to consume. Created in <see cref="CookConsumeLineStatus.Pending"/> before any
-/// inventory call runs (anchor-first, 292b), then transitioned to
+/// inventory call runs, then transitioned to
 /// <see cref="CookConsumeLineStatus.Applied"/> or <see cref="CookConsumeLineStatus.Shorted"/>
 /// after <c>IInventoryConsumer.ConsumeAsync</c> returns.
 /// <para>

@@ -63,6 +63,7 @@ public sealed class IntakeReviewService(
     IClock clock,
     ITenantContext tenant,
     DisplayCurrencyAccessor displayCurrency,
+    ICommandTransaction transaction,
     ILogger<CommitSessionCommand> commitLogger,
     ILogger<DiscardSessionCommand> discardLogger,
     ILogger<DismissLineCommand> dismissLogger,
@@ -365,7 +366,7 @@ public sealed class IntakeReviewService(
 
     public Task<Result> CommitAsync(Guid id, CancellationToken ct) =>
         new CommitSessionCommand(ImportSessionId.From(id), sessions, createProduct, addStock, recordPrice,
-            ensureStore, referenceData, seedConversion, clock, tenant, commitLogger).ExecuteAsync(ct);
+            ensureStore, referenceData, seedConversion, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
 
     public Task<Result> DiscardAsync(Guid id, CancellationToken ct) =>
         new DiscardSessionCommand(ImportSessionId.From(id), sessions, tenant, discardLogger).ExecuteAsync(ct);

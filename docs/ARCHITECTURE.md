@@ -45,7 +45,7 @@ Application & query services  (Plantry.Core / Plantry.Infrastructure)
 
 `Plantry.Core` holds the six features, shared primitives and the Housekeeping dismissal aggregate. Feature namespaces remain stable across the project move. Core has no EF Core, ASP.NET Core or PostgreSQL dependency. `Plantry.Infrastructure` owns the unified EF model, RLS interceptor, repositories, database projections and external adapters. The Web host combines scoped application services (`AddCoreServices`) with Infrastructure and host-specific integrations.
 
-Recipes and Planning share price, unit conversion and household member services. Shopping reads recipe names directly from the recipe repository. Keep unit codes, display currency and expiry defaults scoped to a single request. Cook stock saves still use the keyed `CookLineDriver` repository so a save cannot flush pending cook changes. Intake commits still support line-level retries. The project move requires no new migration or history reconciliation on a database already using the unified baseline.
+Recipes and Planning share price, unit conversion and household member services. Shopping reads recipe names directly from the recipe repository. Keep unit codes, display currency and expiry defaults scoped to a single request. The project move requires no new migration or history reconciliation on a database already using the unified baseline.
 
 The [SPA decision](ADRs/ADR-025.md) governs UI migration. Domain invariants stay on the server.
 
@@ -96,7 +96,11 @@ graph TD
 
 ### Integration & transactions
 
-Modules communicate via **direct in-process C# calls** and **native cross-schema EF Core/SQL queries** ([ADR-026](ADRs/ADR-026.md)). Cross-domain writes (e.g. `CookRecipe` recording `CookEvent` and invoking `ProductStock.Consume`, or `Intake` committing confirmed lines) may run in a **single PostgreSQL ACID transaction**. Staging aggregates protect external or untrusted boundaries (AI receipt parsing, AI meal-plan generation, Flipp flyer ingestion).
+Modules communicate via **direct in-process C# calls** and **native cross-schema EF Core/SQL queries** ([ADR-026](ADRs/ADR-026.md)).
+
+Each cook and each confirmed Intake commit runs in a single PostgreSQL transaction on the scoped `PlantryDbContext`. A command failure or cancellation rolls back all its writes, including intermediate saves. Cooking records shortfalls and missing conversions as domain outcomes. New cooks leave no pending recovery work. The protected `/api/v1/recipes/reconcile-pending` endpoint remains available for interrupted legacy cooks. Intake locks the session before reviewing its current state and skips previously committed legacy lines. A failed purchase leaves the original Ready session in history.
+
+Staging aggregates protect external or untrusted boundaries (AI receipt parsing, AI meal-plan generation, Flipp flyer ingestion).
 
 ---
 

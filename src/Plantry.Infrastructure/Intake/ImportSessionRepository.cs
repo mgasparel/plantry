@@ -20,6 +20,19 @@ public sealed class ImportSessionRepository(PlantryDbContext db) : IImportSessio
             .Include(s => s.StagedProducts)
             .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
 
+    public async Task<ImportSession?> FindForCommitAsync(HouseholdId household, ImportSessionId id, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Session commits require a transaction.");
+
+        // Take the lock first. Load children in a separate statement so a concurrent winner's
+        // line references and aliases are visible as well as its final session status.
+        var locked = await db.ImportSessions
+            .FromSql($"SELECT * FROM intake.import_session WHERE household_id = {household.Value} AND session_id = {id.Value} FOR UPDATE")
+            .FirstOrDefaultAsync(ct);
+        return locked is null ? null : await FindAsync(id, ct);
+    }
+
     // Receipt is kept off the hot path — load only on demand.
     public Task<ImportReceipt?> FindReceiptAsync(ImportSessionId sessionId, CancellationToken ct = default) =>
         db.ImportReceipts.FirstOrDefaultAsync(r => r.Id == sessionId, ct);

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Plantry.Recipes.Application;
 using Plantry.Recipes.Domain;
 using Plantry.SharedKernel;
@@ -39,7 +40,7 @@ public sealed class CookLineDriverTests
         var unitId = Guid.NewGuid();
         var consumer = new FakeInventoryConsumer();
         consumer.SetShortfall(productId, 30m); // partial: distinct from the line's full 100 quantity
-        var driver = new CookLineDriver(consumer, new FakeInventoryProducer());
+        var driver = new CookLineDriver(consumer, new FakeInventoryProducer(), NullLogger<CookLineDriver>.Instance);
         var line = BuildConsumeLine(productId, quantity: 100m, unitId);
 
         var outcome = await driver.DriveConsumeAsync(line, cookEventId: Guid.NewGuid(), userId: Guid.NewGuid());
@@ -59,7 +60,7 @@ public sealed class CookLineDriverTests
         var cookEventId = Guid.NewGuid();
         var userId = Guid.NewGuid();
         var consumer = new FakeInventoryConsumer();
-        var driver = new CookLineDriver(consumer, new FakeInventoryProducer());
+        var driver = new CookLineDriver(consumer, new FakeInventoryProducer(), NullLogger<CookLineDriver>.Instance);
         var line = BuildConsumeLine(productId, quantity: 100m, unitId);
 
         await driver.DriveConsumeAsync(line, cookEventId, userId);
@@ -83,7 +84,7 @@ public sealed class CookLineDriverTests
         var unitId = Guid.NewGuid();
         var consumer = new FakeInventoryConsumer();
         consumer.ThrowUnitGap(productId);
-        var driver = new CookLineDriver(consumer, new FakeInventoryProducer());
+        var driver = new CookLineDriver(consumer, new FakeInventoryProducer(), NullLogger<CookLineDriver>.Instance);
         var line = BuildConsumeLine(productId, quantity: 100m, unitId);
 
         var outcome = await driver.DriveConsumeAsync(line, Guid.NewGuid(), Guid.NewGuid());
@@ -104,7 +105,7 @@ public sealed class CookLineDriverTests
         var unitId = Guid.NewGuid();
         var consumer = new FakeInventoryConsumer();
         consumer.ThrowNoStock(productId);
-        var driver = new CookLineDriver(consumer, new FakeInventoryProducer());
+        var driver = new CookLineDriver(consumer, new FakeInventoryProducer(), NullLogger<CookLineDriver>.Instance);
         var line = BuildConsumeLine(productId, quantity: 100m, unitId);
 
         var outcome = await driver.DriveConsumeAsync(line, Guid.NewGuid(), Guid.NewGuid());
@@ -122,7 +123,7 @@ public sealed class CookLineDriverTests
     public async Task DriveConsume_Propagates_OperationCanceled_And_Leaves_Line_Pending()
     {
         var consumer = new CancellingConsumer();
-        var driver = new CookLineDriver(consumer, new FakeInventoryProducer());
+        var driver = new CookLineDriver(consumer, new FakeInventoryProducer(), NullLogger<CookLineDriver>.Instance);
         var line = BuildConsumeLine(Guid.NewGuid(), quantity: 100m, Guid.NewGuid());
 
         await Assert.ThrowsAsync<OperationCanceledException>(
@@ -138,7 +139,7 @@ public sealed class CookLineDriverTests
         // TaskCanceledException derives from OperationCanceledException — must also propagate, not be
         // caught by the InvalidOperationException branch.
         var consumer = new CancellingConsumer(useTaskCanceled: true);
-        var driver = new CookLineDriver(consumer, new FakeInventoryProducer());
+        var driver = new CookLineDriver(consumer, new FakeInventoryProducer(), NullLogger<CookLineDriver>.Instance);
         var line = BuildConsumeLine(Guid.NewGuid(), quantity: 100m, Guid.NewGuid());
 
         await Assert.ThrowsAsync<TaskCanceledException>(
@@ -157,7 +158,7 @@ public sealed class CookLineDriverTests
         var userId = Guid.NewGuid();
         var expiry = new DateOnly(2026, 8, 1);
         var producer = new FakeInventoryProducer();
-        var driver = new CookLineDriver(new FakeInventoryConsumer(), producer);
+        var driver = new CookLineDriver(new FakeInventoryConsumer(), producer, NullLogger<CookLineDriver>.Instance);
         var line = BuildProduceLine(productId, quantity: 4m, unitId, expiry);
 
         var outcome = await driver.DriveProduceAsync(line, cookEventId, userId);
@@ -185,13 +186,13 @@ public sealed class CookLineDriverTests
         var productId = Guid.NewGuid();
         var producer = new FakeInventoryProducer();
         producer.ThrowFail(productId);
-        var driver = new CookLineDriver(new FakeInventoryConsumer(), producer);
+        var driver = new CookLineDriver(new FakeInventoryConsumer(), producer, NullLogger<CookLineDriver>.Instance);
         var line = BuildProduceLine(productId, quantity: 4m, Guid.NewGuid());
 
         var outcome = await driver.DriveProduceAsync(line, Guid.NewGuid(), Guid.NewGuid());
 
         Assert.Equal(CookProduceDriveStatus.Failed, outcome.Status);
-        Assert.IsType<InvalidOperationException>(outcome.Failure); // handed back so the caller can log it
+        Assert.IsType<YieldRejectedException>(outcome.Failure); // handed back so the caller can log it
         Assert.Equal(CookProduceLineStatus.Failed, line.Status);
     }
 
@@ -201,7 +202,7 @@ public sealed class CookLineDriverTests
     public async Task DriveProduce_Propagates_OperationCanceled_And_Leaves_Line_Pending()
     {
         var producer = new CancellingProducer();
-        var driver = new CookLineDriver(new FakeInventoryConsumer(), producer);
+        var driver = new CookLineDriver(new FakeInventoryConsumer(), producer, NullLogger<CookLineDriver>.Instance);
         var line = BuildProduceLine(Guid.NewGuid(), quantity: 4m, Guid.NewGuid());
 
         await Assert.ThrowsAsync<OperationCanceledException>(

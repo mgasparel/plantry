@@ -7,7 +7,7 @@ public interface IInventoryConsumer
     /// <paramref name="productId"/> (or its first matching variant), stamping the journal row with
     /// <paramref name="reason"/>, <paramref name="userId"/>, and <paramref name="cookEventId"/> as
     /// the source reference. Returns a <see cref="ConsumeResult"/> that reports any shortfall; never
-    /// throws on shortfall. Throws <see cref="InvalidOperationException"/> when the product has no
+    /// throws on shortfall. Throws <see cref="MissingStockException"/> when the product has no
     /// stock record at all (no lots ever added). Throws <see cref="DeferredUnitGapException"/> when the
     /// product HAS stock but no <c>ProductConversion</c> bridges <paramref name="unitId"/> to the stock
     /// unit (Inventory's <c>Catalog.UnresolvableConversion</c>) — the pantry is untouched and the consume
@@ -59,3 +59,6 @@ public sealed record ConsumeResult(decimal ShortfallAmount, Guid RequestUnitId)
 {
     public bool HasShortfall => ShortfallAmount > 0m;
 }
+
+/// <summary>The ingredient has no stock record.</summary>
+public sealed class MissingStockException(string message) : InvalidOperationException(message);

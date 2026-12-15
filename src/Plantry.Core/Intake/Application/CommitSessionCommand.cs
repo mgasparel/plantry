@@ -7,11 +7,8 @@ using Plantry.SharedKernel.Tenancy;
 namespace Plantry.Intake.Application;
 
 /// <summary>
-/// Commits a <c>Ready</c> <see cref="ImportSession"/> to the pantry (ADR-010): for each confirmed line,
-/// in its own transaction, create the product if it is new (Catalog), record the purchased lot
-/// (Inventory, <c>source = Intake</c>), and record the purchase price (Pricing) — then mark the line
-/// committed with those refs. Finally the session itself is marked committed.
-///
+/// Commits all confirmed lines and the Ready session in one transaction (ADR-026).
+/// Dismissed and previously committed legacy lines are skipped.
 /// <para><b>Strict commit gate (ADR-010 amendment 2026-07-11, plantry-gpdb).</b> Commit requires that no
 /// line is still <c>Pending</c>. The deck-flow review surface confirms every "sure thing" up front via the
 /// explicit <see cref="ConfirmLinesCommand"/> bulk action and resolves every judgement call in the deck, so
@@ -19,12 +16,6 @@ namespace Plantry.Intake.Application;
 /// auto-confirm pre-pass. Any still-<c>Pending</c> line is therefore a genuinely unresolved line: it fails
 /// the <em>whole</em> commit with a descriptive error naming it — never silently skipped, never
 /// half-committed. So by the time the loop runs, every line is Confirmed, Dismissed, or already-Committed.</para>
-///
-/// <para><b>Resumable.</b> Each line is saved with its committed refs before the next line runs, and lines
-/// that are not Confirmed at loop time (Dismissed, or already-Committed on a retry) are skipped — so a
-/// mid-batch failure can be retried and re-runs cleanly without double-writing committed lines. (A failure
-/// <em>within</em> a single line — e.g. after stock but before price — is not transactional across contexts;
-/// that line re-runs on retry. Acceptable for Phase 1; revisit with an outbox if it bites.)</para>
 ///
 /// <para><b>Shape.</b> <see cref="ExecuteAsync"/> is a thin phase pipeline over ports — guard/load →
 /// strict-commit gate → per-line commit → finalize — mirroring the Recipes structural-health decomposition
@@ -44,23 +35,33 @@ public sealed class CommitSessionCommand(
     ISeedConversionPort seedConversion,
     IClock clock,
     ITenantContext tenant,
+    ICommandTransaction transaction,
     ILogger<CommitSessionCommand> logger)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
         // ── Guard/load phase ─────────────────────────────────────────────────────────────────────────
-        if (tenant.HouseholdId is null)
+        if (tenant.HouseholdId is not { } householdId)
             return Error.Unauthorized;
 
-        var session = await sessions.FindAsync(sessionId, ct);
-        if (session is null)
+        var result = await transaction.RunAsync(token => CommitAsync(HouseholdId.From(householdId), token), ct);
+        if (result.IsSuccess)
+        {
+            DomainTelemetry.IntakeSessionsCommitted.Add(1);
+            logger.LogInformation("Import session {SessionId} committed successfully.", sessionId.Value);
+        }
+        return result;
+    }
+
+    private async Task<Result> CommitAsync(HouseholdId household, CancellationToken ct)
+    {
+        var session = await sessions.FindForCommitAsync(household, sessionId, ct);
+        if (session is null || session.HouseholdId != household)
             return Error.NotFound;
         if (session.Status != ImportStatus.Ready)
             return Error.Custom("Intake.SessionNotReady", $"Cannot commit a session in status '{session.Status}'.");
 
-        // Prevent legacy sessions that contain distinct same-name staged aliases from reaching Catalog
-        // one line at a time. Catalog preserves household-wide product-name uniqueness, so allowing the
-        // first line to commit before the duplicate fails would leave a partial receipt review.
+        // Reject conflicting legacy aliases before materializing any products.
         if (session.ValidateStagedProductNames() is { } stagedNameError)
         {
             logger.LogWarning(
@@ -112,10 +113,7 @@ public sealed class CommitSessionCommand(
     }
 
     /// <summary>
-    /// Per-line commit phase: commit each Confirmed line in order, each in its own save (resumability,
-    /// ADR-010). Non-Confirmed lines (Pending — impossible past the gate — / Dismissed / already-Committed
-    /// on a retry) are skipped. Returns null on success, or the first blocking error.
-    ///
+    /// Process confirmed lines in order, preserving legacy committed lines.
     /// <para>The <c>try</c> wraps ONLY this loop. A genuine mid-batch exception (excluding cancellation) is
     /// wrapped as <c>Intake.CommitFailed</c>; a line's own <c>MarkCommitted</c> domain failure is returned
     /// directly from <see cref="CommitLineAsync"/> (as a value, never thrown) so it bypasses the catch and
@@ -127,12 +125,12 @@ public sealed class CommitSessionCommand(
         try
         {
             // EF does not guarantee collection order when materializing the aggregate. Commit receipt
-            // lines in their user-visible line-number order so resumability and per-line side effects are
+            // lines in their user-visible line-number order so per-line side effects are
             // deterministic across retries and database plans.
             foreach (var line in session.Lines.OrderBy(l => l.LineNo))
             {
                 if (line.Status != LineStatus.Confirmed)
-                    continue; // skip Pending / Dismissed / already-Committed (resumability)
+                    continue; // dismissed or committed by a legacy run
 
                 if (await CommitLineAsync(session, line, context, ct) is { } lineError)
                     return lineError;
@@ -150,11 +148,7 @@ public sealed class CommitSessionCommand(
     }
 
     /// <summary>
-    /// Commits a single Confirmed line, preserving the exact side-effect ordering (ADR-010 resumability):
-    /// createProduct → addStock → (ensureStore → recordPrice) → line.MarkCommitted → SaveChangesAsync →
-    /// seedConversion.SeedAsync. The per-line save happens BEFORE seeding — a mid-batch failure retries
-    /// cleanly without double-writing committed lines. Returns the domain error if the mark fails
-    /// (surfaced directly, not via the loop's catch), else null.
+    /// Resolve, purchase, price and seed within the same transaction.
     /// </summary>
     private async Task<Error?> CommitLineAsync(
         ImportSession session, ImportLine line, CommitContext context, CancellationToken ct)
@@ -179,11 +173,9 @@ public sealed class CommitSessionCommand(
         if (mark.IsFailure)
             return mark.Error;
 
-        await sessions.SaveChangesAsync(ct);
-
         // Learn the household's weight→each factor when the user accepted an estimated each-count for an
         // existing product (plantry-1mu / plantry-x7j0 Fix A) — decided purely from the line + resolved
-        // weight unit + reference lookup, and seeded AFTER the line's save. Fix A gates on the committed
+        // weight unit + reference lookup, and seeded within this purchase. Fix A gates on the committed
         // unit's DIMENSION being Count, so a cross-weight commit (0.6 kg on an lb receipt) never seeds a
         // bogus quantity-derived factor. The conversion is tagged AiSuggested (plantry-3k44) and
         // re-derivable from the preserved weight.
@@ -195,8 +187,7 @@ public sealed class CommitSessionCommand(
 
     /// <summary>
     /// Resolves the line's product, creating it first (Catalog) when the line carries a staged new-product
-    /// request.  A staged alias is materialized once and its Catalog id is persisted before stock/price
-    /// writes begin; retries (including a retry after a mid-batch failure) therefore reuse the same product.
+    /// request.  A staged alias is materialized once and its Catalog id is shared by every line in the same purchase.
     /// Returns the resolved <c>ProductId</c> and the materialized id to stamp on the committed line.
     /// </summary>
     private async Task<(Guid ProductId, Guid? CreatedProductId)> ResolveProductAsync(
@@ -206,7 +197,7 @@ public sealed class CommitSessionCommand(
             return (line.ProductId!.Value, null);
 
         // Sessions created before staged aliases were deployed still carry the legacy name/category
-        // fields. Materialize an alias on first commit so a retry is durable and the migration remains
+        // fields. Materialize an alias within the purchase so the migration remains
         // backwards-compatible. New review writes already carry StagedProductId.
         var staged = line.StagedProductId is { } stagedId
             ? session.FindStagedProduct(stagedId)
@@ -232,9 +223,6 @@ public sealed class CommitSessionCommand(
         if (materialized.IsFailure)
             throw new InvalidOperationException(materialized.Error.Description);
 
-        // This save is intentionally before add-stock/price. If a later cross-context call fails, the
-        // next attempt sees CreatedProductId and cannot mint a duplicate Catalog row.
-        await sessions.SaveChangesAsync(ct);
         return (productId, productId);
     }
 
@@ -309,8 +297,7 @@ public sealed class CommitSessionCommand(
     }
 
     /// <summary>
-    /// Finalize phase: mark the session committed, persist, and emit the commit telemetry counter +
-    /// success log. Returns the mark failure (logged) if the session cannot transition, else success.
+    /// Save the session and its references before the enclosing transaction commits.
     /// Runs OUTSIDE the per-line catch — a finalize failure is not wrapped as <c>Intake.CommitFailed</c>.
     /// </summary>
     private async Task<Result> FinalizeAsync(ImportSession session, CancellationToken ct)
@@ -325,12 +312,6 @@ public sealed class CommitSessionCommand(
         }
 
         await sessions.SaveChangesAsync(ct);
-
-        DomainTelemetry.IntakeSessionsCommitted.Add(1);
-        logger.LogInformation(
-            "Import session {SessionId} committed successfully.",
-            sessionId.Value);
-
         return Result.Success();
     }
 

@@ -342,30 +342,27 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
     /// matches the label, so <see cref="ReviewReferenceDataProvider"/> resolves it without any test-side help.</summary>
     private async Task<(Guid LineId, bool Ok)> CommitSession(ITenantContext tenant, Guid sessionId)
     {
-        await using var catalogDb = NewCatalogDb();
-        await using var inventoryDb = NewInventoryDb();
-        await using var pricingDb = NewPricingDb();
         await using var intakeDb = NewIntakeDb();
 
-        var products = new ProductRepository(catalogDb);
-        var units = new UnitRepository(catalogDb);
-        var categories = new CategoryRepository(catalogDb);
-        var locations = new LocationRepository(catalogDb);
+        var products = new ProductRepository(intakeDb);
+        var units = new UnitRepository(intakeDb);
+        var categories = new CategoryRepository(intakeDb);
+        var locations = new LocationRepository(intakeDb);
         var catalogFacade = new CatalogReadFacade(products, new UnitCodesAccessor(units), categories, locations, new FakeHouseholdExpiryDefaultsReader());
 
         var createProduct = new IntakeCreateProductService(products, units, categories, locations, Clock, tenant);
-        var addStock = new IntakeAddStockService(new ProductStockRepository(inventoryDb), catalogFacade, Clock, tenant);
+        var addStock = new IntakeAddStockService(new ProductStockRepository(intakeDb), catalogFacade, Clock, tenant);
         var recordPrice = new IntakeRecordPriceService(
-            new PriceObservationRepository(pricingDb), new UnitPriceCalculator(units), tenant,
+            new PriceObservationRepository(intakeDb), new UnitPriceCalculator(units), tenant,
             NullLogger<RecordObservationCommand>.Instance);
-        var ensureStore = new IntakeEnsurePurchaseStoreService(new StoreRepository(catalogDb), tenant, Clock);
-        var referenceData = new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(catalogDb));
+        var ensureStore = new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock);
+        var referenceData = new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb));
         var seedConversion = new IntakeSeedConversionService(products, Clock, NullLogger<IntakeSeedConversionService>.Instance);
 
         var command = new CommitSessionCommand(
             ImportSessionId.From(sessionId), new ImportSessionRepository(intakeDb), createProduct, addStock,
             recordPrice, ensureStore, referenceData, seedConversion, Clock, tenant,
-            NullLogger<CommitSessionCommand>.Instance);
+            intakeDb, NullLogger<CommitSessionCommand>.Instance);
 
         var result = await command.ExecuteAsync();
 
@@ -378,14 +375,11 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
 
     private async Task<Result> RunAmend(ITenantContext tenant, Guid lineId, decimal correctedQuantity)
     {
-        await using var catalogDb = NewCatalogDb();
-        await using var inventoryDb = NewInventoryDb();
-        await using var pricingDb = NewPricingDb();
         await using var intakeDb = NewIntakeDb();
 
-        var amendStock = new IntakeAmendStockService(new ProductStockRepository(inventoryDb), Clock, tenant, NullLogger<AmendPurchaseCommand>.Instance);
+        var amendStock = new IntakeAmendStockService(new ProductStockRepository(intakeDb), Clock, tenant, NullLogger<AmendPurchaseCommand>.Instance);
         var amendPrice = new IntakeAmendPriceService(
-            new PriceObservationRepository(pricingDb), new UnitPriceCalculator(new UnitRepository(catalogDb)),
+            new PriceObservationRepository(intakeDb), new UnitPriceCalculator(new UnitRepository(intakeDb)),
             tenant, NullLogger<RecordAmendedObservationCommand>.Instance);
 
         var command = new AmendCommittedLineCommand(

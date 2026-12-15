@@ -2,7 +2,7 @@ using Plantry.SharedKernel;
 
 namespace Plantry.Market.Domain;
 
-public interface IPriceObservationRepository
+public interface IPriceObservationRepository : ICommitNotifications
 {
     Task AddAsync(PriceObservation observation, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);

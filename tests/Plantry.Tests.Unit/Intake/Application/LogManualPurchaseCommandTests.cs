@@ -40,7 +40,7 @@ public sealed class LogManualPurchaseCommandTests
         new(_userId, merchantText, selectedStoreId, PurchaseDate, lines,
             repo, create ?? new(), add ?? new(), price ?? new(), store ?? new(),
             reference ?? new FakeReviewReferenceDataProvider(), seed ?? new(), Clock,
-            new FakeTenantContext(_household), NullLogger<CommitSessionCommand>.Instance,
+            new FakeTenantContext(_household), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance,
             NullLogger<LogManualPurchaseCommand>.Instance);
 
     private ReviewReferenceData ReferenceWithProduct(Guid productId, string name) =>
@@ -311,7 +311,7 @@ public sealed class LogManualPurchaseCommandTests
     }
 
     [Fact]
-    public async Task Failure_Mid_Commit_Names_How_Many_Lines_Committed_And_Session_Stays_Visible()
+    public async Task Failure_Mid_Commit_Does_Not_Report_Tracked_Lines_As_Committed()
     {
         var productA = Guid.CreateVersion7();
         var productB = Guid.CreateVersion7();
@@ -327,19 +327,19 @@ public sealed class LogManualPurchaseCommandTests
         };
 
         var repo = new FakeImportSessionRepository();
-        var add = new FakeAddStockPort { FailOnCall = 2 }; // first line commits, second throws mid-batch
+        var add = new FakeAddStockPort { FailOnCall = 2 }; // first line mutated in memory, second throws
 
         var result = await Command(
             lines, repo, add: add, reference: new FakeReviewReferenceDataProvider(reference)).ExecuteAsync();
 
         Assert.True(result.IsFailure);
         Assert.Equal("Intake.CommitFailed", result.Error.Code);
-        Assert.Contains("1 of 2 line(s) were committed", result.Error.Description);
+        Assert.Contains("No lines were committed", result.Error.Description);
         Assert.Contains("remains in Intake history", result.Error.Description);
 
         var session = Assert.Single(repo.Sessions);
         Assert.Equal(ImportStatus.Ready, session.Status); // not marked committed — resumable, stays visible
-        Assert.Equal(1, session.Lines.Count(l => l.Status == LineStatus.Committed));
+        // The fake has no rollback. Actual persisted line states are asserted on PostgreSQL.
     }
 
     [Fact]
@@ -358,7 +358,7 @@ public sealed class LogManualPurchaseCommandTests
             new FakeCreateProductPort(), new FakeAddStockPort(), new FakeRecordPricePort(),
             new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(reference),
             new FakeSeedConversionPort(), Clock, new FakeTenantContext(_household),
-            NullLogger<CommitSessionCommand>.Instance, NullLogger<LogManualPurchaseCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, NullLogger<LogManualPurchaseCommand>.Instance);
 
         var result = await cmd.ExecuteAsync();
 
@@ -377,7 +377,7 @@ public sealed class LogManualPurchaseCommandTests
             _userId, null, null, PurchaseDate, lines, repo, new FakeCreateProductPort(), new FakeAddStockPort(),
             new FakeRecordPricePort(), new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(),
             new FakeSeedConversionPort(), Clock, new FakeTenantContext(null),
-            NullLogger<CommitSessionCommand>.Instance, NullLogger<LogManualPurchaseCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, NullLogger<LogManualPurchaseCommand>.Instance);
 
         var result = await cmd.ExecuteAsync();
 

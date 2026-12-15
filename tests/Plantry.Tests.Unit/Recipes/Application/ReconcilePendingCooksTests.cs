@@ -40,7 +40,7 @@ public sealed class ReconcilePendingCooksTests
         var consumer = new FakeInventoryConsumer();
         var producer = new FakeInventoryProducer();
         var tenant = new FakeTenantContext(authenticated ? _householdGuid : null);
-        var lineDriver = new CookLineDriver(consumer, producer);
+        var lineDriver = new CookLineDriver(consumer, producer, NullLogger<CookLineDriver>.Instance);
         var service = new ReconcilePendingCooks(cookEvents, lineDriver, tenant, NullLogger<ReconcilePendingCooks>.Instance);
         return new Harness
         {

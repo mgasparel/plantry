@@ -180,7 +180,7 @@ public sealed class InventoryConsumerTests(PostgresFixture db) : IAsyncLifetime
         var cookEventId = Guid.CreateVersion7();
         var unknownProductId = Guid.CreateVersion7();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<MissingStockException>(() =>
             BuildAdapter().ConsumeAsync(
                 unknownProductId, quantity: 50m, _unitId,
                 ConsumeReason.Recipe, cookEventId, _userId, sourceLineRef: Guid.CreateVersion7()));

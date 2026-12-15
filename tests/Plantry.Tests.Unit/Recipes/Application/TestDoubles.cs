@@ -372,7 +372,7 @@ internal sealed class FakeCatalogWriter(FakeCatalogProductReader reader, FakeUni
     public Task<Guid> CreateTrackedProductAsync(string name, Guid defaultUnitId, Guid? categoryId, Guid? defaultLocationId = null, bool isProduced = false, CancellationToken ct = default)
     {
         if (FailCreateTrackedProduct)
-            throw new InvalidOperationException($"Create tracked product failed (simulated) for '{name}'.");
+            throw new YieldRejectedException($"Create tracked product failed (simulated) for '{name}'.");
 
         TrackedProductsCreated.Add((name, defaultUnitId, categoryId, isProduced));
         var product = new CatalogProduct(Guid.CreateVersion7(), name, TrackStock: true, defaultUnitId, null, false, []);
