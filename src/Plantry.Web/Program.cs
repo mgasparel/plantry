@@ -687,20 +687,7 @@ app.UseDevPagesGate();
 if (app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 
-// This terminal branch serves only public Vite bundles. A missing file stays a 404
-// and compression can never wrap a downstream API, authentication or fallback response.
-app.MapWhen(context =>
-    (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) &&
-    context.Request.Path.StartsWithSegments("/spa/assets") &&
-    Path.GetExtension(context.Request.Path.Value) is ".js" or ".css", bundles =>
-{
-    bundles.UseResponseCompression();
-    bundles.UseStaticFiles(new StaticFileOptions
-    {
-        // Also vary identity and 304 responses, even without an Accept-Encoding request header.
-        OnPrepareResponse = file => file.Context.Response.Headers.Append("Vary", "Accept-Encoding")
-    });
-});
+app.UseSpaBundles();
 
 // Never serve a stale bundle left on disk by a pre-cutover checkout.
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/app"), branch => branch.UseStaticFiles());

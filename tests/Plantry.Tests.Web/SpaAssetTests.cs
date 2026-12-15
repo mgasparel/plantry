@@ -14,6 +14,9 @@ public sealed class SpaAssetTests(SpaAssetFixture fixture) : IClassFixture<SpaAs
     [InlineData("http", "css", "text/css", "br", "br")]
     [InlineData("https", "js", "text/javascript", "gzip;q=0, br", "br")]
     [InlineData("https", "css", "text/css", "br;q=0, gzip", "gzip")]
+    [InlineData("https", "js", "text/javascript", "br;q=0, *;q=1", "gzip")]
+    [InlineData("https", "js", "text/javascript", "*;q=1, br;q=0", "gzip")]
+    [InlineData("https", "js", "text/javascript", "gzip;q=0, *;q=1", "br")]
     public async Task Bundles_negotiate_lossless_compression(
         string scheme, string extension, string mime, string accept, string encoding)
     {
@@ -41,6 +44,8 @@ public sealed class SpaAssetTests(SpaAssetFixture fixture) : IClassFixture<SpaAs
     [InlineData("identity")]
     [InlineData("unsupported")]
     [InlineData("gzip;q=0, br;q=0")]
+    [InlineData("br;q=0, gzip;q=0, *;q=1")]
+    [InlineData("*;q=1, gzip;q=0, br;q=0")]
     public async Task Identity_also_varies_by_accept_encoding(string? encoding)
     {
         using var client = fixture.CreateClient();
@@ -54,21 +59,54 @@ public sealed class SpaAssetTests(SpaAssetFixture fixture) : IClassFixture<SpaAs
         Assert.Equal(SpaAssetFixture.Bundle, await response.Content.ReadAsByteArrayAsync());
     }
 
-    [Fact]
-    public async Task Matching_validator_and_partial_reads_keep_static_file_semantics()
+    [Theory]
+    [InlineData("identity")]
+    [InlineData("gzip")]
+    [InlineData("br")]
+    public async Task Matching_validator_revalidates_the_selected_representation(string encoding)
     {
         using var client = fixture.CreateClient();
-        client.DefaultRequestHeaders.AcceptEncoding.ParseAdd("br, gzip");
+        client.DefaultRequestHeaders.AcceptEncoding.ParseAdd(encoding);
         const string path = "/spa/assets/app.js";
         using var full = await client.GetAsync(path);
+        var tag = Assert.IsType<EntityTagHeaderValue>(full.Headers.ETag);
+        Assert.Equal(encoding != "identity", tag.IsWeak);
         using var conditional = new HttpRequestMessage(HttpMethod.Get, path);
-        conditional.Headers.IfNoneMatch.Add(Assert.IsType<EntityTagHeaderValue>(full.Headers.ETag));
+        conditional.Headers.IfNoneMatch.Add(tag);
         using var cached = await client.SendAsync(conditional);
         Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        Assert.Equal(tag, cached.Headers.ETag);
         Assert.Contains("Accept-Encoding", cached.Headers.Vary);
         Assert.Empty(await cached.Content.ReadAsByteArrayAsync());
+    }
 
+    [Theory]
+    [InlineData("identity", HttpStatusCode.PartialContent)]
+    [InlineData("gzip", HttpStatusCode.OK)]
+    [InlineData("br", HttpStatusCode.OK)]
+    public async Task Only_identity_can_authorize_an_identity_range(string encoding, HttpStatusCode expected)
+    {
+        using var client = fixture.CreateClient();
+        const string path = "/spa/assets/app.js";
+        using var original = new HttpRequestMessage(HttpMethod.Get, path);
+        original.Headers.AcceptEncoding.ParseAdd(encoding);
+        using var full = await client.SendAsync(original);
         using var range = new HttpRequestMessage(HttpMethod.Get, path);
+        range.Headers.Range = new RangeHeaderValue(2, 19);
+        range.Headers.TryAddWithoutValidation("If-Range", full.Headers.ETag!.ToString());
+        using var result = await client.SendAsync(range);
+        Assert.Equal(expected, result.StatusCode);
+        Assert.Empty(result.Content.Headers.ContentEncoding);
+        Assert.Equal(expected == HttpStatusCode.OK ? SpaAssetFixture.Bundle : SpaAssetFixture.Bundle[2..20],
+            await result.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task Unconditional_range_returns_uncompressed_bytes()
+    {
+        using var client = fixture.CreateClient();
+        using var range = new HttpRequestMessage(HttpMethod.Get, "/spa/assets/app.js");
+        range.Headers.AcceptEncoding.ParseAdd("br, gzip");
         range.Headers.Range = new RangeHeaderValue(2, 19);
         using var partial = await client.SendAsync(range);
         Assert.Equal(HttpStatusCode.PartialContent, partial.StatusCode);
