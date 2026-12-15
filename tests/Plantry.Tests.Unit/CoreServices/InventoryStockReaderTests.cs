@@ -22,7 +22,8 @@ public sealed class InventoryStockReaderTests
 
     private static InventoryStockReader Adapter(
         FakeProductStockRepository stocks, FakeCatalogReadFacade catalog, Guid? household) =>
-        new(stocks, catalog, new FakeConversionProvider(new IdentityQuantityConverter()), Clock, new FakeTenantContext(household));
+        new(new ProductAvailabilityQuery(new TestProductLots(stocks, catalog),
+            new FakeConversionProvider(new IdentityQuantityConverter()), new FakeTenantContext(household)));
 
     [Fact(DisplayName = "FindStockAsync (single) delegates to the batch path and returns the product's snapshot")]
     public async Task FindStockAsync_Delegates_To_Batch()
@@ -86,7 +87,7 @@ public sealed class InventoryStockReaderTests
 
         // Decoy: a second catalogued product with live stock that the call does NOT ask for (it must be
         // catalogued, or it would be dropped by the catalog miss instead of by the wanted-set filter), so
-        // Assert.Single can only hold if the adapter filters ListForHouseholdAsync to the requested ids.
+        // Assert.Single can only hold if the adapter passes the requested ids.
         var decoyId = Guid.NewGuid();
         catalog.Products.Add(new CatalogProductInfo(decoyId, "Bread", null, unitId, "ea", CanHoldStock: true));
         var decoyStock = ProductStock.Start(Household, decoyId, Clock);

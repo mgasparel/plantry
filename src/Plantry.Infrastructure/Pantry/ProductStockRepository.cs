@@ -55,6 +55,17 @@ public sealed class ProductStockRepository(PlantryDbContext db, ILogger<ProductS
             .ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<ProductStock>> ListForProductsAsync(
+        HouseholdId householdId, IEnumerable<Guid> productIds, CancellationToken ct)
+    {
+        var ids = productIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        return await db.ProductStocks.AsNoTracking()
+            .Where(p => p.HouseholdId == householdId && ids.Contains(p.ProductId))
+            .Include(p => p.Entries.Where(e => e.DepletedAt == null && e.Quantity > 0m))
+            .ToListAsync(ct);
+    }
+
     public Task<List<ProductStock>> ListForHouseholdAsync(HouseholdId householdId, CancellationToken ct = default) =>
         db.ProductStocks
             .Include(p => p.Entries)

@@ -91,18 +91,15 @@ public sealed class BrowseRecipesQuery(
         // drift from the Details page's repo-path figures on factor math / rounding / duplicate subs.
         var recipesById = allRecipes.ToDictionary(r => r.Id);
 
-        // Compute fulfillment + cost per recipe sequentially.
-        // Task.WhenAll would launch concurrent awaits over the shared scoped PlantryDbContext
-        // within a single HTTP request, which throws InvalidOperationException ("A second operation
-        // was started on this context instance before a previous operation completed").
-        // FulfillmentService already documents this constraint at FulfillmentService.cs:51-53 and
-        // uses sequential awaits for the same reason.
-        var today = clock.ToLocalDate(clock.UtcNow);
+        var facts = await RecipeEvaluation.LoadAsync(allRecipes, recipesById, expansion, fulfillment,
+            costing, clock.ToLocalDate(clock.UtcNow), ct);
         var computed = new List<RecipeBrowseRow>(allRecipes.Count);
-        foreach (var r in allRecipes)
+        foreach (var recipe in allRecipes)
         {
-            var recipeRatings = ratingsByRecipe.GetValueOrDefault(r.Id, []);
-            computed.Add(await BuildRowAsync(r, recipesById, photoIds, recipeRatings, memberById, userId, today, ct));
+            var (result, cost) = facts.For(recipe, recipe.DefaultServings);
+            computed.Add(BuildRow(recipe, result.Overall, result.Lines.Select(l => l.Status).ToList(),
+                result.Lines.Any(l => l.ExpiresWithinDays.HasValue), cost, photoIds,
+                ratingsByRecipe.GetValueOrDefault(recipe.Id, []), memberById, userId));
         }
 
         var cookableCount = computed.Count(row => row.IsPlated && row.FullyCookable);
@@ -166,61 +163,6 @@ public sealed class BrowseRecipesQuery(
         };
 
         return new BrowseRecipesResult(allTags, rows, cookableCount, ActiveRecipeCount: computed.Count);
-    }
-
-    /// <summary>
-    /// Expands one recipe against the pre-loaded <paramref name="recipesById"/> map and computes its
-    /// expanded fulfillment + cost badges. Defensive fallback (recipe-composition.md Edge 1): if expansion
-    /// fails because a sub id is absent from the non-archived map (a dangling/archived inclusion authored by a
-    /// tampered request that bypassed the picker — N5 rules this out for legitimate recipes), THIS ONE ROW
-    /// degrades to FLAT computation (no worse than before this change) rather than failing the whole page.
-    /// </summary>
-    private async Task<RecipeBrowseRow> BuildRowAsync(
-        Recipe recipe,
-        IReadOnlyDictionary<RecipeId, Recipe> recipesById,
-        IReadOnlySet<RecipeId> photoIds,
-        IReadOnlyList<RecipeRating> recipeRatings,
-        IReadOnlyDictionary<Guid, Plantry.Identity.Application.HouseholdMember> memberById,
-        Guid? userId,
-        DateOnly today,
-        CancellationToken ct)
-    {
-        var expandResult = await expansion.ExpandAsync(recipe.Id, recipesById, ct);
-        if (expandResult.IsSuccess)
-        {
-            // Expanded path: aggregate the flat lines by (ProductId, UnitId) — duplicate subs (D14) merge —
-            // and compute fulfillment/cost over the effective set at the recipe's own DefaultServings (Edge 2).
-            var effectiveLines = expandResult.Value.AggregateByProductAndUnit();
-            var fulfillmentResult = await fulfillment.ComputeExpandedAsync(
-                effectiveLines, recipe.DefaultServings, recipe.DefaultServings, today, ct);
-            var costResult = await costing.ComputeExpandedAsync(
-                effectiveLines, recipe.DefaultServings, recipe.DefaultServings, ct);
-
-            return BuildRow(
-                recipe,
-                fulfillmentResult.Overall,
-                fulfillmentResult.Lines.Select(l => l.Status).ToList(),
-                fulfillmentResult.Lines.Any(l => l.ExpiresWithinDays.HasValue),
-                costResult,
-                photoIds,
-                recipeRatings,
-                memberById,
-                userId);
-        }
-
-        // Defensive flat fallback (Edge 1): compute over the recipe's own direct ingredients only.
-        var flatFulfillment = await fulfillment.ComputeAsync(recipe, recipe.DefaultServings, today, ct);
-        var flatCost = await costing.ComputeAsync(recipe, recipe.DefaultServings, ct);
-        return BuildRow(
-            recipe,
-            flatFulfillment.Overall,
-            flatFulfillment.Lines.Select(l => l.Status).ToList(),
-            flatFulfillment.Lines.Any(l => l.ExpiresWithinDays.HasValue),
-            flatCost,
-            photoIds,
-            recipeRatings,
-            memberById,
-            userId);
     }
 
     /// <summary>

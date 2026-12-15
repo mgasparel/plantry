@@ -38,11 +38,12 @@ public sealed class RecipePriceReader(
         var observations = await pricingQueries.EffectiveCostablePricesAsync(refs,
             DateOnly.FromDateTime(clock.UtcNow.UtcDateTime), ct);
 
+        var snapshot = converter.ForProducts(refs);
         var result = new Dictionary<Guid, PricePoint>();
         foreach (var id in ids)
         {
             products.TryGetValue(id, out var product);
-            var candidate = await EffectivePriceRollup.SelectFromObservationsAsync(CreateContext(id, product), observations, ConvertAsync, ct);
+            var candidate = await EffectivePriceRollup.SelectFromObservationsAsync(CreateContext(id, product), observations, snapshot.ConvertAsync, ct);
             if (candidate is not null) result[id] = ToPricePoint(candidate);
         }
         return result;

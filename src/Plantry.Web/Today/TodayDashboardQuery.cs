@@ -211,6 +211,8 @@ public sealed class TodayDashboardQuery(
 
         var result = new List<PlannedMealSlotVm>(activeSlots.Count);
 
+        var rollups = await planFulfillmentService.RollUpMealsAsync(
+            slotMeals.Select(s => s.Meal).OfType<PlannedMeal>().ToList(), today, ct);
         foreach (var (slot, meal) in slotMeals)
         {
             if (meal is null)
@@ -233,9 +235,7 @@ public sealed class TodayDashboardQuery(
                 continue;
             }
 
-            MealFulfillment fulfillment = MealFulfillment.None;
-            if (meal.Note is null && meal.PlannedDishes.Count > 0)
-                fulfillment = await planFulfillmentService.RollUpMealAsync(meal, today, ct);
+            var fulfillment = rollups[meal];
 
             Guid? primaryRecipeId = null;
             string? primaryRecipeName = null;

@@ -86,7 +86,7 @@ public sealed class OnHandRollupQuery(
         if (tenant.HouseholdId is not { } householdId || productIds.Count == 0)
             return new Dictionary<Guid, OnHandLevel>();
 
-        var context = await LoadAsync(HouseholdId.From(householdId), ct);
+        var context = await LoadAsync(HouseholdId.From(householdId), ct, productIds.ToHashSet());
 
         var result = new Dictionary<Guid, OnHandLevel>();
         foreach (var productId in productIds.Distinct())
@@ -134,12 +134,16 @@ public sealed class OnHandRollupQuery(
 
     /// <summary>Everything both public methods need, loaded in exactly the three batched round trips
     /// rule 5 requires (one stock load, one catalog products load, one converter load) — never per id.</summary>
-    private async Task<RollupContext> LoadAsync(HouseholdId householdId, CancellationToken ct)
+    private async Task<RollupContext> LoadAsync(HouseholdId householdId, CancellationToken ct, HashSet<Guid>? requested = null)
     {
-        var allStock = await stocks.ListForHouseholdAsync(householdId, ct);
+        var products = requested is null
+            ? await catalog.ListProductsAsync(ct)
+            : await catalog.ListFamiliesAsync(requested, ct);
+        var allStock = requested is null
+            ? await stocks.ListForHouseholdAsync(householdId, ct)
+            : await stocks.ListForProductsAsync(householdId, products.Select(p => p.Id), ct);
         var stockByProduct = allStock.ToDictionary(s => s.ProductId);
 
-        var products = await catalog.ListProductsAsync(ct);
         var productsById = products.ToDictionary(p => p.Id);
         // Live variants only — ListProductsAsync already excludes archived products, so every group
         // here is a live-variant group by construction (no separate IsArchived filter needed).

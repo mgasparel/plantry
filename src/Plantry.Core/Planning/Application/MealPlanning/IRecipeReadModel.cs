@@ -35,6 +35,16 @@ public interface IRecipeReadModel
         DateOnly today,
         CancellationToken ct = default);
 
+    async Task<IReadOnlyDictionary<(Guid RecipeId, int Servings), RecipeDishEnrichment>> GetEnrichmentsAsync(
+        IEnumerable<(Guid RecipeId, int Servings)> dishes, DateOnly today, CancellationToken ct)
+    {
+        var result = new Dictionary<(Guid, int), RecipeDishEnrichment>();
+        foreach (var key in dishes.Distinct())
+            if (await GetEnrichmentAsync(key.RecipeId, key.Servings, today, ct) is { } value)
+                result[key] = value;
+        return result;
+    }
+
     /// <summary>
     /// Returns one bounded snapshot of the live evidence used to rank a candidate recipe set. The
     /// caller invokes this once per generate request and reuses the result for every empty slot, so

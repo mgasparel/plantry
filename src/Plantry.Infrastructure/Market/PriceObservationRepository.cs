@@ -96,7 +96,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
         if (idList.Count == 0)
             return new Dictionary<Guid, IReadOnlyList<PriceObservation>>();
 
-        var rows = await db.PriceObservations
+        var rows = await db.PriceObservations.AsNoTracking()
             .Where(p => idList.Contains(p.ProductId)
                 && (p.Source == PriceSource.Purchase || p.Source == PriceSource.Manual)
                 && p.SupersededById == null)
@@ -123,10 +123,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
         return found.ToHashSet();
     }
 
-    /// <summary>Batch counterpart to <see cref="LatestForProductAsync"/> (plantry-hbol): fetches every
-    /// candidate purchase/manual row for the wanted products in one query, then picks the latest per
-    /// product client-side — mirrors <c>CookEventRepository.GetLatestCookedAtByPlannedDishIdsAsync</c>'s
-    /// materialize-then-group-by pattern.</summary>
+    /// <summary>Load only the newest unsuperseded purchase/manual row per requested product.</summary>
     public async Task<IReadOnlyDictionary<Guid, PriceObservation>> LatestForProductsAsync(
         IEnumerable<Guid> productIds, CancellationToken ct = default)
     {
@@ -134,20 +131,16 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
         if (idList.Count == 0)
             return new Dictionary<Guid, PriceObservation>();
 
-        var rows = await db.PriceObservations
+        var rows = await db.PriceObservations.AsNoTracking()
             .Where(p => idList.Contains(p.ProductId)
                 && (p.Source == PriceSource.Purchase || p.Source == PriceSource.Manual)
                 && p.SupersededById == null)
-            .ToListAsync(ct);
-
-        return rows
             .GroupBy(p => p.ProductId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.ObservedAt).First());
+            .Select(g => g.OrderByDescending(p => p.ObservedAt).First())
+            .ToListAsync(ct);
+        return rows.ToDictionary(p => p.ProductId);
     }
 
-    /// <summary>Batch counterpart to <see cref="CheapestActiveDealForProductAsync"/> (plantry-hbol):
-    /// fetches every candidate active-deal row for the wanted products in one query, then picks the
-    /// cheapest per product client-side.</summary>
     public async Task<IReadOnlyDictionary<Guid, PriceObservation>> CheapestActiveDealsForProductsAsync(
         IEnumerable<Guid> productIds, DateOnly today, CancellationToken ct = default)
     {
@@ -155,35 +148,26 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
         if (idList.Count == 0)
             return new Dictionary<Guid, PriceObservation>();
 
-        var rows = await db.PriceObservations
+        var rows = await db.PriceObservations.AsNoTracking()
             .Where(p => idList.Contains(p.ProductId)
                 && p.Source == PriceSource.Deal
                 && p.ValidFrom <= today
                 && p.ValidTo >= today
                 && p.SupersededById == null)
-            .ToListAsync(ct);
-
-        // Nulls-last tiebreak is deliberate: Postgres `ORDER BY unit_price ASC` (used by the
-        // single-product CheapestActiveDealForProductAsync) sorts NULLs last, but LINQ-to-Objects
-        // OrderBy on a nullable sorts nulls first. Without the explicit HasValue key, a
-        // pack-size-less deal (UnitPrice == null) would win here even when a cheaper costable
-        // deal exists, diverging from the single-product path and defeating IsCostable's
-        // unitless-deal exclusion.
-        return rows
             .GroupBy(p => p.ProductId)
-            .ToDictionary(g => g.Key, g => g
-                .OrderBy(p => p.UnitPrice.HasValue ? 0 : 1)
+            .Select(g => g.OrderBy(p => p.UnitPrice.HasValue ? 0 : 1)
                 .ThenBy(p => p.UnitPrice)
                 .ThenBy(p => p.Price)
-                .First());
+                .First())
+            .ToListAsync(ct);
+        return rows.ToDictionary(p => p.ProductId);
     }
 
     /// <summary>Batch counterpart to <see cref="ActiveDealForPurchaseAsync"/> (plantry-bb7p): fetches every
     /// candidate active-deal row for the wanted products at the store/date in one query, then applies the
     /// qualification predicate client-side — the predicate is identical to the single-product read's SQL
     /// (<c>unit_price * (1 + tolerance) &gt;= purchase unit price</c>, NULL unit_price and superseded rows
-    /// excluded); only the round-trip count differs. Same materialize-then-group pattern as
-    /// <see cref="LatestForProductsAsync"/>.</summary>
+    /// excluded); only the round-trip count differs.</summary>
     public async Task<IReadOnlySet<Guid>> ProductIdsWithQualifyingDealAsync(
         IReadOnlyDictionary<Guid, decimal> unitPriceByProductId, Guid storeId, DateOnly observedDate,
         decimal tolerance, CancellationToken ct = default)
@@ -192,7 +176,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
             return new HashSet<Guid>();
 
         var idList = unitPriceByProductId.Keys.ToList();
-        var rows = await db.PriceObservations
+        var rows = await db.PriceObservations.AsNoTracking()
             .Where(p => idList.Contains(p.ProductId)
                 && p.Source == PriceSource.Deal
                 && p.StoreId == storeId

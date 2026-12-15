@@ -580,9 +580,10 @@ public sealed class PantryProductDetailService(
             IsParent: true,
             live.Select(v => new PriceRollupVariant(v.Id.Value, v.DefaultUnitId.Value)).ToList());
 
-        Func<Guid, decimal, Guid, Guid, CancellationToken, Task<Result<decimal>>> convert = async
-            (variantId, amount, from, to, token) =>
-                (await conversions.ForProductAsync(variantId, token)).Convert(amount, from, to);
+        var batch = await conversions.ForProductsAsync(live.Select(v => v.Id.Value), ct);
+        Func<Guid, decimal, Guid, Guid, CancellationToken, Task<Result<decimal>>> convert =
+            (variantId, amount, from, to, _) =>
+                Task.FromResult(batch[variantId].Convert(amount, from, to));
 
         return (context, convert);
     }

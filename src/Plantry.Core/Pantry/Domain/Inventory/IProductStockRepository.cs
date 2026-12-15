@@ -39,6 +39,14 @@ public interface IProductStockRepository
         return result;
     }
 
+    /// <summary>Read the requested stock and active lots without loading journal history.</summary>
+    async Task<IReadOnlyList<ProductStock>> ListForProductsAsync(
+        HouseholdId householdId, IEnumerable<Guid> productIds, CancellationToken ct)
+    {
+        var wanted = productIds.ToHashSet();
+        return (await ListForHouseholdAsync(householdId, ct)).Where(s => wanted.Contains(s.ProductId)).ToList();
+    }
+
     /// <summary>All product-stock aggregates (with lots) for <paramref name="householdId"/> — feeds the pantry read model.</summary>
     Task<List<ProductStock>> ListForHouseholdAsync(HouseholdId householdId, CancellationToken ct = default);
 

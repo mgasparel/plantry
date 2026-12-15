@@ -31,6 +31,12 @@ public sealed class RecipeExpansionService(IRecipeRepository recipes)
     /// </summary>
     private delegate ValueTask<Recipe?> RecipeResolver(RecipeId id, CancellationToken ct);
 
+    public Task<IReadOnlyDictionary<RecipeId, Recipe>> LoadGraphAsync(IEnumerable<RecipeId> roots, CancellationToken ct)
+        => recipes.LoadGraphAsync(roots, ct);
+
+    public async Task<Result<IReadOnlyList<ExpandedLine>>> ExpandReadAsync(RecipeId id, CancellationToken ct)
+        => await ExpandAsync(id, await LoadGraphAsync([id], ct), ct);
+
     /// <summary>
     /// Expands <paramref name="recipeId"/> to its flat <see cref="ExpandedLine"/> list, loading the recipe
     /// and every referenced sub-recipe from the repository. Returns <see cref="Error.NotFound"/> when the

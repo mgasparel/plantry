@@ -38,7 +38,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 /// <c>allProductIdList</c>-scoped conversion query missed.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
-public sealed class MealPlanVariantConversionParityTests(PostgresFixture db) : IAsyncLifetime
+public sealed partial class MealPlanVariantConversionParityTests(PostgresFixture db) : IAsyncLifetime
 {
     private static readonly IClock Clock = SystemClock.Instance;
     private HouseholdId _household;

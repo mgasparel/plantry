@@ -12,6 +12,7 @@ public sealed partial class PlantryDbContext(DbContextOptions<PlantryDbContext> 
     : IdentityDbContext<AppUser>(options)
 {
     private Guid _householdId;
+    internal Guid CurrentHouseholdId => _householdId;
     public void SetHouseholdId(Guid id) => _householdId = id;
 
     protected override void OnModelCreating(ModelBuilder builder)

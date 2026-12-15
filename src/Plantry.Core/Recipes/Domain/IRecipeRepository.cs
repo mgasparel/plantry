@@ -4,6 +4,22 @@ namespace Plantry.Recipes.Domain;
 
 public interface IRecipeRepository
 {
+    /// <summary>Read only the requested roots and their transitive inclusion graph.</summary>
+    async Task<IReadOnlyDictionary<RecipeId, Recipe>> LoadGraphAsync(
+        IEnumerable<RecipeId> roots, CancellationToken ct)
+    {
+        var seen = new HashSet<RecipeId>();
+        var pending = new Queue<RecipeId>(roots);
+        var result = new Dictionary<RecipeId, Recipe>();
+        while (pending.TryDequeue(out var id))
+        {
+            if (!seen.Add(id) || await GetByIdAsync(id, ct) is not { } recipe) continue;
+            result.Add(id, recipe);
+            foreach (var inclusion in recipe.Inclusions) pending.Enqueue(inclusion.SubRecipeId);
+        }
+        return result;
+    }
+
     Task AddAsync(Recipe recipe, CancellationToken ct = default);
 
     /// <summary>

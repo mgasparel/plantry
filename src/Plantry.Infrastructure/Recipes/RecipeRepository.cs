@@ -7,6 +7,33 @@ namespace Plantry.Recipes.Infrastructure;
 
 public sealed class RecipeRepository(PlantryDbContext db) : IRecipeRepository
 {
+    public async Task<IReadOnlyDictionary<RecipeId, Recipe>> LoadGraphAsync(
+        IEnumerable<RecipeId> roots, CancellationToken ct)
+    {
+        var ids = roots.Select(r => r.Value).Distinct().ToArray();
+        if (ids.Length == 0) return new Dictionary<RecipeId, Recipe>();
+
+        // UNION terminates even for a corrupt cycle. Keep the edge rows for the domain
+        // expander to detect the cycle and apply the caller's normal flat fallback.
+        var household = db.CurrentHouseholdId;
+        var closure = await db.Database.SqlQuery<Guid>($"""
+            WITH RECURSIVE graph(id) AS (
+                SELECT recipe_id FROM recipes.recipe
+                WHERE household_id = {household} AND recipe_id = ANY({ids})
+                UNION
+                SELECT i.sub_recipe_id FROM recipes.recipe_inclusion i
+                JOIN graph g ON g.id = i.recipe_id
+                WHERE i.household_id = {household}
+            )
+            SELECT id AS "Value" FROM graph
+            """).ToListAsync(ct);
+
+        var keys = closure.Select(RecipeId.From).ToArray();
+        return await db.Recipes.AsNoTracking().Where(r => keys.Contains(r.Id))
+            .Include(r => r.Ingredients).Include(r => r.Inclusions)
+            .AsSplitQuery().ToDictionaryAsync(r => r.Id, ct);
+    }
+
     public async Task AddAsync(Recipe recipe, CancellationToken ct = default) =>
         await db.Recipes.AddAsync(recipe, ct);
 
@@ -35,7 +62,7 @@ public sealed class RecipeRepository(PlantryDbContext db) : IRecipeRepository
         db.Recipes.AnyAsync(r => r.HouseholdId == householdId && r.Name == name, ct);
 
     public async Task<IReadOnlyList<Recipe>> ListForBrowseAsync(CancellationToken ct = default) =>
-        await db.Recipes
+        await db.Recipes.AsNoTracking().AsSplitQuery()
             .Include(r => r.Ingredients)
             .Include(r => r.Inclusions)
             .Include(r => r.Tags)

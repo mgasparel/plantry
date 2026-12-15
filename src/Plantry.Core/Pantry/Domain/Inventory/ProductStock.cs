@@ -56,7 +56,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
     /// <c>entry_id</c> so the order is total and deterministic even for lots that share an expiry
     /// and creation instant (e.g. a bulk intake commit).
     /// </summary>
-    private static IEnumerable<StockEntry> OrderFefo(IEnumerable<StockEntry> lots) =>
+    internal static IEnumerable<StockEntry> OrderFefo(IEnumerable<StockEntry> lots) =>
         lots
             .OrderBy(e => e.ExpiryDate is null)          // false (0) before true (1) ⇒ nulls last
             .ThenBy(e => e.ExpiryDate ?? DateOnly.MaxValue)

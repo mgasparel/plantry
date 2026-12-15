@@ -38,7 +38,8 @@ public sealed class ShoppingCatalogReader(
         if (productIds.Count == 0)
             return new Dictionary<Guid, ShoppingProductSummary>();
 
-        var allProducts = await products.ListActiveAsync(ct);
+        var allProducts = (await products.ListByIdsAsync(productIds.Select(ProductId.From), ct))
+            .Where(p => !p.IsArchived);
         var categoriesById = (await categories.ListAsync(ct)).ToDictionary(c => c.Id);
 
         return productIds
@@ -108,6 +109,15 @@ public sealed class ShoppingCatalogReader(
         // the same variant can come back once as "the requested id" and again as "a parent's variant".
         var loaded = loadedRaw.GroupBy(p => p.Id.Value).Select(g => g.First()).ToList();
         var byId = loaded.ToDictionary(p => p.Id.Value);
+        // Price rollups may convert any requested product or live variant. Prime
+        // the existing scoped conversion lookup, including negative requests.
+        var wanted = byId.Keys.Union(distinctIds).Where(id => !_productCache.ContainsKey(id)).ToList();
+        if (wanted.Count > 0)
+        {
+            var known = await products.ListWithConversionsAsync(wanted.Select(ProductId.From), ct);
+            foreach (var id in wanted) _productCache[id] = null;
+            foreach (var product in known) _productCache[product.Id.Value] = product;
+        }
 
         // Live (non-archived) variants grouped by parent id — a parent's family never surfaces an
         // archived variant (it owns no current on-hand/price to roll up).

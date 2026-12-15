@@ -53,6 +53,12 @@ public sealed class CatalogReadFacade(
         return infos.ToDictionary(i => i.Id);
     }
 
+    public async Task<IReadOnlyList<CatalogProductInfo>> ListFamiliesAsync(IReadOnlySet<Guid> ids, CancellationToken ct)
+    {
+        var family = await products.ListWithVariantsAsync(ids.Select(ProductId.From).ToList(), ct);
+        return await ProjectAsync(family.Where(p => !p.IsArchived).DistinctBy(p => p.Id).ToList(), ct);
+    }
+
     public async Task<IReadOnlyList<CatalogProductInfo>> ListProductsAsync(CancellationToken ct = default) =>
         await ProjectAsync(await products.ListActiveAsync(ct), ct);
 

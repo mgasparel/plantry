@@ -84,8 +84,15 @@ public sealed class CostingService(
         int desiredServings,
         CancellationToken ct = default)
     {
-        var scale = (decimal)desiredServings / defaultServings;
+        var compute = await PrepareAsync(lines, ct);
+        return compute(lines, defaultServings, desiredServings);
+    }
 
+    internal delegate CostPerServing Evaluate(
+        IReadOnlyList<EffectiveIngredient> lines, int defaultServings, int desiredServings);
+
+    internal async Task<Evaluate> PrepareAsync(IReadOnlyList<EffectiveIngredient> lines, CancellationToken ct)
+    {
         var allProductIds = lines.Select(l => l.ProductId).Distinct().ToList();
         var catalogById = await catalogReader.FindManyWithVariantsAsync(allProductIds, ct);
 
@@ -93,9 +100,9 @@ public sealed class CostingService(
         var converter = await ResolveConverterAsync(
             lines.Select(l => (l.ProductId, l.UnitId)), catalogById, priceByRef, ct);
 
-        return ComputeCore(
-            lines.Select(l => (l.ProductId, l.Quantity, l.UnitId)),
-            scale, desiredServings, catalogById, priceByRef, converter);
+        return (ingredients, defaults, desired) => ComputeCore(
+            ingredients.Select(l => (l.ProductId, l.Quantity, l.UnitId)),
+            (decimal)desired / defaults, desired, catalogById, priceByRef, converter);
     }
 
     /// <summary>
@@ -131,6 +138,7 @@ public sealed class CostingService(
         IReadOnlyDictionary<Guid, PricePoint> priceByRef,
         CancellationToken ct)
     {
+        var snapshot = unitConverter.ForProducts(priceByRef.Keys);
         var resolved = new Dictionary<(Guid RefId, Guid FromUnit, Guid ToUnit), Result<decimal>>();
         foreach (var (productId, unitId) in lines)
         {
@@ -142,7 +150,7 @@ public sealed class CostingService(
 
                 var key = (refId, pricePoint.UnitId, unitId.Value);
                 if (resolved.ContainsKey(key)) continue;
-                resolved[key] = await unitConverter.ConvertAsync(refId, 1m, pricePoint.UnitId, unitId.Value, ct);
+                resolved[key] = await snapshot.ConvertAsync(refId, 1m, pricePoint.UnitId, unitId.Value, ct);
             }
         }
 

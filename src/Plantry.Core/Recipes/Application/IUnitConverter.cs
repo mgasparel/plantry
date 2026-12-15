@@ -4,6 +4,9 @@ namespace Plantry.Recipes.Application;
 
 public interface IUnitConverter
 {
+    /// <summary>Resolve conversion facts once for a bounded read. In-memory implementations need no setup.</summary>
+    IUnitConverter ForProducts(IEnumerable<Guid> ids) => this;
+
     Task<Result<decimal>> ConvertAsync(
         Guid productId, decimal amount, Guid fromUnitId, Guid toUnitId, CancellationToken ct = default);
 
