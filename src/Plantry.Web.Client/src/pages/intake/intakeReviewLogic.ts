@@ -5,6 +5,7 @@ export type Draft = PurchaseLine & {
   stagedProductId: string | null;
   createNew: boolean;
   quantityEntered?: boolean;
+  estimate?: ReviewRow['estimate'];
 };
 
 export function draftFor(row?: ReviewRow): Draft {
@@ -20,6 +21,7 @@ export function draftFor(row?: ReviewRow): Draft {
     stagedProductId: line?.stagedProductId ?? null,
     skuId: prefill?.skuId ?? null,
     quantity: prefill?.quantity ?? (line ? '' : 1),
+    estimate: row?.estimate,
     unitId: prefill?.unitId ?? '',
     locationId: prefill?.locationId ?? '',
     expiryDate: prefill?.expiry ?? null,
@@ -79,6 +81,7 @@ export function section(row: ReviewRow, demoted: boolean) {
   if (line.status === 'Confirmed' || line.status === 'Committed') return 'confirmed';
   return !demoted &&
     line.confidence === 'High' &&
+    !row.requiresIndividualReview &&
     prefill.productId &&
     Number(prefill.quantity) > 0 &&
     prefill.unitId &&

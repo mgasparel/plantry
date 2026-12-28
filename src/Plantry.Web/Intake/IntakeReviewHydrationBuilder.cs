@@ -29,18 +29,14 @@ public sealed class IntakeReviewHydrationBuilder
                 p.Id.ToString(), p.Name, p.CategoryId?.ToString(), p.DefaultUnitId.ToString(), p.DefaultLocationId?.ToString()))
             .ToList();
 
-        var unitIdByCode = reference.Units.ToDictionary(u => u.Code, u => u.Id, StringComparer.OrdinalIgnoreCase);
-        var productNameById = reference.Products.ToDictionary(p => p.Id, p => p.Name);
-        var productDefaultLocationById = reference.Products.ToDictionary(p => p.Id, p => p.DefaultLocationId);
-        var productDefaultUnitById = reference.Products.ToDictionary(p => p.Id, p => p.DefaultUnitId);
-        var productDefaultDueDaysById = reference.Products.ToDictionary(p => p.Id, p => p.DefaultDueDays);
+        var lookups = ReviewPrefill.BuildLookups(reference);
+        var productNameById = lookups.ProductNameById;
 
         // Per-line: line data + server-computed prefill (Boundary judgment call 1: chain stays server-side)
         var lines = session.Lines.Select(l =>
         {
             var (prefillProductId, prefillProductName, prefillQty, prefillUnitId, prefillLocationId, prefillPrice, prefillExpiry) =
-                ReviewPrefill.ComputePrefill(l, unitIdByCode, productNameById, productDefaultLocationById,
-                    productDefaultUnitById, productDefaultDueDaysById, today);
+                ReviewPrefill.ComputePrefill(l, lookups, today);
 
             // Alternatives: only resolved catalog entries, 2+ required
             IReadOnlyList<AlternativeHydration>? alternatives = null;
@@ -91,9 +87,10 @@ public sealed class IntakeReviewHydrationBuilder
                     Expiry: prefillExpiry?.ToString("yyyy-MM-dd"),
                     SkuId: l.SkuId?.ToString()),
                 Alternatives: alternatives,
-                Estimate: l is { ReceiptWeight: { } w, ReceiptWeightUnitLabel: { } wu, EstimatedEachCount: { } ec }
-                    ? new EstimateHydration(ec, w, wu, (l.EstimatedEachConfidence ?? SuggestedConfidence.Low).ToString())
-                    : null);
+                Estimate: EstimateFor(l, l.CountSuggestion),
+                RequiresIndividualReview: ReviewPrefill.NeedsIndividualReview(l, prefillUnitId, reference),
+                Measured: l.ReceiptWeight.HasValue,
+                QuantityEntered: l.QuantityEntered);
         }).ToList();
 
         return new SessionHydration(
@@ -135,6 +132,21 @@ public sealed class IntakeReviewHydrationBuilder
             // the client prefixes it in its money formatters (plantry-2x6e.3).
             CurrencySymbol: currencySymbol,
             StagedProducts: stagedProducts is { Count: > 0 } ? stagedProducts : null);
+    }
+
+    public static EstimateHydration? EstimateFor(ReviewLineView line, MeasuredCount? suggestion)
+    {
+        if (line.ReceiptWeight is not { } mass || line.ReceiptWeightUnitLabel is not { } unit)
+            return null;
+        var confidence = (line.EstimatedEachConfidence ?? SuggestedConfidence.Low).ToString();
+        if (suggestion is not null)
+            return suggestion.Count is { } count
+                ? new EstimateHydration(count, mass, unit, confidence, suggestion.Source.ToString(),
+                    suggestion.Purchases, suggestion.UnitId.ToString())
+                : null;
+        return line.EstimatedEachCount is { } estimate
+            ? new EstimateHydration(estimate, mass, unit, confidence)
+            : null;
     }
 
     public static IntakeOptions BuildOptions(ReviewReferenceData reference, DateOnly today)

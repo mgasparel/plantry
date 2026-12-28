@@ -14,6 +14,10 @@ internal sealed class FakeTenantContext(Guid? householdId) : ITenantContext
 /// tests assert the per-line save cadence that makes commit resumable.</summary>
 internal sealed class FakeImportSessionRepository : IImportSessionRepository
 {
+    public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
     public List<ImportSession> Sessions { get; } = [];
     public List<ImportReceipt> Receipts { get; } = [];
     public int SaveChangesCalls { get; private set; }

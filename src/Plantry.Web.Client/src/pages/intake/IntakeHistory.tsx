@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { intakeApi } from '../../api/slice6';
 import { Badge, Card, PageHeader, uiStyles as ui } from '../../components/ui/Primitives';
@@ -109,6 +109,11 @@ export function IntakeHistoryPage() {
 
 export function IntakeSessionPage() {
   const { sessionId = '' } = useParams();
+  const client = useQueryClient();
+  const flag = useMutation({
+    mutationFn: (id: string) => intakeApi.flagAssociation(sessionId, id),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['intake', 'session', sessionId] }),
+  });
   const { hash } = useLocation();
   const { data, error } = useQuery({
     queryKey: ['intake', 'session', sessionId],
@@ -184,6 +189,20 @@ export function IntakeSessionPage() {
                       )}
                       {line.isNewProduct && <Badge>New product</Badge>}{' '}
                       {line.hasEachEstimate && <Badge>≈ each</Badge>}
+                      {line.associationFlagged ? (
+                        <Badge tone="warning">Wrong match flagged</Badge>
+                      ) : !manual && !line.isDismissed && (
+                        <button
+                          className={secondary}
+                          disabled={flag.isPending}
+                          onClick={() => {
+                            if (window.confirm('Flag this match? This purchase will no longer inform count estimates.'))
+                              flag.mutate(line.importLineId);
+                          }}
+                        >
+                          Flag wrong match
+                        </button>
+                      )}
                     </td>
                     <td>
                       {line.amendedQuantity != null ? (
@@ -202,6 +221,7 @@ export function IntakeSessionPage() {
             </tbody>
           </table>
         </div>
+        <Alert error={flag.error} />
       </Card>
     </div>
   );

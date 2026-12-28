@@ -89,6 +89,35 @@ public sealed class IntakeReviewService(
         return Result.Success();
     }
 
+    public async Task<Result<CountPreview>> PreviewCountAsync(Guid id, Guid lineId, Guid productId, CancellationToken ct)
+    {
+        var loaded = await LoadAsync(id, ct);
+        if (loaded.IsFailure)
+            return loaded.Error;
+        if (Session.Status != ImportStatus.Ready)
+            return Error.Custom("Intake.SessionNotReady", "This session is no longer awaiting review.");
+        var line = Session.Lines.SingleOrDefault(l => l.LineId == lineId);
+        var product = Session.ReferenceData.Products.SingleOrDefault(p => p.Id == productId);
+        if (line is null || product is null || line.Status is not (LineStatus.Pending or LineStatus.Confirmed)
+            || line.ReceiptWeight is not { } mass || line.ReceiptWeightUnitLabel is not { } label)
+            return Error.NotFound;
+
+        var suggestion = line.CountSuggestion;
+        if (productId != (line.ProductId ?? line.SuggestedProductId))
+        {
+            var sale = new MeasuredSale(lineId, productId, mass, label, null);
+            var suggestions = await sessions.SuggestCountsAsync(HouseholdId.From(tenant.HouseholdId!.Value), [sale], ct);
+            suggestion = suggestions.GetValueOrDefault(lineId);
+        }
+        if (suggestion is not null)
+            return new CountPreview(suggestion.Count, suggestion.UnitId,
+                IntakeReviewHydrationBuilder.EstimateFor(line, suggestion));
+        var units = new ReviewReferenceLookup(Session.ReferenceData);
+        return units.TryResolveWeightUnit(label, out var unitId)
+            ? new CountPreview(mass, unitId, null)
+            : new CountPreview(null, product.DefaultUnitId, null);
+    }
+
     public async Task<Result<SessionHydration>> GetAsync(Guid id, CancellationToken ct)
     {
         var loaded = await LoadAsync(id, ct);

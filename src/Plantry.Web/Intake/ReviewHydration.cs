@@ -2,6 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace Plantry.Web.Intake;
 
+public sealed record CountPreview(decimal? Quantity, Guid UnitId, EstimateHydration? Estimate);
+
 public sealed record SessionHydration(
     string MerchantText,
     string SessionDate,
@@ -98,18 +100,21 @@ public sealed record LineHydration(
     LineSeed Line,
     PrefillData Prefill,
     IReadOnlyList<AlternativeHydration>? Alternatives,
-    /// <summary>Weight→each estimate affordance (plantry-1mu). Null unless the line carries a preserved
-    /// receipt weight + an LLM each-count estimate; display-only, the drawer renders it as a hint.</summary>
-    EstimateHydration? Estimate = null);
+    /// <summary>Display-only measured count estimate and source.</summary>
+    EstimateHydration? Estimate = null,
+    bool? RequiresIndividualReview = null,
+    bool? Measured = null,
+    bool? QuantityEntered = null);
 
-/// <summary>Display-only weight→each estimate the review drawer surfaces (plantry-1mu): the ground-truth
-/// receipt weight, the LLM's each-count, and its confidence. Pure display data — the prefill decision
-/// (whether the each-count is applied) is computed server-side in <c>ComputePrefill</c>.</summary>
+/// <summary>Measured sale, approximate count and the reason for the suggestion.</summary>
 public sealed record EstimateHydration(
     decimal EachCount,
     decimal Weight,
     string WeightUnit,
-    string Confidence);
+    string Confidence,
+    string? Source = null,
+    int? Purchases = null,
+    string? UnitId = null);
 
 /// <summary>The persisted line state the client hydrates a row from.</summary>
 public sealed record LineSeed(

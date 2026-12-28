@@ -23,6 +23,9 @@ public sealed record ImportLineProvenanceRow(
 
 public interface IImportSessionRepository
 {
+    Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct);
+
     /// <summary>Serialize commits and read the current review after acquiring the session lock.</summary>
     Task<ImportSession?> FindForCommitAsync(HouseholdId household, ImportSessionId id, CancellationToken ct) =>
         FindAsync(id, ct);

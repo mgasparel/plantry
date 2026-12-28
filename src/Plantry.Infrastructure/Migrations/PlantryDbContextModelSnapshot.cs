@@ -409,6 +409,18 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("amended_quantity");
 
+                    b.Property<bool>("AssociationFlagged")
+                        .HasColumnType("boolean")
+                        .HasColumnName("association_flagged");
+
+                    b.Property<bool>("CountCorrected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("count_corrected");
+
+                    b.Property<string>("CountSuggestion")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("count_suggestion");
+
                     b.Property<Guid?>("CreatedProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("created_product_id");

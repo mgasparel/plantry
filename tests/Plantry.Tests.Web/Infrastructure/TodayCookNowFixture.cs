@@ -149,6 +149,10 @@ public sealed class FakeTodayStockRepository(bool hasStock) : IProductStockRepos
 /// </summary>
 public sealed class FakeTodaySessionRepository : IImportSessionRepository
 {
+    public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
     public Task<bool> HasPendingAsync(HouseholdId hid, CancellationToken ct = default) => Task.FromResult(false);
     public Task<List<ImportSession>> ListPendingAsync(HouseholdId hid, CancellationToken ct = default) => Task.FromResult(new List<ImportSession>());
     public Task AddAsync(ImportSession session, CancellationToken ct = default) => Task.CompletedTask;

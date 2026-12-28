@@ -256,10 +256,14 @@ export function LineFields({
           ))}
         </div>
       )}
-      {row?.estimate && (
+      {draft.estimate && (
         <p className={ui.hint}>
-          {row.estimate.weight} {row.estimate.weightUnit} ≈ {row.estimate.eachCount} each ·{' '}
-          {row.estimate.confidence} confidence
+          {draft.estimate.weight} {draft.estimate.weightUnit} ≈ {draft.estimate.eachCount} each ·{' '}
+          {draft.estimate.source === 'PurchaseHistory'
+            ? 'Based on ' + draft.estimate.purchases + (draft.estimate.purchases === 1 ? ' purchase' : ' purchases')
+            : draft.estimate.source === 'ConfirmedConversion'
+              ? 'Confirmed conversion'
+              : 'AI estimate · ' + draft.estimate.confidence + ' confidence'}
         </p>
       )}
       <div className={styles.grid}>

@@ -2,12 +2,116 @@ using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Intake.Domain;
+using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 
 namespace Plantry.Intake.Infrastructure;
 
 public sealed class ImportSessionRepository(PlantryDbContext db) : IImportSessionRepository
 {
+    private sealed record CountProduct(Guid ProductId, Guid UnitId);
+    private sealed record PurchaseCount(Guid ProductId, decimal Mass, decimal Count);
+
+    public async Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct)
+    {
+        var suggestions = new Dictionary<Guid, MeasuredCount>();
+        if (sales.Count == 0 || household.Value != db.CurrentHouseholdId)
+            return suggestions;
+
+        var ids = sales.Select(sale => sale.ProductId).Distinct().ToArray();
+        var products = await db.Database.SqlQuery<CountProduct>($"""
+            SELECT p.id AS "ProductId", p.default_unit_id AS "UnitId"
+            FROM catalog.products p
+            JOIN catalog.units u ON u.household_id = p.household_id AND u.id = p.default_unit_id
+            WHERE p.household_id = {household.Value} AND p.id = ANY({ids})
+              AND p.archived_at IS NULL AND NOT p.has_variants AND u.dimension = 'count'
+            """).ToDictionaryAsync(product => product.ProductId, ct);
+        if (products.Count == 0)
+            return suggestions;
+
+        var units = await db.Units.AsNoTracking().Where(u => u.HouseholdId == household).ToListAsync(ct);
+        var massUnits = units.Where(u => u.Dimension == Dimension.Mass)
+            .GroupBy(u => u.Code, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
+        var conversions = await db.Database.SqlQuery<ConfirmedFactor>($"""
+            SELECT product_id AS "ProductId", from_unit_id AS "FromId", to_unit_id AS "ToId", factor AS "Factor"
+            FROM catalog.product_conversions
+            WHERE household_id = {household.Value} AND product_id = ANY({ids}) AND source = 'user_confirmed'
+            ORDER BY from_unit_id, to_unit_id
+            """).ToListAsync(ct);
+        var factors = conversions.ToLookup(c => c.ProductId,
+            c => new UnitConverter.ConversionShape(c.FromId, c.ToId, c.Factor));
+        var unitShapes = units.Select(u => new UnitConverter.UnitShape(u.Id.Value, u.Dimension, u.FactorToBase)).ToList();
+        var remaining = new List<(MeasuredSale Sale, decimal Mass)>();
+        foreach (var sale in sales)
+        {
+            if (!products.TryGetValue(sale.ProductId, out var product))
+                continue;
+            if (!massUnits.TryGetValue(sale.UnitLabel, out var massUnit))
+            {
+                suggestions[sale.LineId] = new(sale.ProductId, product.UnitId, CountSource.Required, null);
+                continue;
+            }
+
+            var converted = UnitConverter.Convert(sale.Weight, massUnit.Id.Value, product.UnitId,
+                unitShapes, factors[sale.ProductId].ToList());
+            if (converted.IsSuccess)
+            {
+                suggestions[sale.LineId] = new(sale.ProductId, product.UnitId, CountSource.ConfirmedConversion,
+                    MeasuredCount.WholeCount(converted.Value), sale.Weight * massUnit.FactorToBase, converted.Value);
+            }
+            else
+                remaining.Add((sale, sale.Weight * massUnit.FactorToBase));
+        }
+        if (remaining.Count == 0)
+            return suggestions;
+
+        var history = await LatestCounts(household, remaining.Select(r => r.Sale.ProductId).Distinct().ToArray())
+            .ToListAsync(ct);
+        var windows = history.ToLookup(row => row.ProductId);
+        foreach (var (sale, mass) in remaining)
+        {
+            var window = windows[sale.ProductId];
+            var unitId = products[sale.ProductId].UnitId;
+            var fallback = sale.AiCount is { } count ? MeasuredCount.WholeCount(count) : null;
+            suggestions[sale.LineId] = window.Any()
+                ? MeasuredCount.FromHistory(sale, unitId, mass, window.Sum(row => row.Mass),
+                    window.Sum(row => row.Count), window.Count())
+                : new(sale.ProductId, unitId, fallback.HasValue ? CountSource.Ai : CountSource.Required, fallback);
+        }
+        return suggestions;
+    }
+
+    private sealed record ConfirmedFactor(Guid ProductId, Guid FromId, Guid ToId, decimal Factor);
+
+    // Filter the current facts before ranking. A correction stays at the original purchase date.
+    private IQueryable<PurchaseCount> LatestCounts(HouseholdId household, Guid[] ids) =>
+        db.Database.SqlQuery<PurchaseCount>($"""
+            SELECT product_id AS "ProductId", mass AS "Mass", quantity AS "Count"
+            FROM (
+                SELECT p.id AS product_id, l.receipt_weight * u.factor_to_base AS mass,
+                       COALESCE(l.amended_quantity, l.quantity) AS quantity,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY p.id
+                           ORDER BY COALESCE(s.purchase_date, (s.committed_at AT TIME ZONE 'UTC')::date) DESC,
+                                    s.purchase_time DESC NULLS LAST, s.committed_at DESC, l.line_id DESC
+                       ) AS position
+                FROM intake.import_line l
+                JOIN intake.import_session s ON s.household_id = l.household_id AND s.session_id = l.session_id
+                JOIN catalog.products p ON p.household_id = l.household_id
+                    AND p.id = COALESCE(l.product_id, l.created_product_id) AND p.default_unit_id = l.unit_id
+                JOIN catalog.units u ON u.household_id = l.household_id AND u.id = l.receipt_weight_unit_id
+                WHERE l.household_id = {household.Value} AND p.id = ANY({ids})
+                  AND s.status = 'Committed' AND l.status = 'Committed' AND l.journal_id IS NOT NULL
+                  AND NOT l.association_flagged AND l.receipt_weight > 0 AND u.dimension = 'mass'
+                  AND u.factor_to_base > 0 AND COALESCE(l.amended_quantity, l.quantity) > 0
+                  AND (l.count_corrected OR (l.amended_quantity IS NULL AND l.quantity_entered))
+            ) eligible
+            WHERE position <= 5
+            """);
+
     public async Task AddAsync(ImportSession session, CancellationToken ct = default) =>
         await db.ImportSessions.AddAsync(session, ct);
 

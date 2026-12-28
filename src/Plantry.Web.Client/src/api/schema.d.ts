@@ -1925,6 +1925,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/intake/sessions/{id}/lines/{lineId}/count-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    productId: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                    lineId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CountPreview"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intake/sessions/{id}/lines/{lineId}/flag-association": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lineId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/intake/sessions/{id}/header": {
         parameters: {
             query?: never;
@@ -4382,6 +4494,13 @@ export interface components {
             costableCount: number | string;
             missingPriceProductIds: string[];
         };
+        CountPreview: {
+            /** Format: double */
+            quantity: null | number | string;
+            /** Format: uuid */
+            unitId: string;
+            estimate: null | components["schemas"]["EstimateHydration"];
+        };
         CreateCategoryRequest: {
             name: string;
             /** Format: int32 */
@@ -4656,6 +4775,10 @@ export interface components {
             weight: number | string;
             weightUnit: string;
             confidence: string;
+            source?: null | string;
+            /** Format: int32 */
+            purchases?: null | number | string;
+            unitId?: null | string;
         };
         FlyerRailChapterDto: {
             key: string;
@@ -4990,6 +5113,9 @@ export interface components {
             prefill: components["schemas"]["PrefillData"];
             alternatives: null | components["schemas"]["AlternativeHydration"][];
             estimate?: null | components["schemas"]["EstimateHydration"];
+            requiresIndividualReview?: null | boolean;
+            measured?: null | boolean;
+            quantityEntered?: null | boolean;
         };
         LineSeed: {
             lineId: string;
@@ -5994,6 +6120,8 @@ export interface components {
             amendedAt?: null | string;
             /** Format: double */
             price?: null | number | string;
+            /** @default false */
+            associationFlagged: boolean;
         };
         SessionResponse: {
             authenticated: boolean;

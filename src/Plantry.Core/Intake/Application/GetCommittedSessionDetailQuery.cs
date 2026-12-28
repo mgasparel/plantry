@@ -28,7 +28,8 @@ public sealed record CommittedLineRow(
     bool HasEachEstimate,
     bool IsDismissed,
     decimal? AmendedQuantity = null,
-    DateTimeOffset? AmendedAt = null);
+    DateTimeOffset? AmendedAt = null,
+    bool AssociationFlagged = false);
 
 /// <summary>The read-only detail view of one committed intake session (receipt-intake-history.md H7/H8).</summary>
 public sealed record CommittedSessionDetail(
@@ -85,11 +86,13 @@ public sealed class GetCommittedSessionDetailQuery(
                 l.Quantity,
                 l.UnitId,
                 l.Price ?? l.SuggestedPrice,
-                l.HasEachEstimate && l.QuantityEntered != true && l.AmendedQuantity is null
-                    && l.Quantity == l.EstimatedEachCount && l.UnitId != l.ReceiptWeightUnitId,
+                l.QuantityEntered != true && l.AmendedQuantity is null
+                    && l.Quantity == (l.CountSuggestion?.Count ?? l.EstimatedEachCount)
+                    && l.UnitId != l.ReceiptWeightUnitId,
                 l.Status == LineStatus.Dismissed,
                 l.AmendedQuantity,
-                l.AmendedAt))
+                l.AmendedAt,
+                l.AssociationFlagged))
             .ToList();
 
         return Task.FromResult<Result<CommittedSessionDetail>>(new CommittedSessionDetail(

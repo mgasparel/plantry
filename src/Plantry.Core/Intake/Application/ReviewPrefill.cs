@@ -32,6 +32,12 @@ public static class ReviewPrefill
             reference.Products.ToDictionary(p => p.Id, p => p.DefaultUnitId),
             reference.Products.ToDictionary(p => p.Id, p => p.DefaultDueDays));
 
+    public static bool NeedsIndividualReview(ReviewLineView line, Guid? unitId, ReviewReferenceData reference) =>
+        line.ReceiptWeight.HasValue &&
+        (line.CountSuggestion is { Source: CountSource.Ai or CountSource.Required }
+            || line.CountSuggestion is null && !reference.Units.Any(u =>
+                u.Id == unitId && u.Dimension == ReviewUnitDimension.Mass));
+
     /// <summary>Convenience overload over a prebuilt <see cref="Lookups"/> — the shape both non-test callers use.</summary>
     public static (Guid? ProductId, string? ProductName, decimal? Qty, Guid? UnitId, Guid? LocationId, decimal? Price, DateOnly? Expiry) ComputePrefill(
         ReviewLineView line, Lookups lookups, DateOnly today) =>
@@ -68,22 +74,22 @@ public static class ReviewPrefill
                 ? ppname
                 : (isPending ? line.SuggestedProductName : null);
 
-        // Weight→each high-confidence override (plantry-1mu): for a pending, not-yet-resolved line whose
-        // matched product is tracked by each, a High-confidence LLM estimate pre-fills the each-count in
-        // the each unit (the product's default). Low-confidence estimates fall through to the weight below
-        // — the drawer merely suggests the count. The receipt weight is preserved separately regardless.
-        var eachOverride = isPending
+        // A saved estimate (including an explicit need for input) takes precedence over raw AI fields.
+        var saved = isPending && line.CountSuggestion?.ProductId == prefillProductId
+            ? line.CountSuggestion : null;
+        var eachOverride = saved?.UnitId ?? (isPending
             && line.UnitId is null
             && line.EstimatedEachCount is { } && line.EstimatedEachConfidence == SuggestedConfidence.High
             && prefillProductId is { } eachPid
             && productDefaultUnitById is not null
             && productDefaultUnitById.TryGetValue(eachPid, out var eachUnitId)
             ? (Guid?)eachUnitId
-            : null;
+            : null);
 
         var prefillQty = line.Quantity
-            ?? (eachOverride is not null ? line.EstimatedEachCount : null)
-            ?? (isPending ? line.SuggestedQuantity : null);
+            ?? (saved is not null ? saved.Count
+                : eachOverride is not null ? line.EstimatedEachCount
+                : isPending ? line.SuggestedQuantity : null);
 
         var hasReceiptUnit = isPending && line.SuggestedUnitLabel is not null;
 

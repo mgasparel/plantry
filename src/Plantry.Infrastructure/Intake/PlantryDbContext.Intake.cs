@@ -118,6 +118,14 @@ public sealed partial class PlantryDbContext
             b.Property(l => l.SuggestedPrice).HasColumnName("suggested_price").HasPrecision(12, 2);
             // Weight→each ground truth (plantry-1mu) — set once at parse, preserved through commit.
             b.Property(l => l.QuantityEntered).HasColumnName("quantity_entered");
+            b.Property(l => l.AssociationFlagged).HasColumnName("association_flagged");
+            b.Property(l => l.CountCorrected).HasColumnName("count_corrected");
+            b.Property(l => l.CountSuggestion)
+                .HasColumnName("count_suggestion")
+                .HasColumnType("jsonb")
+                .HasConversion(
+                    value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+                    value => JsonSerializer.Deserialize<MeasuredCount>(value, (JsonSerializerOptions?)null));
             b.Property(l => l.ReceiptWeight).HasColumnName("receipt_weight").HasPrecision(12, 3);
             b.Property(l => l.ReceiptWeightUnitId).HasColumnName("receipt_weight_unit_id");
             b.Property(l => l.ReceiptWeightUnitLabel).HasColumnName("receipt_weight_unit_label").HasMaxLength(20);

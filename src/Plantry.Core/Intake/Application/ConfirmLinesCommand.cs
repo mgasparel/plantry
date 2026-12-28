@@ -71,12 +71,14 @@ public sealed class ConfirmLinesCommand(
                     $"Line {lineId.Value} is not part of this session and can't be confirmed.");
             }
 
-            var prefill = ReviewPrefill.ComputePrefill(ReviewLineView.FromDomain(line), lookups, today);
+            var view = ReviewLineView.FromDomain(line);
+            var prefill = ReviewPrefill.ComputePrefill(view, lookups, today);
 
             // The single authoritative qualification predicate for a bulk-confirmable "sure thing": a
             // still-Pending line the AI was High-confident about, whose server-side prefill is complete.
             var qualifies = line.Status == LineStatus.Pending
                 && line.SuggestedConfidence == SuggestedConfidence.High
+                && !ReviewPrefill.NeedsIndividualReview(view, prefill.UnitId, reference)
                 && prefill.ProductId is not null
                 && prefill.Qty is > 0m
                 && prefill.UnitId is not null

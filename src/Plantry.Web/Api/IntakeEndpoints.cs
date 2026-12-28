@@ -29,6 +29,16 @@ internal static class IntakeEndpoints
         session.MapGet("", DetailAsync).Produces<IntakeSessionView>().ProducesProblem(404).ProducesProblem(409);
         session.MapGet("/summary", SummaryAsync).Produces<IntakeSummary>().ProducesProblem(404);
         session.MapGet("/review", ReviewAsync).Produces<IntakeReviewResponse>().ProducesProblem(404).ProducesProblem(409);
+        session.MapGet("/lines/{lineId:guid}/count-preview",
+            async (Guid id, Guid lineId, Guid productId, IntakeReviewService review, CancellationToken ct) =>
+                ToResponse(await review.PreviewCountAsync(id, lineId, productId, ct)))
+            .Produces<CountPreview>().ProducesProblem(404).ProducesProblem(409);
+        session.MapPost("/lines/{lineId:guid}/flag-association",
+            async (Guid id, Guid lineId, IntakeSessionService service, CancellationToken ct) =>
+            {
+                var result = await service.FlagAssociationAsync(id, lineId, ct);
+                return result.IsSuccess ? TypedResults.NoContent() : Problem(result.Error);
+            }).Produces(204).ProducesProblem(404).ProducesProblem(409);
         session.MapPatch("/header", async (Guid id, IntakeHeaderEdit edit, IntakeReviewService review, CancellationToken ct) =>
             ToResponse(await review.CorrectHeaderAsync(id, edit, ct))).Produces<SavedIntakeHeader>().ProducesProblem(400);
         session.MapPut("/lines/{lineId:guid}", SaveLineAsync).Produces<SavedIntakeLine>()

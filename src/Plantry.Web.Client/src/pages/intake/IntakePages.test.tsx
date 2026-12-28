@@ -154,6 +154,45 @@ describe('Intake', () => {
     expect(save.mock.calls[0]![2].quantityEntered).not.toBe(true);
   });
 
+  it('shows why a count was suggested and keeps a price-only edit separate', async () => {
+    const measured: ReviewRow = {
+      ...row,
+      measured: true,
+      prefill: { ...row.prefill, quantity: 8 },
+      estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 8, confidence: 'High', source: 'PurchaseHistory', purchases: 3 },
+    };
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({ ...review, lines: [measured] });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    expect(await screen.findByText('Based on 3 purchases')).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]![2]).toMatchObject({ quantity: 8, price: '4' });
+    expect(save.mock.calls[0]![2].quantityEntered).not.toBe(true);
+  });
+
+  it('requires individual review of an AI fallback and refreshes the estimate on rematch', async () => {
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({
+      ...review,
+      products: [...ref.products, { ...ref.products[0]!, name: 'Pears', id: 'pears' }],
+      lines: [{ ...row, measured: true, requiresIndividualReview: true,
+        estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 1, confidence: 'High', source: 'Ai' } }],
+    });
+    vi.spyOn(intakeApi, 'countPreview').mockResolvedValue({
+      quantity: 7, unitId: 'l',
+      estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 7, confidence: 'Low', source: 'PurchaseHistory', purchases: 2 },
+    });
+    display(<IntakeReviewPage />);
+    expect(await screen.findByText(/AI estimate/)).toBeVisible();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByText('Change match'));
+    fireEvent.click(screen.getByRole('button', { name: 'Pears' }));
+    expect(await screen.findByText(/Based on 2 purchases/)).toBeVisible();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(7);
+  });
+
   it('demotes a sure match for editing and uses the single-line route with the changed quantity', async () => {
     vi.spyOn(intakeApi, 'review').mockResolvedValue(review);
     const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Choose another unit'));

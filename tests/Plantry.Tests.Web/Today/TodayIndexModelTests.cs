@@ -305,6 +305,10 @@ public sealed class TodayTodayDashboardQueryTests
 
     private sealed class FakeSessionRepository(bool hasPendingIntake) : IImportSessionRepository
     {
+        public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+            HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
         public Task<bool> HasPendingAsync(HouseholdId hid, CancellationToken ct = default) =>
             Task.FromResult(hasPendingIntake);
 
@@ -634,6 +638,10 @@ public sealed class ExpiringWidgetModelTests
 
     private sealed class FakeSessionRepo2(bool hasPending) : IImportSessionRepository
     {
+        public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+            HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
         public Task<bool> HasPendingAsync(HouseholdId hid, CancellationToken ct = default) => Task.FromResult(hasPending);
         public Task<List<ImportSession>> ListPendingAsync(HouseholdId hid, CancellationToken ct = default) =>
             Task.FromResult(new List<ImportSession>());

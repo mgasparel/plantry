@@ -108,6 +108,10 @@ public static class IntakeHistoryFixture
 /// </summary>
 public sealed class MultiSessionImportSessionRepository(ITenantContext tenant, params ImportSession[] sessions) : IImportSessionRepository
 {
+    public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
     private readonly List<ImportSession> _sessions = [.. sessions];
 
     public Task<ImportSession?> FindAsync(ImportSessionId sessionId, CancellationToken ct = default)

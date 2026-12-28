@@ -51,6 +51,20 @@ public sealed class ResolveLineCommand(
             return Error.NotFound;
         }
 
+        if (line.Status is LineStatus.Pending or LineStatus.Confirmed
+            && line.ReceiptWeight is { } mass && line.ReceiptWeightUnitLabel is { } label
+            && productId != (line.ProductId ?? line.SuggestedProductId))
+        {
+            // Only a product change can refresh this line. Validate an untouched rematch against
+            // the server's proposal rather than accepting a client-supplied source or basis.
+            var sale = new MeasuredSale(line.Id.Value, productId, mass, label, null);
+            var suggestions = await sessions.SuggestCountsAsync(session.HouseholdId, [sale], ct);
+            var suggestion = suggestions.GetValueOrDefault(line.Id.Value);
+            if (!quantityEntered && suggestion is not null
+                && (suggestion.Count != quantity || suggestion.UnitId != unitId))
+                return Error.Custom("Intake.SuggestionChanged", "The estimate changed. Choose the product again or enter a count.");
+            line.SaveCountSuggestion(suggestion);
+        }
         var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price, quantityEntered);
         if (resolve.IsFailure)
         {

@@ -21,6 +21,10 @@ namespace Plantry.Tests.Web.Pantry;
 
 internal sealed class FakeImportSessionRepository : IImportSessionRepository
 {
+    public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
     internal List<ImportSession> Sessions { get; } = [];
     internal int SaveChangesCalls { get; private set; }
 
