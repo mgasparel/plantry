@@ -81,11 +81,12 @@ public sealed class CommitSessionCommand(
         // ── Per-line commit phase ──────────────────────────────────────────────────────────────────────
         // The mid-batch catch wraps ONLY this phase (guards and finalize are outside it): a genuine
         // exception becomes Intake.CommitFailed, while a line's own domain-mark failure surfaces directly.
-        if (await CommitLinesAsync(session, purchasedOn, ct) is { } commitError)
+        var context = new CommitContext(purchasedOn);
+        if (await CommitLinesAsync(session, context, ct) is { } commitError)
             return commitError;
 
         // ── Finalize phase ─────────────────────────────────────────────────────────────────────────────
-        return await FinalizeAsync(session, ct);
+        return await FinalizeAsync(session, context.PurchaseStoreId, ct);
     }
 
     /// <summary>
@@ -118,11 +119,26 @@ public sealed class CommitSessionCommand(
     /// directly from <see cref="CommitLineAsync"/> (as a value, never thrown) so it bypasses the catch and
     /// surfaces its true domain error code.</para>
     /// </summary>
-    private async Task<Error?> CommitLinesAsync(ImportSession session, DateOnly purchasedOn, CancellationToken ct)
+    private async Task<Error?> CommitLinesAsync(ImportSession session, CommitContext context, CancellationToken ct)
     {
-        var context = new CommitContext(purchasedOn);
         try
         {
+            if (session.Lines.Any(line => line.Status == LineStatus.Confirmed))
+            {
+                if (session.SelectedStoreId is { } selected)
+                {
+                    context.Reference = await referenceData.GetAsync(ct);
+                    if (context.Reference.Stores.All(s => s.Id != selected))
+                    {
+                        logger.LogWarning("Import session {SessionId} has an unavailable selected store.", sessionId.Value);
+                        return Error.Custom("Intake.UnknownStore", "Choose an active household store.");
+                    }
+                    context.PurchaseStoreId = selected;
+                }
+                else if (!string.IsNullOrWhiteSpace(session.MerchantText))
+                    context.PurchaseStoreId = await ensureStore.EnsureAsync(session.MerchantText, ct);
+            }
+
             // EF does not guarantee collection order when materializing the aggregate. Commit receipt
             // lines in their user-visible line-number order so per-line side effects are
             // deterministic across retries and database plans.
@@ -227,7 +243,8 @@ public sealed class CommitSessionCommand(
         if (line.ReceiptWeight is null || line.ReceiptWeightUnitLabel is not { } weightLabel)
             return null;
 
-        context.Lookup ??= new ReviewReferenceLookup(await referenceData.GetAsync(ct));
+        context.Reference ??= await referenceData.GetAsync(ct);
+        context.Lookup ??= new ReviewReferenceLookup(context.Reference);
         return context.Lookup.TryResolveWeightUnit(weightLabel, out var resolved) ? resolved : null;
     }
 
@@ -251,10 +268,9 @@ public sealed class CommitSessionCommand(
                 return null;
 
             case PriceObservationDecision.Record record:
-                var purchaseStoreId = await ResolvePurchaseStoreAsync(session, context, ct);
                 return await recordPrice.RecordAsync(
                     productId, line.SkuId, record.Price, record.Quantity, record.UnitId,
-                    session.MerchantText, purchaseStoreId, session.Id.Value, clock.UtcNow, session.UserId, ct);
+                    session.MerchantText, context.PurchaseStoreId, session.Id.Value, clock.UtcNow, session.UserId, ct);
 
             default: // PriceObservationDecision.NoPrice — nothing to observe.
                 return null;
@@ -262,37 +278,12 @@ public sealed class CommitSessionCommand(
     }
 
     /// <summary>
-    /// Resolves the purchase → catalog.store identity (DM-16), at most once per commit and reused across the
-    /// session's priced lines (cached on <paramref name="context"/>). Called only from the price-Record path,
-    /// so a session with no priced lines mints no store. Two paths (plantry-yobz):
-    /// <list type="number">
-    /// <item>the user explicitly picked a store in review (<see cref="ImportSession.SelectedStoreId"/> set) —
-    /// use that id directly, no name round-trip;</item>
-    /// <item>otherwise find-or-create from <see cref="ImportSession.MerchantText"/> (covers both the
-    /// untouched-AI value and a typed "create new" name). A blank/whitespace merchant maps to a null store id
-    /// with NO port call (MerchantText is still retained on the observation for provenance).</item>
-    /// </list>
-    /// </summary>
-    private async Task<Guid?> ResolvePurchaseStoreAsync(ImportSession session, CommitContext context, CancellationToken ct)
-    {
-        if (context.StoreResolved)
-            return context.PurchaseStoreId;
-
-        if (session.SelectedStoreId is { } pickedStoreId)
-            context.PurchaseStoreId = pickedStoreId;
-        else if (!string.IsNullOrWhiteSpace(session.MerchantText))
-            context.PurchaseStoreId = await ensureStore.EnsureAsync(session.MerchantText, ct);
-        context.StoreResolved = true;
-        return context.PurchaseStoreId;
-    }
-
-    /// <summary>
     /// Save the session and its references before the enclosing transaction commits.
     /// Runs OUTSIDE the per-line catch — a finalize failure is not wrapped as <c>Intake.CommitFailed</c>.
     /// </summary>
-    private async Task<Result> FinalizeAsync(ImportSession session, CancellationToken ct)
+    private async Task<Result> FinalizeAsync(ImportSession session, Guid? storeId, CancellationToken ct)
     {
-        var sessionMark = session.MarkCommitted(clock.UtcNow);
+        var sessionMark = session.MarkCommitted(clock.UtcNow, storeId);
         if (sessionMark.IsFailure)
         {
             logger.LogWarning(
@@ -305,25 +296,16 @@ public sealed class CommitSessionCommand(
         return Result.Success();
     }
 
-    /// <summary>
-    /// Lazy shared state carried across the per-line commit loop for a single execution (plantry-tjl2.2).
-    /// Holds the once-per-commit <see cref="ReviewReferenceLookup"/> (reference data loaded lazily, only when
-    /// a line needs weight-unit resolution) and the once-per-commit resolved purchase store (find-or-create on
-    /// the first priced line with a non-blank merchant). This is deliberately lazy, NOT eager: a session with
-    /// no weighted or priced lines issues zero reference-data / store IO.
-    /// </summary>
+    /// <summary>One purchase Store for all tracked lines. Weight reference data stays lazy.</summary>
     private sealed class CommitContext(DateOnly purchasedOn)
     {
         /// <summary>The commit date stamped on every added lot (computed once per commit).</summary>
         public DateOnly PurchasedOn { get; } = purchasedOn;
 
         /// <summary>The household reference lookup, loaded at most once per commit; null until first needed.</summary>
+        public ReviewReferenceData? Reference { get; set; }
         public ReviewReferenceLookup? Lookup { get; set; }
 
-        /// <summary>The resolved purchase store id (null for a blank merchant), valid once <see cref="StoreResolved"/> is set.</summary>
         public Guid? PurchaseStoreId { get; set; }
-
-        /// <summary>Whether the purchase store has been resolved this commit — gates the at-most-once find-or-create.</summary>
-        public bool StoreResolved { get; set; }
     }
 }

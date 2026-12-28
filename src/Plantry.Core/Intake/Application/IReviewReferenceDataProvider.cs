@@ -56,4 +56,17 @@ public sealed record ReviewReferenceData(
     IReadOnlyList<ReviewUnitOption> Units,
     IReadOnlyList<ReviewLocationOption> Locations,
     IReadOnlyList<ReviewCategoryOption> Categories,
-    IReadOnlyList<ReviewStoreOption> Stores);
+    IReadOnlyList<ReviewStoreOption> Stores)
+{
+    public Guid? MatchStore(string? merchant, Guid? selectedStoreId)
+    {
+        if (selectedStoreId.HasValue)
+            return Stores.FirstOrDefault(store => store.Id == selectedStoreId)?.Id;
+
+        if (string.IsNullOrWhiteSpace(merchant))
+            return null;
+
+        var name = Pantry.Application.EnsureStoreByNameCommand.NormalizeName(merchant);
+        return Stores.FirstOrDefault(store => store.Name == name)?.Id;
+    }
+}

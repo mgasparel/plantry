@@ -67,6 +67,17 @@ public sealed class Slice6ApiTests
         (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Confirmed, second.Status);
         Assert.Equal(3m, second.Quantity);
+        var withFormat = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, format = new { unitsPerCase = 12 } };
+        (await client.PutAsJsonAsync(item, withFormat)).EnsureSuccessStatusCode();
+        var saved = await client.GetFromJsonAsync<JsonElement>(url + "/review");
+        Assert.Equal(12, saved.GetProperty("lines")[1].GetProperty("approvedPerCase").GetInt32());
+
+        (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
+        Assert.Equal(12, second.ApprovedPerCase);
+        var cleared = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, format = new { unitsPerCase = (int?)null } };
+        (await client.PutAsJsonAsync(item, cleared)).EnsureSuccessStatusCode();
+        var refreshed = await client.GetFromJsonAsync<JsonElement>(url + "/review");
+        Assert.Equal(JsonValueKind.Null, refreshed.GetProperty("lines")[1].GetProperty("approvedPerCase").ValueKind);
         (await client.PostAsync(item + "/reopen", null)).EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Pending, second.Status);
         (await client.PostAsync(item + "/dismiss", null)).EnsureSuccessStatusCode();

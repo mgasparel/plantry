@@ -330,7 +330,9 @@ public sealed class CommitSessionCommandTests
         var price = new FakeRecordPricePort();
         var store = new FakeEnsurePurchaseStorePort();
 
-        var result = await Commit(session, repo, new(), new(), price, store).ExecuteAsync();
+        var reference = new FakeReviewReferenceDataProvider(new ReviewReferenceData(
+            [], [], [], [], [new ReviewStoreOption(pickedStoreId, "Food Basics")]));
+        var result = await Commit(session, repo, new(), new(), price, store, reference).ExecuteAsync();
 
         Assert.True(result.IsSuccess);
         Assert.Empty(store.Calls);                                 // no name find-or-create for a picked store
@@ -422,7 +424,7 @@ public sealed class CommitSessionCommandTests
     }
 
     [Fact]
-    public async Task Does_Not_Resolve_A_Store_When_No_Line_Has_A_Price()
+    public async Task Resolves_A_Store_When_No_Line_Has_A_Price()
     {
         var session = ReadySession();
         var line = session.AddLine(1, "Free sample", SuggestedConfidence.High, null);
@@ -436,7 +438,8 @@ public sealed class CommitSessionCommandTests
         var result = await Commit(session, repo, new(), new(), new(), store).ExecuteAsync();
 
         Assert.True(result.IsSuccess);
-        Assert.Empty(store.Calls); // a session with no priced lines mints no store
+        Assert.Equal("Superstore", Assert.Single(store.Calls));
+        Assert.NotNull(session.EffectiveStoreId);
     }
 
     [Fact]

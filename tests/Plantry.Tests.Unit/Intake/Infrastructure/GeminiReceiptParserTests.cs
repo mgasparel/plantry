@@ -263,6 +263,24 @@ public sealed class GeminiReceiptParserTests
         """;
 
     [Fact]
+    public void Only_explicit_positive_whole_pack_fields_are_observed()
+    {
+        var response = GeminiReceiptParser.MapResponse("""
+            {"lines":[
+                {"receipt_text":"BUBLY LIME 12PK","quantity":2,"price":12,"item_id":17},
+                {"receipt_text":"BUBLY LIME MRJ","item_id":"0017","cases":0,"per_case":8.5}
+            ]}
+            """);
+        Assert.Null(response.Lines[0].ItemIdentifier);
+        Assert.Equal("0017", response.Lines[1].ItemIdentifier);
+        Assert.All(response.Lines, line =>
+        {
+            Assert.Null(line.Cases);
+            Assert.Null(line.PrintedPerCase);
+        });
+    }
+
+    [Fact]
     public void Maps_Alternatives_Array_Into_ParsedLine_Alternatives()
     {
         var result = GeminiReceiptParser.MapResponse(ResponseWithAlternatives);

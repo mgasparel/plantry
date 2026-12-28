@@ -19,6 +19,7 @@ using Plantry.Web.Intake;
 using Plantry.Pantry.Application;
 using Plantry.Web.Pricing;
 using Xunit;
+using Xunit.Abstractions;
 using CatalogUnit = Plantry.Pantry.Domain.Unit;
 
 namespace Plantry.Tests.Integration.Intake;
@@ -31,9 +32,10 @@ namespace Plantry.Tests.Integration.Intake;
 /// households.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
-public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
+public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper output) : IAsyncLifetime
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly DateOnly ReviewDate = new(2026, 12, 28);
+    private static readonly IClock Clock = new FixedClock(ReviewDate);
     private HouseholdId _household;
     private readonly Guid _userId = Guid.CreateVersion7();
     private readonly Guid _locationId = Guid.CreateVersion7();
@@ -282,8 +284,10 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         Assert.Empty(await verify.PriceObservations.ToListAsync());
     }
 
-    [Fact]
-    public async Task Failed_manual_entry_preserves_ready_history_without_partial_purchases()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Manual_labels_are_display_only_and_failed_purchases_remain_ready(bool fail)
     {
         await using var context = NewIntakeDb();
         var tenant = new TestTenant(_household.Value);
@@ -299,23 +303,312 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         var command = new LogManualPurchaseCommand(_userId, "Grocer", null, new DateOnly(2026, 2, 3),
             [line, line], new ImportSessionRepository(context),
             new IntakeCreateProductService(products, units, categories, locations, Clock, tenant),
-            new FailOnCallAddStockPort(add, 2),
+            fail ? new FailOnCallAddStockPort(add, 2) : add,
             new IntakeRecordPriceService(new PriceObservationRepository(context), new UnitPriceCalculator(units), tenant,
                 NullLogger<RecordObservationCommand>.Instance),
             new IntakeEnsurePurchaseStoreService(stores, tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, stores),
             Clock, tenant, context, NullLogger<CommitSessionCommand>.Instance);
 
-        var failure = await command.ExecuteAsync();
-        Assert.Equal("Intake.CommitFailed", failure.Error.Code);
-        Assert.Contains("No lines were committed", failure.Error.Description);
+        var result = await command.ExecuteAsync();
+        Assert.Equal(!fail, result.IsSuccess);
+        if (fail)
+        {
+            Assert.Equal("Intake.CommitFailed", result.Error.Code);
+            Assert.Contains("No lines were committed", result.Error.Description);
+        }
         await using var verify = NewIntakeDb();
         var session = await verify.ImportSessions.Include(x => x.Lines).SingleAsync();
-        Assert.Equal(ImportStatus.Ready, session.Status);
+        Assert.Equal(fail ? ImportStatus.Ready : ImportStatus.Committed, session.Status);
         Assert.Equal(2, session.Lines.Count);
-        Assert.All(session.Lines, l => Assert.Equal(LineStatus.Confirmed, l.Status));
-        Assert.Empty(await verify.StockJournalEntries.ToListAsync());
+        Assert.All(session.Lines, l =>
+        {
+            Assert.Equal(fail ? LineStatus.Confirmed : LineStatus.Committed, l.Status);
+            Assert.Equal("Flour", l.ReceiptText);
+            Assert.Null(l.ObservedDescription);
+            Assert.Null(l.ItemIdentifier);
+            Assert.Null(l.StoreItemApproved);
+        });
+        Assert.Null(session.OriginalMerchantText);
+        Assert.Equal(fail ? 0 : 2, await verify.StockJournalEntries.CountAsync());
+        Assert.Equal(fail ? 0 : 2, await verify.PriceObservations.CountAsync());
+    }
+
+    [Fact]
+    public async Task Bubly_receipt_review()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var each = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var bubly = Product.Create(_household, "Bubly Lime", each.Id, Clock);
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Units.Add(each);
+            setup.Products.Add(bubly);
+            setup.Stores.Add(Store.Create(_household, "Corner store", Clock));
+            await setup.SaveChangesAsync();
+        }
+
+        foreach (var printedSize in new int?[] { 12, null, 8 })
+        {
+            var size = printedSize ?? 12;
+            var text = printedSize is null ? "BUBLY LIME" : $"BUBLY LIME {size}PK";
+            var parsedLine = new ParsedLine(1, text, null, null, 2m, "case", 12m, "none",
+                $$"""{"receipt_text":"{{text}}","item_id":"0017","cases":2,"per_case":{{printedSize?.ToString() ?? "null"}}}""",
+                ItemIdentifier: "0017", Cases: 2, PrintedPerCase: printedSize);
+            ImportSessionId id;
+            await using (var parse = NewIntakeDb())
+            {
+                id = (await new ParseSessionCommand([1], "image/jpeg", _userId,
+                    new ImportSessionRepository(parse), new MeasuredReceipt(parsedLine),
+                    new CatalogHintProvider(new ProductRepository(parse), new UnitRepository(parse)),
+                    Clock, tenant).ExecuteAsync()).Value;
+            }
+
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            await using (var review = NewIntakeDb())
+            {
+                var sessions = new ImportSessionRepository(review);
+                var reference = new ReviewReferenceDataProvider(new ProductRepository(review), new UnitRepository(review),
+                    new LocationRepository(review), new CategoryRepository(review), new StoreRepository(review));
+                var view = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
+                var shown = Assert.Single(new IntakeReviewHydrationBuilder().Build(view,
+                    ReviewDate, Clock.UtcNow, TimeZoneInfo.Utc, "$").Lines);
+                Assert.Equal((await review.Stores.SingleAsync()).Id.Value, view.EffectiveStoreId);
+                Assert.Null(view.SelectedStoreId);
+                Assert.Equal("Corner store", view.OriginalMerchantText);
+                Assert.Equal(text, shown.ObservedDescription);
+                Assert.Equal("0017", shown.ItemIdentifier);
+                Assert.Equal(2, shown.ObservedCases);
+                Assert.Equal(printedSize, shown.PrintedPerCase);
+                Assert.Null(shown.ApprovedPerCase);
+                Assert.Null(shown.Prefill.ProductId);
+                Assert.Null(shown.Prefill.LocationId);
+                Assert.Null(shown.Prefill.UnitId);
+                Assert.Equal(2m, shown.Prefill.Quantity);
+                Assert.Equal(12m, shown.Prefill.Price);
+                Assert.True((await new ResolveLineCommand(id, ImportLineId.From(Guid.Parse(shown.Line.LineId)), bubly.Id.Value,
+                    null, 2 * size, each.Id.Value, _locationId, null, 12m, sessions, tenant,
+                    quantityEntered: true, format: new CaseFormat(size)).ExecuteAsync()).IsSuccess);
+            }
+
+            await using (var reload = NewIntakeDb())
+            {
+                var confirmed = await reload.ImportLines.SingleAsync(l => l.SessionId == id);
+                Assert.Equal(LineStatus.Confirmed, confirmed.Status);
+                Assert.Equal(2 * size, confirmed.Quantity);
+                Assert.True(confirmed.StoreItemApproved);
+                Assert.Equal(size, confirmed.ApprovedPerCase);
+                Assert.Equal(printedSize, confirmed.PrintedPerCase);
+            }
+            timer.Stop();
+            Assert.True((await ExecuteCommitWithRealAdaptersAsync(id, null)).IsSuccess);
+            await using var verify = NewIntakeDb();
+            var line = await verify.ImportLines.SingleAsync(l => l.SessionId == id);
+            Assert.Equal(LineStatus.Committed, line.Status);
+            Assert.Equal(2 * size, line.Quantity);
+            Assert.Equal(text, line.ObservedDescription);
+            Assert.Equal("0017", line.ItemIdentifier);
+            Assert.Equal(2, line.ObservedCases);
+            Assert.Equal(printedSize, line.PrintedPerCase);
+            Assert.Equal(size, line.ApprovedPerCase);
+            Assert.True(line.StoreItemApproved);
+            var session = await verify.ImportSessions.SingleAsync(s => s.Id == id);
+            Assert.Null(session.SelectedStoreId);
+            Assert.Equal((await verify.Stores.SingleAsync()).Id.Value, session.EffectiveStoreId);
+            var observationId = PriceObservationId.From(line.PriceObservationId!.Value);
+            var observation = await verify.PriceObservations.SingleAsync(p => p.Id == observationId);
+            Assert.Equal(session.EffectiveStoreId, observation.StoreId);
+            Assert.Equal(12m, observation.Price);
+            output.WriteLine($"Bubly {text} review {timer.Elapsed.TotalMilliseconds:F2} ms; committed {line.Quantity} ea");
+        }
+    }
+
+    [Fact]
+    public async Task Unpriced_receipt_keeps_each_observed_pair_and_only_explicit_format_answers()
+    {
+        var tenant = new TestTenant(_household.Value);
+        ImportSessionId id;
+        await using (var parse = NewIntakeDb())
+        {
+            var receipt = GeminiReceiptParser.MapResponse("""
+                {"merchant":"New Grocer","lines":[
+                    {"receipt_text":"BUBLY LIME MRJ","item_id":"0017","quantity":2,"cases":2,"per_case":8},
+                    {"receipt_text":"BUBLY LIME","quantity":24},
+                    {"item_id":"0017","quantity":1}
+                ]}
+                """);
+            id = (await new ParseSessionCommand([1], "image/jpeg", _userId,
+                new ImportSessionRepository(parse), new FixedReceipt(receipt),
+                new CatalogHintProvider(new ProductRepository(parse), new UnitRepository(parse)),
+                Clock, tenant).ExecuteAsync()).Value;
+        }
+
+        await using (var review = NewIntakeDb())
+        {
+            var sessions = new ImportSessionRepository(review);
+            var reference = new ReviewReferenceDataProvider(new ProductRepository(review), new UnitRepository(review),
+                new LocationRepository(review), new CategoryRepository(review), new StoreRepository(review));
+            var view = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
+            Assert.Null(view.EffectiveStoreId);
+            Assert.Empty(await review.Stores.ToListAsync());
+            var identifierOnly = Assert.Single(view.Lines, row => row.LineNo == 3);
+            Assert.Equal("0017", identifierOnly.ItemIdentifier);
+            Assert.Null(identifierOnly.ObservedDescription);
+            Assert.Null(identifierOnly.StoreItemApproved);
+            foreach (var row in view.Lines)
+            {
+                var format = row.LineNo == 1 ? new CaseFormat(12) : null;
+                Assert.True((await new ResolveLineCommand(id, ImportLineId.From(row.LineId), _productId.Value,
+                    null, 24, _gramsId.Value, _locationId, null, null, sessions, tenant, format: format)
+                    .ExecuteAsync()).IsSuccess);
+            }
+        }
+
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(id, null)).IsSuccess);
+        await using var verify = NewIntakeDb();
+        var session = await verify.ImportSessions.Include(s => s.Lines).SingleAsync();
+        var store = await verify.Stores.SingleAsync();
+        Assert.Equal("New Grocer", store.Name);
+        Assert.Equal(store.Id.Value, session.EffectiveStoreId);
+        Assert.Null(session.SelectedStoreId);
         Assert.Empty(await verify.PriceObservations.ToListAsync());
+        var first = Assert.Single(session.Lines, line => line.LineNo == 1);
+        Assert.True(first.StoreItemApproved);
+        Assert.Equal("BUBLY LIME MRJ", first.ObservedDescription);
+        Assert.Equal("0017", first.ItemIdentifier);
+        Assert.Equal(2, first.ObservedCases);
+        Assert.Equal(8, first.PrintedPerCase);
+        Assert.Equal(12, first.ApprovedPerCase);
+        var second = Assert.Single(session.Lines, line => line.LineNo == 2);
+        Assert.Equal("BUBLY LIME", second.ObservedDescription);
+        Assert.Null(second.ItemIdentifier);
+        Assert.Null(second.ObservedCases);
+        Assert.Null(second.PrintedPerCase);
+        Assert.Null(second.ApprovedPerCase);
+        Assert.True(second.StoreItemApproved);
+        var third = Assert.Single(session.Lines, line => line.LineNo == 3);
+        Assert.Equal("0017", third.ItemIdentifier);
+        Assert.Null(third.ObservedDescription);
+        Assert.Null(third.StoreItemApproved);
+    }
+
+    private sealed class FixedReceipt(ReceiptParseResult receipt) : IReceiptParser
+    {
+        public Task<ReceiptParseResult> ParseAsync(byte[] imageBytes, string contentType,
+            IReadOnlyList<ProductHint> catalogHints, CancellationToken ct = default) => Task.FromResult(receipt);
+    }
+
+    [Fact]
+    public async Task Changing_store_invalidates_only_the_association_and_rejects_a_foreign_selection()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var first = Store.Create(_household, "Corner store", Clock);
+        var second = Store.Create(_household, "Other", Clock);
+        var foreign = Store.Create(HouseholdId.New(), "Elsewhere", Clock);
+        await using (var other = NewIntakeDbFor(foreign.HouseholdId))
+        {
+            other.Stores.Add(foreign);
+            await other.SaveChangesAsync();
+        }
+
+        ImportSessionId id;
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Stores.AddRange(first, second);
+            var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+            var line = session.AddLine(1, "BUBLY LIME MRJ", SuggestedConfidence.None, null,
+                itemIdentifier: "0017", cases: 2, printedPerCase: 8);
+            session.MarkReady("Corner  store", Clock.UtcNow);
+            line.Confirm(_productId.Value, null, 24, _gramsId.Value, _locationId, null, 12, format: new CaseFormat(12));
+            setup.ImportSessions.Add(session);
+            await setup.SaveChangesAsync();
+            id = session.Id;
+        }
+
+        await using (var review = NewIntakeDb())
+        {
+            var sessions = new ImportSessionRepository(review);
+            var reference = new ReviewReferenceDataProvider(new ProductRepository(review), new UnitRepository(review),
+                new LocationRepository(review), new CategoryRepository(review), new StoreRepository(review));
+            Task<Result> Edit(Guid store) => new CorrectSessionHeaderCommand(id, "Reviewed", store, null, null,
+                sessions, reference, Clock, tenant).ExecuteAsync();
+            Assert.Equal("Intake.UnknownStore", (await Edit(foreign.Id.Value)).Error.Code);
+            Assert.True((await Edit(first.Id.Value)).IsSuccess);
+            Assert.True((await review.ImportLines.SingleAsync()).StoreItemApproved);
+            Assert.True((await Edit(second.Id.Value)).IsSuccess);
+        }
+
+        await using (var reload = NewIntakeDb())
+        {
+            var session = await reload.ImportSessions.Include(s => s.Lines).SingleAsync();
+            Assert.Equal("Corner  store", session.OriginalMerchantText);
+            Assert.Equal("Reviewed", session.MerchantText);
+            Assert.Equal(second.Id.Value, session.SelectedStoreId);
+            var line = Assert.Single(session.Lines);
+            Assert.False(line.StoreItemApproved);
+            Assert.Equal("BUBLY LIME MRJ", line.ObservedDescription);
+            Assert.Equal("0017", line.ItemIdentifier);
+            Assert.Equal(2, line.ObservedCases);
+            Assert.Equal(8, line.PrintedPerCase);
+            Assert.Equal(12, line.ApprovedPerCase);
+            Assert.Equal(_productId.Value, line.ProductId);
+            Assert.Equal(24, line.Quantity);
+        }
+
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(id, null)).IsSuccess);
+        await using var verify = NewIntakeDb();
+        Assert.Equal(second.Id.Value, (await verify.ImportSessions.SingleAsync()).EffectiveStoreId);
+        Assert.Equal(second.Id.Value, (await verify.PriceObservations.SingleAsync()).StoreId);
+        Assert.False((await verify.ImportLines.SingleAsync()).StoreItemApproved);
+        Assert.Equal(2, await verify.Stores.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("Unknown Store", true)]
+    [InlineData("  ", false)]
+    public async Task No_store_is_created_for_dismissed_or_blank_receipts(string merchant, bool dismissed)
+    {
+        await using var setup = NewIntakeDb();
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        var line = session.AddLine(1, "BUBLY LIME", SuggestedConfidence.None, null);
+        session.MarkReady(merchant, Clock.UtcNow);
+        if (dismissed)
+            line.Dismiss();
+        else
+            line.Confirm(_productId.Value, null, 24, _gramsId.Value, _locationId, null, null);
+        setup.ImportSessions.Add(session);
+        await setup.SaveChangesAsync();
+
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(session.Id, null)).IsSuccess);
+        await using var verify = NewIntakeDb();
+        Assert.Null((await verify.ImportSessions.SingleAsync()).EffectiveStoreId);
+        Assert.Empty(await verify.Stores.ToListAsync());
+        Assert.NotEqual(true, (await verify.ImportLines.SingleAsync()).StoreItemApproved);
+    }
+
+    [Fact]
+    public async Task A_stale_selected_store_cannot_commit_even_without_a_price()
+    {
+        await using var setup = NewIntakeDb();
+        var store = Store.Create(_household, "Closed", Clock);
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        session.MarkReady("Closed", Clock.UtcNow);
+        session.CorrectHeader("Closed", store.Id.Value, null, null, Clock);
+        session.AddLine(1, "BUBLY LIME", SuggestedConfidence.None, null)
+            .Confirm(_productId.Value, null, 24, _gramsId.Value, _locationId, null, null);
+        setup.Stores.Add(store);
+        setup.ImportSessions.Add(session);
+        await setup.SaveChangesAsync();
+
+        store.Archive(Clock);
+        await setup.SaveChangesAsync();
+        var result = await ExecuteCommitWithRealAdaptersAsync(session.Id, null);
+        Assert.Equal("Intake.UnknownStore", result.Error.Code);
+        await using var verify = NewIntakeDb();
+        var saved = await verify.ImportSessions.SingleAsync();
+        Assert.Equal(ImportStatus.Ready, saved.Status);
+        Assert.Null(saved.EffectiveStoreId);
+        Assert.Empty(await verify.StockEntries.ToListAsync());
     }
 
     private sealed class MeasuredReceipt(ParsedLine line) : IReceiptParser

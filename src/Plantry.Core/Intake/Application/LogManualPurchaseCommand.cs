@@ -51,7 +51,7 @@ public sealed record ManualPurchaseLineInput(
 /// <para><b>Sequence</b> (no new <see cref="ImportSession"/> members needed): <see cref="ImportSession.Start"/>
 /// with <see cref="ImportSourceType.Manual"/> (→ Parsing) → <see cref="ImportSession.MarkReady"/> with the
 /// typed purchase date as receipt metadata (→ Ready) → <see cref="ImportSession.CorrectHeader"/> to carry an
-/// explicitly-picked store id straight through to <see cref="CommitSessionCommand.ResolvePurchaseStoreAsync"/>
+/// explicitly-picked store id straight through to <see cref="CommitSessionCommand"/>
 /// → one <see cref="ImportSession.AddLine"/> + <see cref="ImportLine.Confirm"/>/<see cref="ImportLine.ConfirmAsNew"/>
 /// per typed line, every <c>Suggested*</c> field left null (there is no AI suggestion on a typed line — the
 /// line's own <see cref="SuggestedConfidence"/> is <see cref="SuggestedConfidence.None"/>, literally true) →

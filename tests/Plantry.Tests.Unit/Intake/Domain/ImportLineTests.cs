@@ -1,6 +1,7 @@
 using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
+using Plantry.Tests.Unit.Intake.Application;
 
 namespace Plantry.Tests.Unit.Intake.Domain;
 
@@ -10,7 +11,7 @@ public sealed class ImportLineTests
     private static readonly Guid ProductId = Guid.CreateVersion7();
     private static readonly Guid UnitId = Guid.CreateVersion7();
     private static readonly Guid LocationId = Guid.CreateVersion7();
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new MutableClock(new DateTimeOffset(2026, 12, 28, 0, 0, 0, TimeSpan.Zero));
 
     private static ImportLine MakeLine(SuggestedConfidence confidence = SuggestedConfidence.High) =>
         MakeLineWithSuggestions(confidence);
@@ -26,6 +27,27 @@ public sealed class ImportLineTests
         var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.CreateVersion7(), Clock);
         return session.AddLine(1, "500g Flour", confidence, """{"qty":500}""",
             suggestedProductId, suggestedProductName, suggestedQuantity, suggestedUnitLabel, suggestedPrice);
+    }
+
+    [Fact]
+    public void Format_survives_price_and_location_edits_but_requires_a_new_choice_after_rematching()
+    {
+        var line = MakeLine();
+        line.Confirm(ProductId, null, 24, UnitId, LocationId, null, 12, format: new CaseFormat(12));
+        var otherLocation = Guid.Parse("10000000-0000-0000-0000-000000000001");
+        line.Confirm(ProductId, null, 24, UnitId, otherLocation, null, 10);
+        Assert.Equal(12, line.ApprovedPerCase);
+
+        var replacement = Guid.Parse("20000000-0000-0000-0000-000000000001");
+        line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10);
+        Assert.True(line.StoreItemApproved);
+        Assert.Null(line.ApprovedPerCase);
+        Assert.True(line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10, format: new CaseFormat(0)).IsFailure);
+        Assert.Null(line.ApprovedPerCase);
+
+        line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10, format: new CaseFormat(12));
+        line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10, format: new CaseFormat(null));
+        Assert.Null(line.ApprovedPerCase);
     }
 
     [Fact]

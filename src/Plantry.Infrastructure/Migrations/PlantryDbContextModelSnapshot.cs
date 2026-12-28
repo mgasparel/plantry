@@ -409,6 +409,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("amended_quantity");
 
+                    b.Property<int?>("ApprovedPerCase")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_per_case");
+
                     b.Property<bool>("AssociationFlagged")
                         .HasColumnType("boolean")
                         .HasColumnName("association_flagged");
@@ -443,6 +447,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("household_id");
 
+                    b.Property<string>("ItemIdentifier")
+                        .HasColumnType("text")
+                        .HasColumnName("item_identifier");
+
                     b.Property<Guid?>("JournalId")
                         .HasColumnType("uuid")
                         .HasColumnName("journal_id");
@@ -472,6 +480,15 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("new_product_name");
 
+                    b.Property<int?>("ObservedCases")
+                        .HasColumnType("integer")
+                        .HasColumnName("observed_cases");
+
+                    b.Property<string>("ObservedDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("observed_description");
+
                     b.Property<decimal?>("Price")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
@@ -480,6 +497,10 @@ namespace Plantry.Infrastructure.Migrations
                     b.Property<Guid?>("PriceObservationId")
                         .HasColumnType("uuid")
                         .HasColumnName("price_observation_id");
+
+                    b.Property<int?>("PrintedPerCase")
+                        .HasColumnType("integer")
+                        .HasColumnName("printed_per_case");
 
                     b.Property<Guid?>("ProductId")
                         .HasColumnType("uuid")
@@ -535,6 +556,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
+
+                    b.Property<bool?>("StoreItemApproved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("store_item_approved");
 
                     b.Property<string>("SuggestedAlternatives")
                         .HasColumnType("jsonb")
@@ -647,6 +672,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid?>("EffectiveStoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("effective_store_id");
+
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid")
                         .HasColumnName("household_id");
@@ -655,6 +684,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("merchant_text");
+
+                    b.Property<string>("OriginalMerchantText")
+                        .HasColumnType("text")
+                        .HasColumnName("original_merchant_text");
 
                     b.Property<string>("ParseError")
                         .HasMaxLength(2000)

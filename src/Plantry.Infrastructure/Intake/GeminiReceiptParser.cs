@@ -96,6 +96,9 @@ public sealed class GeminiReceiptParser : IReceiptParser
             {
               "line_no": 1,
               "receipt_text": "the item text as printed",
+              "item_id": null,
+              "cases": null,
+              "per_case": null,
               "suggested_product_id": "catalog UUID from the list, or null",
               "suggested_product_name": "the matched catalog name, or null",
               "quantity": 1,
@@ -113,6 +116,11 @@ public sealed class GeminiReceiptParser : IReceiptParser
 
         Rules:
         - One line per purchased product. Skip savings lines, subtotals, loyalty points, totals, headers.
+        - Keep receipt_text verbatim, including suffixes. Copy a printed retailer item identifier
+          into item_id as a string, preserving leading zeroes. Otherwise use null.
+        - Set cases to the number of cases bought and per_case to the number of units in one case
+          only when each fact is explicitly printed. Leave each unknown field null. Never infer
+          these from the product, quantity, price, totals or estimates.
         - price = final amount paid for that line after discounts.
         - quantity = weight (kg/lb) for weight-priced items, otherwise the item count.
         - suggested_product_id MUST be copied verbatim from the catalog list below, or null.
@@ -326,7 +334,10 @@ public sealed class GeminiReceiptParser : IReceiptParser
                         RawJson: el.GetRawText(),
                         Alternatives: MapAlternatives(el, primaryId),
                         EstimatedEachCount: GetPositiveDecimal(el, "estimated_each_count"),
-                        EstimatedEachConfidence: GetString(el, "each_confidence")));
+                        EstimatedEachConfidence: GetString(el, "each_confidence"),
+                        ItemIdentifier: GetString(el, "item_id"),
+                        Cases: GetInt(el, "cases") is > 0 and var cases ? cases : null,
+                        PrintedPerCase: GetInt(el, "per_case") is > 0 and var contents ? contents : null));
                 }
             }
 

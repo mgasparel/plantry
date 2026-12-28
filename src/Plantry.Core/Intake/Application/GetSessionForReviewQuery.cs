@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Tenancy;
@@ -48,6 +49,12 @@ public sealed record ReviewLineView(
     public Guid? NewProductDefaultLocationId { get; init; }
     public MeasuredCount? CountSuggestion { get; init; }
     public bool? QuantityEntered { get; init; }
+    public string? ObservedDescription { get; init; }
+    public string? ItemIdentifier { get; init; }
+    public int? ObservedCases { get; init; }
+    public int? PrintedPerCase { get; init; }
+    public bool? StoreItemApproved { get; init; }
+    public int? ApprovedPerCase { get; init; }
 
     /// <summary>
     /// Projects a domain <see cref="ImportLine"/> onto its read view — the single mapping point shared by
@@ -95,7 +102,13 @@ public sealed record ReviewLineView(
             NewProductDefaultUnitId = l.NewProductDefaultUnitId,
             NewProductDefaultLocationId = l.NewProductDefaultLocationId,
             CountSuggestion = l.CountSuggestion,
-            QuantityEntered = l.QuantityEntered
+            QuantityEntered = l.QuantityEntered,
+            ObservedDescription = l.ObservedDescription,
+            ItemIdentifier = l.ItemIdentifier,
+            ObservedCases = l.ObservedCases,
+            PrintedPerCase = l.PrintedPerCase,
+            StoreItemApproved = l.StoreItemApproved,
+            ApprovedPerCase = l.ApprovedPerCase
         };
     }
 }
@@ -133,7 +146,9 @@ public sealed record SessionReviewView(
     decimal? Total = null,
     string? PaymentDescriptor = null,
     string? ReceiptNumber = null,
-    IReadOnlyList<ReviewStagedProductView>? StagedProducts = null);
+    IReadOnlyList<ReviewStagedProductView>? StagedProducts = null,
+    string? OriginalMerchantText = null,
+    Guid? EffectiveStoreId = null);
 
 /// <summary>
 /// Read query (SPEC §2e): loads a <see cref="ImportSession"/> with its lines and the household's Catalog
@@ -145,9 +160,27 @@ public sealed class GetSessionForReviewQuery(
     ImportSessionId sessionId,
     IImportSessionRepository sessions,
     IReviewReferenceDataProvider referenceData,
-    ITenantContext tenant)
+    ITenantContext tenant,
+    ILogger<GetSessionForReviewQuery>? logger = null)
 {
     public async Task<Result<SessionReviewView>> ExecuteAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await LoadAsync(ct);
+            if (result.IsFailure)
+                logger?.LogWarning("Review rejected for session {SessionId}. Error: {ErrorCode}.",
+                    sessionId.Value, result.Error.Code);
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Review failed for session {SessionId}.", sessionId.Value);
+            throw;
+        }
+    }
+
+    private async Task<Result<SessionReviewView>> LoadAsync(CancellationToken ct)
     {
         if (tenant.HouseholdId is null)
             return Error.Unauthorized;
@@ -183,6 +216,10 @@ public sealed class GetSessionForReviewQuery(
             session.ReceiptNumber,
             session.StagedProducts
                 .Select(p => new ReviewStagedProductView(p.Id, p.Name, p.CategoryId, p.DefaultUnitId, p.DefaultLocationId))
-                .ToList());
+                .ToList(),
+            session.OriginalMerchantText,
+            session.Status == ImportStatus.Ready
+                ? reference.MatchStore(session.MerchantText, session.SelectedStoreId)
+                : session.EffectiveStoreId);
     }
 }

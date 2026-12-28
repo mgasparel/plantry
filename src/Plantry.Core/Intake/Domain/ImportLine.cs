@@ -12,6 +12,9 @@ public sealed record AlternativeCandidate(
     string ProductName,
     decimal Confidence);
 
+/// <summary>Omission preserves an existing answer. An explicit null clears it.</summary>
+public sealed record CaseFormat(int? UnitsPerCase);
+
 /// <summary>
 /// Child entity of <see cref="ImportSession"/>. AI-populated fields are set once at creation and
 /// never overwritten (ACL invariant on <see cref="RawParse"/>). User-resolved fields are mutable
@@ -27,6 +30,16 @@ public sealed class ImportLine : Entity<ImportLineId>
     public HouseholdId HouseholdId { get; private set; }
     public int LineNo { get; private set; }
     public string ReceiptText { get; private set; } = string.Empty;
+    // Manual display labels and pre-evidence rows have no observed retailer item.
+    public string? ObservedDescription { get; private set; }
+    public string? ItemIdentifier { get; private set; }
+    public int? ObservedCases { get; private set; }
+    public int? PrintedPerCase { get; private set; }
+
+    // A household may approve a product without supplying a format, or correct a printed size.
+    public bool? StoreItemApproved { get; private set; }
+    public int? ApprovedPerCase { get; private set; }
+
     public SuggestedConfidence SuggestedConfidence { get; private set; }
     public string? RawParse { get; private set; }
     public Guid? SuggestedProductId { get; private set; }
@@ -193,20 +206,40 @@ public sealed class ImportLine : Entity<ImportLineId>
             Status = LineStatus.Pending,
         };
 
+    internal void CaptureReceiptItem(string? itemIdentifier, int? cases, int? printedPerCase)
+    {
+        ObservedDescription = string.IsNullOrWhiteSpace(ReceiptText) ? null : ReceiptText;
+        ItemIdentifier = string.IsNullOrWhiteSpace(itemIdentifier) ? null : itemIdentifier;
+        ObservedCases = cases is > 0 ? cases : null;
+        PrintedPerCase = printedPerCase is > 0 ? printedPerCase : null;
+    }
+
+    internal void InvalidateStoreApproval()
+    {
+        if (StoreItemApproved == true)
+            StoreItemApproved = false;
+    }
+
     public Result Confirm(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, decimal? price, bool quantityEntered = false)
+        DateOnly? expiryDate, decimal? price, bool quantityEntered = false, CaseFormat? format = null)
     {
         if (Status == LineStatus.Dismissed)
             return Error.Custom("Intake.LineAlreadyDismissed", "Cannot confirm a dismissed line.");
         if (Status == LineStatus.Committed)
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
 
+        if (format?.UnitsPerCase is <= 0)
+            return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
+
         var changedMatch = ProductId != productId;
+        if (SkuId != skuId)
+            ApprovedPerCase = null;
         if (CountSuggestion?.ProductId != productId)
             CountSuggestion = null;
         ProductId = productId;
         SkuId = skuId;
+        SaveItemDecision(changedMatch, unitId, format);
         SetReviewedQuantity(quantity, unitId, quantityEntered, changedMatch);
         LocationId = locationId;
         ExpiryDate = expiryDate;
@@ -233,7 +266,8 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     public Result ConfirmAsNew(
         string newProductName, Guid? newProductCategoryId, Guid? newProductDefaultLocationId, decimal quantity, Guid defaultUnitId, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, decimal? price, Guid? stagedProductId = null, bool quantityEntered = false)
+        DateOnly? expiryDate, decimal? price, Guid? stagedProductId = null, bool quantityEntered = false,
+        CaseFormat? format = null)
     {
         if (Status == LineStatus.Dismissed)
             return Error.Custom("Intake.LineAlreadyDismissed", "Cannot confirm a dismissed line.");
@@ -241,6 +275,9 @@ public sealed class ImportLine : Entity<ImportLineId>
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
         if (string.IsNullOrWhiteSpace(newProductName))
             return Error.Custom("Intake.MissingProductName", "A new product needs a name.");
+
+        if (format?.UnitsPerCase is <= 0)
+            return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
 
         var changedMatch = !IsNewProduct || StagedProductId != stagedProductId
             || NewProductName != newProductName.Trim();
@@ -252,12 +289,22 @@ public sealed class ImportLine : Entity<ImportLineId>
         NewProductDefaultUnitId = defaultUnitId;
         NewProductDefaultLocationId = newProductDefaultLocationId;
         StagedProductId = stagedProductId;
+        SaveItemDecision(changedMatch, unitId, format);
         SetReviewedQuantity(quantity, unitId, quantityEntered, changedMatch);
         LocationId = locationId;
         ExpiryDate = expiryDate;
         Price = price;
         Status = LineStatus.Confirmed;
         return Result.Success();
+    }
+
+    private void SaveItemDecision(bool changedMatch, Guid unitId, CaseFormat? format)
+    {
+        // A price or location edit must not reapprove a match invalidated by a Store correction.
+        if (ObservedDescription is not null && (changedMatch || Status == LineStatus.Pending))
+            StoreItemApproved = true;
+        if (changedMatch || UnitId != unitId || format is not null)
+            ApprovedPerCase = format?.UnitsPerCase;
     }
 
     private void SetReviewedQuantity(decimal quantity, Guid unitId, bool entered, bool changedMatch)
@@ -279,6 +326,7 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status == LineStatus.Committed)
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot dismiss an already committed line.");
 
+        InvalidateStoreApproval();
         Status = LineStatus.Dismissed;
         return Result.Success();
     }
@@ -319,6 +367,8 @@ public sealed class ImportLine : Entity<ImportLineId>
         SkuId = null;
         Quantity = null;
         QuantityEntered = null;
+        StoreItemApproved = null;
+        ApprovedPerCase = null;
         UnitId = null;
         LocationId = null;
         ExpiryDate = null;

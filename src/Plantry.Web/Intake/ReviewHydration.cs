@@ -45,7 +45,9 @@ public sealed record SessionHydration(
     // backwards-compatible; a session with an alias emits the list and the client merges it into its
     // search options.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<StagedProductHydration>? StagedProducts = null);
+    IReadOnlyList<StagedProductHydration>? StagedProducts = null,
+    string? OriginalMerchantText = null,
+    Guid? EffectiveStoreId = null);
 
 /// <summary>A catalog product the drawer can resolve a line to, with the defaults the
 /// client applies on (re-)selection.</summary>
@@ -104,7 +106,13 @@ public sealed record LineHydration(
     EstimateHydration? Estimate = null,
     bool? RequiresIndividualReview = null,
     bool? Measured = null,
-    bool? QuantityEntered = null);
+    bool? QuantityEntered = null,
+    string? ObservedDescription = null,
+    string? ItemIdentifier = null,
+    int? ObservedCases = null,
+    int? PrintedPerCase = null,
+    bool? StoreItemApproved = null,
+    int? ApprovedPerCase = null);
 
 /// <summary>Measured sale, approximate count and the reason for the suggestion.</summary>
 public sealed record EstimateHydration(

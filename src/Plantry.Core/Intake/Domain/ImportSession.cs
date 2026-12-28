@@ -14,7 +14,9 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
     public ImportSourceType SourceType { get; private set; }
     public Guid UserId { get; private set; }
     public ImportStatus Status { get; private set; }
+    public string? OriginalMerchantText { get; private set; }
     public string? MerchantText { get; private set; }
+    public Guid? EffectiveStoreId { get; private set; }
 
     /// <summary>
     /// The Catalog <c>store_id</c> the user explicitly picked in review (plantry-yobz), held as a bare
@@ -80,7 +82,10 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
         decimal? receiptWeight = null,
         string? receiptWeightUnitLabel = null,
         decimal? estimatedEachCount = null,
-        SuggestedConfidence? estimatedEachConfidence = null)
+        SuggestedConfidence? estimatedEachConfidence = null,
+        string? itemIdentifier = null,
+        int? cases = null,
+        int? printedPerCase = null)
     {
         var line = ImportLine.Create(
             ImportLineId.New(),
@@ -100,6 +105,8 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
             receiptWeightUnitLabel,
             estimatedEachCount,
             estimatedEachConfidence);
+        if (SourceType == ImportSourceType.Receipt)
+            line.CaptureReceiptItem(itemIdentifier, cases, printedPerCase);
         _lines.Add(line);
         return line;
     }
@@ -223,6 +230,8 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
         if (Status != ImportStatus.Parsing)
             return Error.Custom("Intake.InvalidTransition", $"Cannot mark ready from status '{Status}'.");
 
+        if (SourceType == ImportSourceType.Receipt)
+            OriginalMerchantText = merchantText;
         MerchantText = merchantText;
         if (metadata is not null)
         {
@@ -258,12 +267,17 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
     /// </list>
     /// </summary>
     public Result CorrectHeader(
-        string? merchantText, Guid? selectedStoreId, DateOnly? purchaseDate, TimeOnly? purchaseTime, IClock clock)
+        string? merchantText, Guid? selectedStoreId, DateOnly? purchaseDate, TimeOnly? purchaseTime, IClock clock,
+        bool? storeChanged = null)
     {
         if (Status != ImportStatus.Ready)
             return Error.Custom("Intake.InvalidTransition", $"Cannot correct the header from status '{Status}'.");
 
-        MerchantText = string.IsNullOrWhiteSpace(merchantText) ? null : merchantText.Trim();
+        var reviewedName = string.IsNullOrWhiteSpace(merchantText) ? null : merchantText.Trim();
+        if (storeChanged ?? (selectedStoreId != SelectedStoreId || selectedStoreId is null && MerchantText != reviewedName))
+            foreach (var line in _lines)
+                line.InvalidateStoreApproval();
+        MerchantText = reviewedName;
         SelectedStoreId = selectedStoreId;
         PurchaseDate = purchaseDate;
         PurchaseTime = purchaseTime;
@@ -271,11 +285,15 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
         return Result.Success();
     }
 
-    public Result MarkCommitted(DateTimeOffset committedAt)
+    public Result MarkCommitted(DateTimeOffset committedAt, Guid? effectiveStoreId = null)
     {
         if (Status != ImportStatus.Ready)
             return Error.Custom("Intake.InvalidTransition", $"Cannot commit from status '{Status}'.");
 
+        EffectiveStoreId = effectiveStoreId;
+        if (effectiveStoreId is null)
+            foreach (var line in _lines)
+                line.InvalidateStoreApproval();
         CommittedAt = committedAt;
         Status = ImportStatus.Committed;
         UpdatedAt = committedAt;

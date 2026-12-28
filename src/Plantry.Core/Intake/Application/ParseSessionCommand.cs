@@ -75,7 +75,8 @@ public sealed class ParseSessionCommand(
             session.AddLine(line.LineNo, line.ReceiptText, MapConfidence(line.Confidence), line.RawJson,
                 line.SuggestedProductId, line.SuggestedProductName, line.Quantity, line.UnitLabel, line.Price,
                 alternatives is { Count: >= ImportLine.MinAlternativesForSuggestion } ? alternatives : null,
-                receiptWeight, receiptWeightUnitLabel, estimatedEachCount, estimatedEachConfidence);
+                receiptWeight, receiptWeightUnitLabel, estimatedEachCount, estimatedEachConfidence,
+                line.ItemIdentifier, line.Cases, line.PrintedPerCase);
         }
 
         var sales = session.Lines

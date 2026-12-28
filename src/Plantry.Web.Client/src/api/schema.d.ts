@@ -4196,6 +4196,10 @@ export interface components {
             lines: components["schemas"]["ReviewPriceStat"][];
             status: string;
         };
+        CaseFormat: {
+            /** Format: int32 */
+            unitsPerCase: null | number | string;
+        };
         CatalogCategoriesResponse: {
             categories: components["schemas"]["CatalogCategoryDto"][];
             isSorted: boolean;
@@ -4993,6 +4997,7 @@ export interface components {
             /** Format: double */
             quantity?: null | number | string;
             quantityEntered?: boolean;
+            format?: null | components["schemas"]["CaseFormat"];
             basisToken?: null | string;
             /** Format: uuid */
             unitId?: null | string;
@@ -5062,6 +5067,9 @@ export interface components {
             receiptNo: null | string;
             currencySymbol: string;
             stagedProducts: null | components["schemas"]["StagedProductHydration"][];
+            originalMerchantText: null | string;
+            /** Format: uuid */
+            effectiveStoreId: null | string;
         };
         IntakeSessionView: {
             /** Format: uuid */
@@ -5118,6 +5126,15 @@ export interface components {
             requiresIndividualReview?: null | boolean;
             measured?: null | boolean;
             quantityEntered?: null | boolean;
+            observedDescription?: null | string;
+            itemIdentifier?: null | string;
+            /** Format: int32 */
+            observedCases?: null | number | string;
+            /** Format: int32 */
+            printedPerCase?: null | number | string;
+            storeItemApproved?: null | boolean;
+            /** Format: int32 */
+            approvedPerCase?: null | number | string;
         };
         LineSeed: {
             lineId: string;

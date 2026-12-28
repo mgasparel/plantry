@@ -92,7 +92,13 @@ public sealed class IntakeReviewHydrationBuilder
                     ? null : EstimateFor(l, l.CountSuggestion),
                 RequiresIndividualReview: ReviewPrefill.NeedsIndividualReview(l, prefillUnitId, reference),
                 Measured: l.ReceiptWeight.HasValue,
-                QuantityEntered: l.QuantityEntered);
+                QuantityEntered: l.QuantityEntered,
+                ObservedDescription: l.ObservedDescription,
+                ItemIdentifier: l.ItemIdentifier,
+                ObservedCases: l.ObservedCases,
+                PrintedPerCase: l.PrintedPerCase,
+                StoreItemApproved: l.StoreItemApproved,
+                ApprovedPerCase: l.ApprovedPerCase);
         }).ToList();
 
         return new SessionHydration(
@@ -133,7 +139,9 @@ public sealed class IntakeReviewHydrationBuilder
             // Household display-currency symbol resolved by the caller (Review.cshtml.cs) via MoneyDisplay.Symbol —
             // the client prefixes it in its money formatters (plantry-2x6e.3).
             CurrencySymbol: currencySymbol,
-            StagedProducts: stagedProducts is { Count: > 0 } ? stagedProducts : null);
+            StagedProducts: stagedProducts is { Count: > 0 } ? stagedProducts : null,
+            OriginalMerchantText: session.OriginalMerchantText,
+            EffectiveStoreId: session.EffectiveStoreId);
     }
 
     public static EstimateHydration? EstimateFor(ReviewLineView line, MeasuredCount? suggestion)
