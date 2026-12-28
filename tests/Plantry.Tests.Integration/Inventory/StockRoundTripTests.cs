@@ -1,4 +1,7 @@
 using Plantry.Infrastructure;
+using Microsoft.Extensions.Logging.Abstractions;
+using Plantry.Pantry.Application;
+using Plantry.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Plantry.Pantry.Domain;
@@ -416,6 +419,68 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         var twice = await Assert.ThrowsAsync<PostgresException>(() =>
             Reverse(_household.Value, _productId, reversal.Id.Value));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, twice.SqlState);
+    }
+
+    [Fact]
+    public async Task ReversalLeavesHistoryButExcludesTheDeductionFromStatsAndAmendmentFloor()
+    {
+        var clock = new FixedClock(new DateOnly(2026, 1, 1));
+        var unit = Unit.Create(_household, "g", "grams", Dimension.Mass, 1m, isBase: true);
+        var product = Product.Create(_household, "Flour", unit.Id, clock);
+        var stock = ProductStock.Start(_household, product.Id.Value, clock);
+        var lot = stock.AddStock(10m, unit.Id.Value, _locationId, _userId, clock);
+        var action = Guid.CreateVersion7();
+        var converter = new SameUnitConverter();
+        stock.Consume(2m, unit.Id.Value, StockReason.Consumed, converter, _userId, clock, action, StockSourceType.Eat);
+        stock.Consume(1m, unit.Id.Value, StockReason.Consumed, converter, _userId, clock);
+        stock.Consume(1m, unit.Id.Value, StockReason.Discarded, converter, _userId, clock);
+        var original = stock.Journal.Single(j => j.SourceRef == action);
+
+        await using (var seed = NewInventoryDb())
+        {
+            seed.Units.Add(unit);
+            seed.Products.Add(product);
+            seed.AddStock(stock);
+            await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE inventory.lot SET quantity = quantity + 2
+                WHERE household_id = {_household.Value} AND entry_id = {lot.Id.Value};
+                INSERT INTO inventory.stock_journal_entry
+                    (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type,
+                     source_ref, occurred_at, user_id, reverses_journal_id)
+                VALUES ({Guid.CreateVersion7()}, {_household.Value}, {product.Id.Value}, {lot.Id.Value}, 2,
+                    {unit.Id.Value}, 'Reversal', 'Eat', {action}, {clock.UtcNow}, {_userId}, {original.Id.Value})
+                """);
+        }
+
+        await using var verify = NewInventoryDb();
+        var tenant = new TenantContext();
+        tenant.Set(_household.Value);
+        var stocks = new ProductStockRepository(verify);
+        var products = new ProductRepository(verify);
+        var units = new UnitRepository(verify);
+        var conversions = new CatalogConversionProvider(products, units);
+        var catalog = new CatalogReadFacade(products, new UnitCodesAccessor(units),
+            new CategoryRepository(verify), new LocationRepository(verify), new FakeHouseholdExpiryDefaultsReader());
+        var horizon = new ExpiringSoonSettingsService(new HouseholdInventorySettingsRepository(verify), tenant,
+            NullLogger<ExpiringSoonSettingsService>.Instance);
+        var queries = new InventoryQueryService(stocks, new LowStockRuleRepository(verify), catalog, conversions,
+            horizon, clock, tenant, new OnHandRollupQuery(stocks, catalog, conversions, tenant));
+
+        var detail = await queries.FindDetailAsync(product.Id.Value);
+        Assert.Equal(5, detail!.History.Count);
+        Assert.Contains(detail.History, h => h.JournalId == original.Id.Value);
+        Assert.Contains(detail.History, h => h.Reason == StockReason.Reversal);
+        var stats = await queries.GetConsumptionStatsAsync(product.Id.Value);
+        Assert.Equal(0.5m, stats!.WasteRate);
+        Assert.Null(stats.DaysOfSupply);
+        var eligibility = await queries.GetAmendEligibilityAsync(product.Id.Value, lot.Id.Value);
+        Assert.Equal(2m, eligibility!.ConsumedTotal);
+        Assert.False(eligibility.ClosedByCorrection);
+        var reloaded = await stocks.FindWithHistoryAsync(_household, product.Id.Value);
+        Assert.Equal("Inventory.AmendBelowConsumed", reloaded!.AmendPurchase(lot.Id, 1m, Guid.CreateVersion7(), _userId, clock).Error.Code);
+        Assert.True(reloaded.AmendPurchase(lot.Id, 2m, Guid.CreateVersion7(), _userId, clock).IsSuccess);
+        Assert.Equal(0m, Assert.Single(reloaded.Entries).Quantity);
     }
 
     private sealed class SameUnitConverter : IQuantityConverter

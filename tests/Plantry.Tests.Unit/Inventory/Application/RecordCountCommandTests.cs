@@ -276,6 +276,31 @@ public sealed class RecordCountCommandTests
         Assert.Equal(kgUnit, newLot.UnitId);
     }
 
+    [Theory]
+    [InlineData("0.9999996", "0.000400")]
+    [InlineData("0.9999994", "0.000600")]
+    public async Task ReductionRoundsOnlyAfterConversionToTheLotUnit(string countedKg, string deductedGrams)
+    {
+        var kgUnit = Guid.CreateVersion7();
+        var converter = new FactorQuantityConverter(new Dictionary<(Guid, Guid), decimal>
+        {
+            [(_unitId, kgUnit)] = 0.001m,
+            [(kgUnit, _unitId)] = 1000m,
+        });
+        var stocks = StocksWithLot(1000m);
+        var counted = decimal.Parse(countedKg, System.Globalization.CultureInfo.InvariantCulture);
+        var deducted = decimal.Parse(deductedGrams, System.Globalization.CultureInfo.InvariantCulture);
+
+        var result = await Command(stocks, converter, countedValue: counted, countedUnitId: kgUnit).ExecuteAsync();
+
+        Assert.Equal(CountDirection.Down, result.Value.Direction);
+        Assert.Equal(1m - counted, result.Value.AppliedDelta);
+        Assert.Equal(0m, result.Value.Shortfall);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(1000m - deducted, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(-deducted, Assert.Single(stock.Journal, j => j.Reason == StockReason.Correction).Delta);
+    }
+
     [Fact(DisplayName = "TS-5: conversion failure fails the command and leaves stock untouched")]
     public async Task TS5_Conversion_Failure_Returns_Error_And_Leaves_Stock_Untouched()
     {

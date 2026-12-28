@@ -85,6 +85,29 @@ public sealed class AmendCommittedLineCommand(
             return Error.Custom("Intake.LineMissingProduct", "This line has no resolved product.");
         }
 
+        // Resolve the commercial unit before Inventory can post a correction. A measured
+        // sale may legitimately use a different unit from the counted stock.
+        Guid? livePriceId = null;
+        if (line.PriceObservationId is { } observationId)
+        {
+            var basis = line.UnitId is { } unit && line.Quantity is { } quantity
+                ? LineCommitDecision.PriceBasis(quantity, unit, line.ReceiptWeight, line.ReceiptWeightUnitId)
+                : null;
+            if (basis is null)
+            {
+                logger.LogWarning("Unknown price basis for line {LineId}.", lineId);
+                return Error.Custom("Intake.UnprovenPriceBasis", "The unit used to price this purchase is unknown.");
+            }
+
+            var resolved = await amendPrice.ResolveForAmendmentAsync(observationId, productId.Value, basis.Value.UnitId, ct);
+            if (resolved.IsFailure)
+            {
+                logger.LogWarning("Cannot verify price basis for line {LineId}. Error: {ErrorCode}.", lineId, resolved.Error.Code);
+                return resolved.Error;
+            }
+            livePriceId = resolved.Value;
+        }
+
         // ── Amend stock (Inventory) — ADR-023 A2/A3/A4 ──────────────────────────────────────────────────
         var stockResult = await amendStock.AmendAsync(
             productId.Value, stockEntryId, correctedQuantity, line.Id.Value, userId, ct);
@@ -103,7 +126,7 @@ public sealed class AmendCommittedLineCommand(
         Guid? newPriceObservationId = null;
         if (LineCommitDecision.DecidePriceAmendment(line, correctedQuantity) is AmendPriceDecision.Amend amend)
         {
-            var priceResult = await amendPrice.AmendAsync(line.PriceObservationId!.Value, amend.CorrectedQuantity, userId, ct);
+            var priceResult = await amendPrice.AmendAsync(livePriceId!.Value, amend.CorrectedQuantity, userId, ct);
             if (priceResult.IsFailure)
             {
                 logger.LogWarning(

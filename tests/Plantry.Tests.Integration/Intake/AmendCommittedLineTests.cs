@@ -86,6 +86,40 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         Assert.Null((await db.ImportLines.SingleAsync()).AmendedQuantity);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IncompatibleLivePriceUnitBlocksStockBeforeAmendment(bool superseded)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var (_, lineId, priceId) = await CommitOneLine(
+            tenant, "ONIONS YELLOW 1 LB", _onionsId.Value, 1m, _lbUnitId.Value, price: 3.98m);
+        await using var db = NewIntakeDb();
+        if (superseded)
+        {
+            var amend = new RecordAmendedObservationCommand(
+                PriceObservationId.From(priceId), 2m, _userId, new PriceObservationRepository(db),
+                new UnitPriceCalculator(new UnitRepository(db)), tenant, NullLogger<RecordAmendedObservationCommand>.Instance);
+            priceId = (await amend.ExecuteAsync()).Value.Value;
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE pricing.price_observation SET unit_id = {_eachUnitId.Value}
+            WHERE household_id = {_household.Value} AND observation_id = {priceId}
+            """);
+
+        var result = await RunAmend(tenant, lineId, 3m);
+        Assert.Equal("Intake.UnprovenPriceBasis", result.Error.Code);
+        db.ChangeTracker.Clear();
+        Assert.Equal(1m, (await db.StockEntries.SingleAsync()).Quantity);
+        Assert.Equal(StockReason.Purchase, (await db.StockMovements.SingleAsync()).Reason);
+        Assert.Equal(superseded ? 2 : 1, await db.PriceObservations.CountAsync());
+        Assert.Null((await db.ImportLines.SingleAsync()).AmendedQuantity);
+        var live = await db.PriceObservations.SingleAsync(p => p.SupersededById == null);
+        Assert.Equal(_eachUnitId.Value, live.UnitId);
+        Assert.Equal(superseded ? 2m : 1m, live.Quantity);
+    }
+
     [Fact(DisplayName = "Worked example (spec §3): 1 lb -> 3 lb -> 2.5 lb chains Amendment rows and supersedes price each time")]
     public async Task WorkedExample_Two_Successive_Amendments()
     {

@@ -8,6 +8,8 @@ using Plantry.Market.Infrastructure;
 using Plantry.Market.Services;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Infrastructure;
+using Plantry.Pantry.Services;
+using Plantry.Recipes.Infrastructure;
 using Plantry.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -80,6 +82,7 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
         var movements = await _db.StockMovements.ToListAsync();
         Assert.Equal(6, movements.Count);
         Assert.Single(movements, m => m.Delta == 0m);
+        Assert.All(movements, movement => Assert.Null(movement.RequestCovered));
         var original = movements.Single(m => m.Id.Value == Id(21));
         Assert.Null(original.SourceRef);
         var allocations = await _db.PurchaseAllocations.ToListAsync();
@@ -130,6 +133,8 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
     [InlineData("amendment")]
     [InlineData("checkpoint")]
     [InlineData("source")]
+    [InlineData("price")]
+    [InlineData("superseded-price")]
     public async Task ProvenPurchaseKeepsItsLinkButIncompatibleUnitsBlockStockAmendments(string evidence)
     {
         // Use the active purchase with its original line, price and movement in the same unit.
@@ -152,6 +157,19 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
                     INSERT INTO inventory.stock_journal_entry
                         (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type, source_ref, occurred_at, user_id)
                     VALUES ({Id(27)}, {Id(1)}, {Id(3)}, {Id(12)}, -0.1, {Id(6)}, 'Amendment', 'Intake', {Id(32)}, '2026-01-02', {Id(4)})
+                    """);
+                break;
+            case "price":
+                await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE pricing.price_observation SET unit_id = {Id(6)} WHERE observation_id = {Id(53)}
+                    """);
+                break;
+            case "superseded-price":
+                await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO pricing.price_observation
+                        (observation_id, household_id, product_id, price, quantity, unit_id, source, source_ref, observed_at, user_id, amends_id)
+                    VALUES ({Id(54)}, {Id(1)}, {Id(3)}, 5.00, 1, {Id(6)}, 'Purchase', {Id(41)}, '2026-01-02', {Id(4)}, {Id(53)});
+                    UPDATE pricing.price_observation SET superseded_by_id = {Id(54)} WHERE observation_id = {Id(53)}
                     """);
                 break;
             case "checkpoint":
@@ -189,8 +207,79 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
         _db.ChangeTracker.Clear();
         Assert.Equal(0.150m, (await _db.StockEntries.SingleAsync(l => l.Id == StockEntryId.From(Id(12)))).Quantity);
         Assert.Equal(evidence == "amendment" ? 7 : 6, await _db.StockMovements.CountAsync());
-        Assert.Equal(3, await _db.PriceObservations.CountAsync());
+        Assert.Equal(evidence == "superseded-price" ? 4 : 3, await _db.PriceObservations.CountAsync());
+        if (evidence is "price" or "superseded-price")
+            Assert.Contains(_notices, n => n.Contains("price basis discrepancy") && n.Contains(Id(32).ToString()));
         Assert.Null((await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(32)))).AmendedQuantity);
+    }
+
+    [Fact]
+    public async Task DistinctMeasuredSaleUnitDoesNotInvalidateAProvenPurchase()
+    {
+        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_line SET quantity = 0.370, unit_id = {Id(7)}, receipt_weight = 1,
+                receipt_weight_unit_id = {Id(6)}, price_observation_id = {Id(53)} WHERE line_id = {Id(32)};
+            UPDATE inventory.stock_journal_entry SET occurred_at = '2026-01-05' WHERE journal_id = {Id(22)};
+            INSERT INTO pricing.price_observation
+                (observation_id, household_id, product_id, price, quantity, unit_id, source, source_ref, observed_at, user_id)
+            VALUES ({Id(53)}, {Id(1)}, {Id(3)}, 5.00, 1, {Id(6)}, 'Purchase', {Id(41)}, '2026-01-01', {Id(4)});
+            """);
+
+        await _db.Database.MigrateAsync();
+        _db.SetHouseholdId(Id(1));
+        var line = await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(32)));
+        Assert.Null(line.StockRestriction);
+        Assert.Equal(Id(32), (await _db.StockMovements.SingleAsync(m => m.Id == JournalId.From(Id(22)))).PurchaseAllocationId);
+        Assert.DoesNotContain(_notices, n => n.Contains("price basis discrepancy") && n.Contains(Id(32).ToString()));
+    }
+
+    [Fact]
+    public async Task ConflictingProductIdsPreserveTheLineWithoutInventingAnAllocation()
+    {
+        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_line SET quantity = 0.370, unit_id = {Id(7)}, created_product_id = {Id(5)}
+            WHERE line_id = {Id(32)}
+            """);
+
+        await _db.Database.MigrateAsync();
+        _db.SetHouseholdId(Id(1));
+        var line = await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(32)));
+        Assert.Equal(Id(3), line.ProductId);
+        Assert.Equal(Id(5), line.CreatedProductId);
+        Assert.Equal(StockAmendmentRestriction.UnprovenPurchase, line.StockRestriction);
+        Assert.False(await _db.PurchaseAllocations.AnyAsync(a => a.LineId == line.Id));
+        Assert.Null((await _db.StockMovements.SingleAsync(m => m.Id == JournalId.From(Id(22)))).PurchaseAllocationId);
+        Assert.Contains(_notices, n => n.Contains(Id(32).ToString()) && n.Contains("UnprovenPurchase"));
+    }
+
+    [Fact]
+    public async Task HistoryResolvesOnlyProvenPurchaseLinksAndExplicitAmendmentOrigins()
+    {
+        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_line SET journal_id = NULL WHERE line_id = {Id(32)};
+            INSERT INTO inventory.stock_entry
+                (entry_id, household_id, product_id, quantity, unit_id, location_id, is_open, created_at, updated_at)
+            VALUES ({Id(15)}, {Id(1)}, {Id(3)}, 1, {Id(6)}, {Id(8)}, false, '2026-01-01', '2026-01-01');
+            INSERT INTO inventory.stock_journal_entry
+                (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type, source_ref, occurred_at, user_id)
+            VALUES ({Id(27)}, {Id(1)}, {Id(3)}, {Id(15)}, 1, {Id(6)}, 'Purchase', 'Intake', {Id(34)}, '2026-01-01', {Id(4)})
+            """);
+        await _db.Database.MigrateAsync();
+        _db.SetHouseholdId(Id(1));
+        var tenant = new TenantContext();
+        tenant.Set(Id(1));
+        var reader = new StockProvenanceReader(new ImportSessionRepository(_db), new CookEventRepository(_db),
+            new RecipeRepository(_db), tenant, new FixedClock(new DateOnly(2026, 1, 5)));
+        var rows = await _db.StockMovements.Where(m => m.SourceType == StockSourceType.Intake).ToListAsync();
+        var chips = await reader.ResolveAsync(rows.Select(m => (m.Id.Value, m.SourceType, m.SourceRef)).ToList());
+        Assert.Equal(3, chips.Count);
+        Assert.Equal(Id(31), chips[Id(21)].LineAnchorId);
+        Assert.Equal(Id(32), chips[Id(22)].LineAnchorId);
+        Assert.Equal(Id(31), chips[Id(24)].LineAnchorId);
+        Assert.DoesNotContain(Id(23), chips.Keys);
+        Assert.DoesNotContain(Id(27), chips.Keys);
+        Assert.DoesNotContain(Id(11), chips.Keys);
+        Assert.DoesNotContain(Id(12), chips.Keys);
     }
 
     [Theory]

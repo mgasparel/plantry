@@ -13,21 +13,31 @@ public sealed class IntakeAmendPriceService(
     ITenantContext tenant,
     ILogger<RecordAmendedObservationCommand> logger) : IAmendPricePort
 {
-    public async Task<Result<Guid>> AmendAsync(
-        Guid originalObservationId, decimal correctedQuantity, Guid userId, CancellationToken ct = default)
+    public async Task<Result<Guid>> ResolveForAmendmentAsync(
+        Guid observationId, Guid productId, Guid unitId, CancellationToken ct)
     {
-        var live = await repository.FindAsync(PriceObservationId.From(originalObservationId), ct);
+        var visited = new HashSet<Guid>();
+        while (visited.Add(observationId))
+        {
+            var observation = await repository.FindAsync(PriceObservationId.From(observationId), ct);
+            if (observation is null)
+                return RecordAmendedObservationCommand.OriginalNotFound;
+            if (observation.ProductId != productId || observation.UnitId != unitId || observation.Source != PriceSource.Purchase)
+                break;
+            if (observation.SupersededById is not { } next)
+                return observationId;
+            observationId = next.Value;
+        }
+
+        return Error.Custom("Intake.UnprovenPriceBasis", "The linked price does not match the purchase unit.");
+    }
+
+    public async Task<Result<Guid>> AmendAsync(
+        Guid liveObservationId, decimal correctedQuantity, Guid userId, CancellationToken ct = default)
+    {
+        var live = await repository.FindAsync(PriceObservationId.From(liveObservationId), ct);
         if (live is null)
             return RecordAmendedObservationCommand.OriginalNotFound;
-
-        // Walk forward to the true live (not-yet-superseded) tail — the id we were handed may be stale.
-        while (live.SupersededById is { } nextId)
-        {
-            var next = await repository.FindAsync(nextId, ct);
-            if (next is null)
-                return RecordAmendedObservationCommand.OriginalNotFound;
-            live = next;
-        }
 
         // Idempotent re-drive (A10): a prior attempt's price leg already landed at this corrected quantity.
         if (live.Quantity == correctedQuantity)

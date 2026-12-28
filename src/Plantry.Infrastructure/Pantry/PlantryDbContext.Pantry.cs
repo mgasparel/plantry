@@ -434,6 +434,7 @@ public sealed partial class PlantryDbContext
                 .HasConversion(r => r.ToDbValue(), v => StockReasonExtensions.Parse(v))
                 .HasColumnName("reason").HasMaxLength(20);
             b.Property(j => j.PurchaseAllocationId).HasColumnName("allocation_id");
+            b.Property(j => j.RequestCovered).HasColumnName("request_covered");
             b.HasOne<PurchaseAllocation>().WithMany()
                 .HasForeignKey(j => new { j.HouseholdId, j.ProductId, j.PurchaseAllocationId })
                 .HasPrincipalKey(a => new { a.HouseholdId, a.ProductId, a.Id })

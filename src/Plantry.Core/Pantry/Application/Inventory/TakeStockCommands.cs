@@ -387,7 +387,11 @@ public sealed class RecordCountCommand(
             recorded += inCounted.Value;
         }
 
-        var delta = ProductStock.PostedQuantity(countedValue - recorded);
+        // Additions use the counted unit. Reductions must reach Consume at full
+        // precision so each lot is rounded only after conversion into its own unit.
+        var delta = countedValue - recorded;
+        if (delta > 0m)
+            delta = ProductStock.PostedQuantity(delta);
 
         if (delta == 0m)
             return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);

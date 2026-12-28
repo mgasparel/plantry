@@ -33,16 +33,36 @@ public partial class PrepareLotStorage : Migration
         -- JournalId on an import line is the original entry_id. The line holds the intended
         -- destination even after the actual lot has moved. Never use current location as evidence.
         CREATE TEMP TABLE expected_purchases ON COMMIT DROP AS
-        WITH candidates AS (
+        WITH RECURSIVE price_chain AS (
+            SELECT i.household_id, i.line_id, i.price_observation_id AS observation_id,
+                   coalesce(i.product_id, i.created_product_id) AS product_id,
+                   CASE WHEN i.receipt_weight IS NULL THEN i.unit_id ELSE i.receipt_weight_unit_id END AS sale_unit
+            FROM intake.import_line i
+            WHERE i.status = 'Committed' AND i.price_observation_id IS NOT NULL
+            UNION
+            SELECT c.household_id, c.line_id, p.superseded_by_id, c.product_id, c.sale_unit
+            FROM price_chain c
+            JOIN pricing.price_observation p
+              ON p.household_id = c.household_id AND p.observation_id = c.observation_id
+            WHERE p.superseded_by_id IS NOT NULL
+        ), price_conflicts AS (
+            SELECT DISTINCT c.household_id, c.line_id
+            FROM price_chain c
+            LEFT JOIN pricing.price_observation p
+              ON p.household_id = c.household_id AND p.observation_id = c.observation_id
+            WHERE p.observation_id IS NULL OR p.product_id IS DISTINCT FROM c.product_id
+               OR p.unit_id IS DISTINCT FROM c.sale_unit OR p.source <> 'Purchase'
+        ), candidates AS (
             SELECT i.household_id, i.line_id, i.session_id, i.status, i.journal_id AS checkpoint,
                    coalesce(i.product_id, i.created_product_id) AS product_id,
+                   (i.product_id IS NULL OR i.created_product_id IS NULL OR i.product_id = i.created_product_id)
+                       AS consistent_product,
                    i.quantity, i.unit_id, i.location_id, i.expiry_date,
                    j.journal_id, j.entry_id, j.delta, j.unit_id AS movement_unit, j.occurred_at,
                    lot.unit_id AS lot_unit,
                    count(*) OVER (PARTITION BY i.household_id, i.line_id) AS line_matches,
                    count(*) OVER (PARTITION BY j.household_id, j.journal_id) AS movement_matches,
                    lot.entry_id IS NOT NULL AND j.product_id = coalesce(i.product_id, i.created_product_id)
-                       AND (i.product_id IS NULL OR i.created_product_id IS NULL OR i.product_id = i.created_product_id)
                        AND j.delta > 0 AND j.reason = 'Purchase'
                        AND (j.source_type = 'Intake' OR j.source_type IS NULL)
                        AND (j.source_ref = i.line_id OR j.source_ref IS NULL)
@@ -67,8 +87,10 @@ public partial class PrepareLotStorage : Migration
             WHERE i.status = 'Committed'
         ), evidence AS (
             SELECT c.*,
-                coalesce(c.corroborated AND c.line_matches = 1 AND c.movement_matches = 1
+                coalesce(c.corroborated AND c.consistent_product AND c.line_matches = 1 AND c.movement_matches = 1
                     AND c.quantity > 0 AND c.unit_id IS NOT NULL AND c.location_id IS NOT NULL, false) AS proven,
+                EXISTS (SELECT FROM price_conflicts p WHERE p.household_id = c.household_id AND p.line_id = c.line_id)
+                    AS incompatible_price,
                 c.unit_id <> c.movement_unit OR c.unit_id <> c.lot_unit OR c.quantity <> c.delta
                 OR EXISTS (
                     SELECT FROM inventory.stock_journal_entry amendment
@@ -86,10 +108,11 @@ public partial class PrepareLotStorage : Migration
         )
         SELECT DISTINCT household_id, line_id, product_id, quantity, unit_id, location_id, expiry_date,
             CASE WHEN proven THEN journal_id END AS movement_id,
-            product_id IS NOT NULL AND quantity > 0 AND unit_id IS NOT NULL AND location_id IS NOT NULL
-                AS has_intent,
+            consistent_product AND product_id IS NOT NULL AND quantity > 0 AND unit_id IS NOT NULL
+                AND location_id IS NOT NULL AS has_intent,
+            incompatible_price,
             CASE WHEN NOT proven THEN 'UnprovenPurchase'
-                 WHEN incompatible THEN 'UnprovenConversion'
+                 WHEN incompatible OR incompatible_price THEN 'UnprovenConversion'
                  WHEN later_correction THEN 'LegacyCorrection' END AS restriction
         FROM evidence;
 
@@ -135,6 +158,9 @@ public partial class PrepareLotStorage : Migration
                 RAISE NOTICE 'Purchase discrepancy household % line % lot %: intended % unit %, movement % unit %, lot unit %',
                     issue.household_id, issue.line_id, issue.entry_id, issue.quantity, issue.unit_id,
                     issue.delta, issue.movement_unit, issue.lot_unit;
+            END LOOP;
+            FOR issue IN SELECT * FROM expected_purchases WHERE incompatible_price LOOP
+                RAISE NOTICE 'Historical price basis discrepancy household % line %', issue.household_id, issue.line_id;
             END LOOP;
             FOR issue IN SELECT * FROM expected_purchases WHERE restriction IS NOT NULL LOOP
                 RAISE NOTICE 'Historical purchase household % line %: %',
@@ -183,6 +209,9 @@ public partial class PrepareLotStorage : Migration
             ADD COLUMN previous_expiry_date date,
             ADD COLUMN resulting_expiry_date date,
             ADD COLUMN allocation_id uuid,
+            ADD COLUMN request_covered boolean,
+            ADD CONSTRAINT ck_journal_coverage CHECK (request_covered IS NULL OR
+                (kind = 'Movement' AND source_line_ref IS NOT NULL AND delta < 0)),
             ADD COLUMN reverses_journal_id uuid,
             ADD CONSTRAINT fk_journal_lot FOREIGN KEY (household_id, product_id, entry_id)
                 REFERENCES inventory.lot (household_id, product_id, entry_id),
@@ -293,7 +322,7 @@ public partial class PrepareLotStorage : Migration
                         to_jsonb(l) - ARRAY['base_expiry_date','opening_limit','expiry_basis','expiry_days','acquisition_condition'] AS fact
                     FROM inventory.lot l
                     UNION ALL SELECT 'movement', household_id, journal_id,
-                        to_jsonb(j) - ARRAY['kind','lifecycle_action','previous_expiry_date','resulting_expiry_date','allocation_id','reverses_journal_id','reversed_reason','reversed_delta']
+                        to_jsonb(j) - ARRAY['kind','lifecycle_action','previous_expiry_date','resulting_expiry_date','allocation_id','request_covered','reverses_journal_id','reversed_reason','reversed_delta']
                     FROM inventory.stock_journal_entry j
                     UNION ALL SELECT 'line', household_id, line_id, to_jsonb(i) - 'stock_restriction' FROM intake.import_line i
                     UNION ALL SELECT 'session', household_id, session_id, to_jsonb(s) - 'requires_purchase_review' FROM intake.import_session s
@@ -309,7 +338,7 @@ public partial class PrepareLotStorage : Migration
                     OR opening_limit IS NOT NULL OR expiry_basis <> 'Unknown'
                     OR expiry_days IS NOT NULL OR acquisition_condition <> 'Unknown'
             ) OR EXISTS (
-                SELECT FROM inventory.stock_journal_entry WHERE kind <> 'Movement' OR reverses_journal_id IS NOT NULL
+                SELECT FROM inventory.stock_journal_entry WHERE kind <> 'Movement' OR reverses_journal_id IS NOT NULL OR request_covered IS NOT NULL
             ) THEN RAISE EXCEPTION 'Lot migration inferred historical state'; END IF;
 
             IF EXISTS (

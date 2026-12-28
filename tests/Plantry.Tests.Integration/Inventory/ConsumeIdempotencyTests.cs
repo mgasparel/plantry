@@ -30,7 +30,7 @@ namespace Plantry.Tests.Integration.Inventory;
 [Collection(nameof(PostgresCollection))]
 public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new FixedClock(new DateOnly(2026, 1, 1));
     private HouseholdId _household;
     private readonly Guid _userId = Guid.CreateVersion7();
     private Guid _productId;
@@ -196,9 +196,51 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(2, loaded2.Journal.Count(j => j.Reason == StockReason.Consumed)); // still 2
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task ReplayDistinguishesCoveredRoundingFromExhaustion(bool covered, bool legacy)
+    {
+        var kg = CatalogUnit.Create(_household, "kg", "kilograms", Dimension.Mass, 1000m);
+        var cook = Guid.CreateVersion7();
+        var line = Guid.CreateVersion7();
+        await using (var seed = NewInventoryDb())
+        {
+            seed.Units.Add(kg);
+            var stock = InventoryProductStock.Start(_household, _productId, Clock);
+            stock.AddStock(covered ? 2m : 1m, kg.Id.Value, Guid.CreateVersion7(), _userId, Clock);
+            seed.AddStock(stock);
+            await seed.SaveChangesAsync();
+        }
+
+        var first = await RunConsumeAsync(cook, line, 1000.0004m);
+        if (legacy)
+        {
+            await using var historical = NewInventoryDb();
+            await historical.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE inventory.stock_journal_entry SET request_covered = NULL
+                WHERE household_id = {_household.Value} AND source_ref = {cook}
+                """);
+        }
+        var replay = await RunConsumeAsync(cook, line, 1000.0004m);
+
+        Assert.Equal(covered ? 0m : 0.0004m, first.ShortfallAmount);
+        Assert.Equal(first.ShortfallAmount, replay.ShortfallAmount);
+        Assert.Equal(first.HasShortfall, replay.HasShortfall);
+        Assert.Single(first.Deductions);
+        Assert.Empty(replay.Deductions);
+        Assert.True(replay.ReplayedDeduction);
+        await using var verify = NewInventoryDb();
+        var movement = await verify.StockMovements.SingleAsync(m => m.SourceRef == cook);
+        Assert.Equal(-1m, movement.Delta);
+        Assert.Equal(legacy ? (bool?)null : covered, movement.RequestCovered);
+        Assert.Equal(covered ? 1m : 0m, (await verify.StockEntries.SingleAsync()).Quantity);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private async Task RunConsumeAsync(Guid cookEventId, Guid sourceLineRef, decimal amount)
+    private async Task<ConsumeOutcome> RunConsumeAsync(Guid cookEventId, Guid sourceLineRef, decimal amount)
     {
         await using var invDb = NewInventoryDb();
         await using var catDb = NewCatalogDb();
@@ -223,6 +265,7 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
 
         var result = await command.ExecuteAsync();
         Assert.True(result.IsSuccess, $"Consume failed: {result.Error?.Description}");
+        return result.Value;
     }
 
     private async Task RunManualConsumeAsync(decimal amount)

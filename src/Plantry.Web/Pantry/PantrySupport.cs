@@ -472,8 +472,8 @@ public sealed class PantryProductDetailService(
         LoadChipsAndAmendableAsync(ProductStockDetail detail, CancellationToken ct = default)
     {
         var candidates = detail.History
-            .Where(h => h.SourceType is StockSourceType.Intake or StockSourceType.Cook)
-            .Select(h => (h.JournalId, h.SourceType!.Value, h.SourceRef))
+            .Where(h => h.SourceType is StockSourceType.Intake or StockSourceType.Cook || h.PurchaseAllocationId is not null)
+            .Select(h => (h.JournalId, h.SourceType, h.SourceRef))
             .ToList();
         var chips = await provenance.ResolveAsync(candidates, ct);
 

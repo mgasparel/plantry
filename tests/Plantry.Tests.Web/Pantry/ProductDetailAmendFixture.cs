@@ -66,7 +66,7 @@ internal sealed class FakeImportSessionRepository : IImportSessionRepository
         Task.FromResult(new List<ImportSession>());
 
     public Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
-        HouseholdId householdId, IReadOnlyCollection<Guid> lineIds, IReadOnlyCollection<Guid> legacyJournalIds,
+        HouseholdId householdId, IReadOnlyCollection<Guid> movementIds,
         CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<ImportLineProvenanceRow>>([]);
 

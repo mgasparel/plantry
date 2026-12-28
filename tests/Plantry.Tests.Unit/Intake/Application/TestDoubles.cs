@@ -79,21 +79,17 @@ internal sealed class FakeImportSessionRepository : IImportSessionRepository
             .Take(take)
             .ToList());
 
-    public Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
-        HouseholdId householdId, IReadOnlyCollection<Guid> lineIds, IReadOnlyCollection<Guid> legacyJournalIds,
-        CancellationToken ct = default)
-    {
-        var lineIdSet = lineIds.ToHashSet();
-        var journalIdSet = legacyJournalIds.ToHashSet();
+    public Dictionary<Guid, Guid> MovementLineIds { get; } = [];
 
+    public Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
+        HouseholdId householdId, IReadOnlyCollection<Guid> movementIds, CancellationToken ct = default)
+    {
         var rows = Sessions
             .Where(s => s.HouseholdId == householdId)
             .SelectMany(s => s.Lines.Select(l => (Session: s, Line: l)))
-            .Where(x => lineIdSet.Contains(x.Line.Id.Value) ||
-                        (x.Line.JournalId is { } jid && journalIdSet.Contains(jid)))
-            .Select(x => new ImportLineProvenanceRow(
-                x.Line.Id.Value, x.Session.Id.Value, x.Line.JournalId!.Value,
-                x.Session.MerchantText, x.Session.PurchaseDate, x.Session.CreatedAt))
+            .SelectMany(x => movementIds.Where(id => MovementLineIds.GetValueOrDefault(id) == x.Line.Id.Value)
+                .Select(id => new ImportLineProvenanceRow(x.Line.Id.Value, x.Session.Id.Value, id,
+                    x.Session.MerchantText, x.Session.PurchaseDate, x.Session.CreatedAt)))
             .ToList();
 
         return Task.FromResult<IReadOnlyList<ImportLineProvenanceRow>>(rows);
@@ -139,6 +135,9 @@ internal sealed class FakeAmendPricePort : IAmendPricePort
 {
     public List<(Guid OriginalObservationId, decimal CorrectedQuantity, Guid UserId)> Calls { get; } = [];
     public Error? FailWith { get; set; }
+
+    public Task<Result<Guid>> ResolveForAmendmentAsync(Guid observationId, Guid productId, Guid unitId, CancellationToken ct) =>
+        Task.FromResult(Result<Guid>.Success(observationId));
 
     public Task<Result<Guid>> AmendAsync(
         Guid originalObservationId, decimal correctedQuantity, Guid userId, CancellationToken ct = default)

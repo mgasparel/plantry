@@ -29,6 +29,19 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
     public IReadOnlyList<StockEntry> Entries => _entries.AsReadOnly();
     public IReadOnlyList<StockMovement> Journal => _journal.AsReadOnly();
 
+    /// <summary>Preserve the complete journal for history, excluding reversed deductions from consumption.</summary>
+    internal IEnumerable<StockMovement> UnreversedMovements()
+    {
+        var reversed = _journal.Where(j => j.ReversesJournalEntryId is not null)
+            .Select(j => j.ReversesJournalEntryId!.Value).ToHashSet();
+        return _journal.Where(j => !reversed.Contains(j.Id));
+    }
+
+    internal decimal ConsumedFrom(StockEntryId entryId) =>
+        UnreversedMovements()
+            .Where(j => j.StockEntryId == entryId && j.Reason != StockReason.Amendment && j.Delta < 0m)
+            .Sum(j => -j.Delta);
+
     private ProductStock() { } // EF
 
     private ProductStock(HouseholdId householdId, Guid productId, DateTimeOffset now)
@@ -207,16 +220,11 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
                     var converted = converter.Convert(Math.Abs(row.Delta), row.UnitId, unitId);
                     satisfied += converted.IsSuccess ? converted.Value : Math.Abs(row.Delta);
                 }
-                var recomputedShortfall = Math.Max(0m, amount - satisfied);
-                if (recomputedShortfall > 0m)
-                {
-                    // A covered request can round down at posting. Check the residual in
-                    // the final lot's unit, as on the original deduction.
-                    var last = priorRows.MaxBy(row => row.Id.Value)!;
-                    var residual = converter.Convert(recomputedShortfall, unitId, last.UnitId);
-                    if (residual.IsSuccess && PostedQuantity(residual.Value) == 0m)
-                        recomputedShortfall = 0m;
-                }
+                // Only evidence recorded at posting distinguishes a covered rounding
+                // residual from a real shortage. Keep the original calculation for legacy rows.
+                var recomputedShortfall = priorRows.Any(row => row.RequestCovered == true)
+                    ? 0m
+                    : Math.Max(0m, amount - satisfied);
                 return new ConsumeOutcome([], recomputedShortfall, unitId, [])
                 {
                     ReplayedDeduction = priorRows.Any(row => row.Delta < 0m),
@@ -272,7 +280,8 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             lot.Deduct(takeInLot, clock);
             _journal.Add(StockMovement.Record(
                 HouseholdId, ProductId, lot.Id, -takeInLot, lot.UnitId,
-                reason, sourceType, sourceRef, sourceLineRef, now, userId));
+                reason, sourceType, sourceRef, sourceLineRef, now, userId,
+                requestCovered: sourceLineRef is null ? null : remaining <= 0m));
             deductions.Add(new LotDeduction(lot.Id, takeInLot, lot.UnitId));
 
             // Rule 5 (gated to Consumed per plantry-3gyb): a partial deduction from a still-sealed
@@ -527,9 +536,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // A prior downward Amendment is a correction to the purchased quantity, not consumption,
         // so it must be excluded or a repeat downward amendment (A3 explicitly allows repeats)
         // would be wrongly rejected against its own prior compensating delta.
-        var consumedTotal = _journal
-            .Where(j => j.StockEntryId == entryId && j.Reason != StockReason.Amendment && j.Delta < 0m)
-            .Sum(j => -j.Delta);
+        var consumedTotal = ConsumedFrom(entryId);
         if (correctedQuantity < consumedTotal)
             return Error.Custom(
                 "Inventory.AmendBelowConsumed",

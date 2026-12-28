@@ -2923,6 +2923,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("reason");
 
+                    b.Property<bool?>("RequestCovered")
+                        .HasColumnType("boolean")
+                        .HasColumnName("request_covered");
+
                     b.Property<Guid?>("ReversesJournalEntryId")
                         .HasColumnType("uuid")
                         .HasColumnName("reverses_journal_id");
