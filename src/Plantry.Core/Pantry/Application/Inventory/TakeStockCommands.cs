@@ -202,10 +202,11 @@ public sealed class SaveLotAdjustmentsCommand(
                 if (item.IsFoundStock)
                 {
                     // FoundStock: AddStock with Correction reason and optional expiry (TS-4).
-                    if (item.Amount <= 0m)
+                    if (ProductStock.PostedQuantity(item.Amount) <= 0m)
                     {
+                        logger?.LogWarning("Invalid found-stock amount for product {ProductId}.", productId);
                         results.Add(LotAdjustResult.Fail(null,
-                            Error.Custom("Inventory.InvalidLotAmount", "Found-stock quantity must be positive.")));
+                            Error.Custom("Inventory.InvalidLotAmount", "Found-stock quantity must be positive at stock precision.")));
                         continue;
                     }
 
@@ -348,12 +349,13 @@ public sealed class RecordCountCommand(
             // NoOp (nothing to reconcile; no root created).
             if (stock is null)
             {
-                if (countedValue == 0m)
+                var posted = ProductStock.PostedQuantity(countedValue);
+                if (posted == 0m)
                     return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
 
                 stock = ProductStock.Start(household, productId, clock);
                 stock.AddStock(
-                    countedValue, countedUnitId, locationId, userId, clock,
+                    posted, countedUnitId, locationId, userId, clock,
                     expiryDate: expiryDate,
                     sourceType: StockSourceType.Manual, reason: StockReason.Correction);
 
@@ -365,7 +367,7 @@ public sealed class RecordCountCommand(
                     return await ApplyDeltaAsync(stock, converter, innerCt);
                 }
 
-                return new RecordCountOutcome(CountDirection.Up, countedValue, 0m);
+                return new RecordCountOutcome(CountDirection.Up, posted, 0m);
             }
 
             return await ApplyDeltaAsync(stock, converter, innerCt);
@@ -385,7 +387,7 @@ public sealed class RecordCountCommand(
             recorded += inCounted.Value;
         }
 
-        var delta = countedValue - recorded;
+        var delta = ProductStock.PostedQuantity(countedValue - recorded);
 
         if (delta == 0m)
             return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
@@ -416,6 +418,9 @@ public sealed class RecordCountCommand(
 
             if (outcome.IsFailure)
                 return outcome.Error;
+
+            if (!outcome.Value.ConsumedStock && !outcome.Value.HasShortfall)
+                return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
 
             await stocks.SaveChangesAsync(ct);
             return new RecordCountOutcome(CountDirection.Down, consumeAmount, outcome.Value.ShortfallAmount);

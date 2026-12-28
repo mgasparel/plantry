@@ -101,9 +101,6 @@ public sealed class CookRecipe(
 
         var catalogSummaries = await products.ResolveSummariesAsync(allCandidateIds.ToList(), ct);
 
-        // Previously owed deductions must precede the new deductions. Both roll back on failure.
-        await deferredUnitGaps.ExecuteAsync(allCandidateIds, ct);
-
         // ── Mint CookEvent up-front — its Id is the sourceRef on every consume ───
         var cookEventResult = CookEvent.Record(
             recipe.Id, household, servingsCooked, command.UserId, clock, command.PlannedDishId);
@@ -210,6 +207,13 @@ public sealed class CookRecipe(
                 command.StoredYieldQuantity,
                 resolvedYieldUnitId ?? Guid.Empty,
                 command.StoredYieldExpiry);
+
+        var stockProducts = allCandidateIds.Concat(cookEvent.ProduceLines.Select(line => line.ProductId))
+            .Where(id => id != Guid.Empty);
+        await transaction.LockInventoryProductsAsync(household, stockProducts, ct);
+
+        // Previously owed deductions must precede the new deductions. Both roll back on failure.
+        await deferredUnitGaps.ExecuteAsync(allCandidateIds, ct);
 
         // ── Execute consumes; transition each line to Applied or Shorted ─────────
         var lineResults = new List<CookLineResult>();

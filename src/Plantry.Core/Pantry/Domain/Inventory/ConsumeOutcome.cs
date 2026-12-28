@@ -38,4 +38,6 @@ public sealed record ConsumeOutcome(
     IReadOnlyList<MarkOpenedOutcome> AutoOpened)
 {
     public bool HasShortfall => ShortfallAmount > 0m;
+    public bool ReplayedDeduction { get; init; }
+    public bool ConsumedStock => Deductions.Count != 0 || ReplayedDeduction;
 }

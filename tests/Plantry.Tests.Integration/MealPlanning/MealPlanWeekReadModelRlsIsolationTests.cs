@@ -159,6 +159,24 @@ public sealed class MealPlanWeekReadModelRlsIsolationTests(PostgresFixture db) :
         Assert.DoesNotContain(_productIdB, bag.StockByProduct.Keys);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StockQueryScopesSharedProductIdEvenOnOwnerConnection(bool owner)
+    {
+        var locationB = await SeedLocationAsync(_householdB, "Second pantry B");
+        await SeedStockEntryAsync(_householdB, _productIdA, locationB, 999m, _gramsA);
+        var tenant = new TenantContext();
+        tenant.Set(_householdA.Value);
+        var model = new MealPlanWeekReadModel(owner ? db.ConnectionString : db.AppUserConnectionString,
+            tenant, new Plantry.Tests.Integration.Infrastructure.FixedClock(new DateOnly(2026, 1, 1)));
+
+        var bag = await model.LoadAsync([], [_productIdA, _productIdB]);
+
+        Assert.Equal(500m, Assert.Single(bag.StockByProduct[_productIdA].Lots).TotalQuantity);
+        Assert.DoesNotContain(_productIdB, bag.StockByProduct.Keys);
+    }
+
     // ── RLS isolation: prices ────────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "RLS: household A cannot see household B's price observations via the read model")]

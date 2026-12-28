@@ -217,7 +217,10 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
                     if (residual.IsSuccess && PostedQuantity(residual.Value) == 0m)
                         recomputedShortfall = 0m;
                 }
-                return new ConsumeOutcome([], recomputedShortfall, unitId, []);
+                return new ConsumeOutcome([], recomputedShortfall, unitId, [])
+                {
+                    ReplayedDeduction = priorRows.Any(row => row.Delta < 0m),
+                };
             }
         }
 

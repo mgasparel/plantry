@@ -386,7 +386,8 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         var catalogFacade = new CatalogReadFacade(products, new UnitCodesAccessor(units), categories, locations, new FakeHouseholdExpiryDefaultsReader());
 
         var createProduct = new IntakeCreateProductService(products, units, categories, locations, Clock, tenant);
-        var addStock = new IntakeAddStockService(new ProductStockRepository(intakeDb), catalogFacade, Clock, tenant);
+        var addStock = new IntakeAddStockService(new ProductStockRepository(intakeDb), catalogFacade, Clock, tenant,
+            NullLogger<AddStockCommand>.Instance);
         var recordPrice = new IntakeRecordPriceService(
             new PriceObservationRepository(intakeDb), new UnitPriceCalculator(units), tenant,
             NullLogger<RecordObservationCommand>.Instance);

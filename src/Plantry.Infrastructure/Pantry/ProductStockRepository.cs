@@ -12,11 +12,7 @@ public sealed class ProductStockRepository(PlantryDbContext db, ILogger<ProductS
     {
         // The catalog row exists before first stock. Also lock existing lots so legacy stock
         // without a catalog row remains safe to edit. Re-read after waiting for the lock.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT id FROM catalog.products
-            WHERE household_id = {householdId.Value} AND id = {productId}
-            FOR NO KEY UPDATE
-            """, ct);
+        await db.LockInventoryProductsAsync(householdId, [productId], ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             SELECT entry_id FROM inventory.lot
             WHERE household_id = {householdId.Value} AND product_id = {productId}

@@ -77,18 +77,13 @@ public sealed class MealPlanEatWriter(
             throw new InvalidOperationException($"Eat consume failed ({result.Error.Code}): {result.Error.Description}");
         }
 
-        // Nothing was deducted AND the full request went unsatisfied → nothing was actually on hand
-        // (the everyday "stocked it, ate it, now it's zero" case — ProductStock.Consume finds zero
-        // active lots and reports a full shortfall as a SUCCESS, not the Inventory.NoStock failure
-        // above, which only fires for a product with no ProductStock row at all). An idempotent replay
-        // of a real eat instead recomputes a shortfall STRICTLY LESS than the requested quantity (the
-        // portion already satisfied by the original call), so it still correctly reports true here —
-        // only a replay of a call that consumed nothing the first time around reports false.
+        // A request below stock precision can be fully covered without posting a deduction.
+        // Only a real deduction, including its idempotent replay, counts as an Eat.
         var outcome = result.Value;
-        var consumedSomething = outcome.Deductions.Count > 0 || outcome.ShortfallAmount < quantity;
+        var consumedSomething = outcome.ConsumedStock;
         if (!consumedSomething)
             consumeLogger.LogInformation(
-                "Meal plan Eat consumed nothing — every lot for product {ProductId} is already depleted (plan dish {PlannedDishId}); requested {Quantity} in unit {UnitId}, full shortfall {Shortfall}.",
+                "Meal plan Eat posted no deduction for product {ProductId} (plan dish {PlannedDishId}); requested {Quantity} in unit {UnitId}, shortfall {Shortfall}.",
                 productId, plannedDishId, quantity, unitId, outcome.ShortfallAmount);
         return consumedSomething;
     }

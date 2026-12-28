@@ -38,15 +38,19 @@ public partial class PrepareLotStorage : Migration
                    coalesce(i.product_id, i.created_product_id) AS product_id,
                    i.quantity, i.unit_id, i.location_id, i.expiry_date,
                    j.journal_id, j.entry_id, j.delta, j.unit_id AS movement_unit, j.occurred_at,
+                   lot.unit_id AS lot_unit,
                    count(*) OVER (PARTITION BY i.household_id, i.line_id) AS line_matches,
                    count(*) OVER (PARTITION BY j.household_id, j.journal_id) AS movement_matches,
-                   j.product_id = coalesce(i.product_id, i.created_product_id)
+                   lot.entry_id IS NOT NULL AND j.product_id = coalesce(i.product_id, i.created_product_id)
                        AND (i.product_id IS NULL OR i.created_product_id IS NULL OR i.product_id = i.created_product_id)
                        AND j.delta > 0 AND j.reason = 'Purchase'
                        AND (j.source_type = 'Intake' OR j.source_type IS NULL)
                        AND (j.source_ref = i.line_id OR j.source_ref IS NULL)
                        AND (j.entry_id = i.journal_id OR (i.journal_id IS NULL AND j.source_ref = i.line_id))
-                       AND ((j.source_ref IS NOT NULL AND i.journal_id IS NOT NULL)
+                       -- An explicit Intake origin corroborates a single reference even if
+                       -- the quantities or units disagree. Unknown origins require more evidence.
+                       AND (j.source_type = 'Intake'
+                            OR (j.source_ref IS NOT NULL AND i.journal_id IS NOT NULL)
                             OR (j.unit_id = i.unit_id AND j.delta = i.quantity))
                        AND NOT EXISTS (
                            SELECT FROM inventory.stock_journal_entry other
@@ -57,11 +61,22 @@ public partial class PrepareLotStorage : Migration
             LEFT JOIN inventory.stock_journal_entry j
               ON j.household_id = i.household_id AND j.reason = 'Purchase'
              AND (j.entry_id = i.journal_id OR j.source_ref = i.line_id)
+            LEFT JOIN inventory.stock_entry lot
+              ON lot.household_id = j.household_id AND lot.product_id = j.product_id
+             AND lot.entry_id = j.entry_id
             WHERE i.status = 'Committed'
         ), evidence AS (
             SELECT c.*,
                 coalesce(c.corroborated AND c.line_matches = 1 AND c.movement_matches = 1
                     AND c.quantity > 0 AND c.unit_id IS NOT NULL AND c.location_id IS NOT NULL, false) AS proven,
+                c.unit_id <> c.movement_unit OR c.unit_id <> c.lot_unit OR c.quantity <> c.delta
+                OR EXISTS (
+                    SELECT FROM inventory.stock_journal_entry amendment
+                    WHERE amendment.household_id = c.household_id AND amendment.reason = 'Amendment'
+                      AND (amendment.entry_id = c.entry_id OR amendment.source_ref = c.line_id)
+                      AND (amendment.product_id <> c.product_id OR amendment.entry_id <> c.entry_id
+                           OR amendment.unit_id <> c.unit_id)
+                ) AS incompatible,
                 EXISTS (
                     SELECT FROM inventory.stock_journal_entry correction
                     WHERE correction.household_id = c.household_id AND correction.product_id = c.product_id
@@ -74,7 +89,7 @@ public partial class PrepareLotStorage : Migration
             product_id IS NOT NULL AND quantity > 0 AND unit_id IS NOT NULL AND location_id IS NOT NULL
                 AS has_intent,
             CASE WHEN NOT proven THEN 'UnprovenPurchase'
-                 WHEN unit_id <> movement_unit OR quantity <> delta THEN 'UnprovenConversion'
+                 WHEN incompatible THEN 'UnprovenConversion'
                  WHEN later_correction THEN 'LegacyCorrection' END AS restriction
         FROM evidence;
 
@@ -106,6 +121,20 @@ public partial class PrepareLotStorage : Migration
             LOOP
                 RAISE NOTICE 'Historical balance difference household % lot %: balance %, movements %',
                     issue.household_id, issue.entry_id, issue.quantity, issue.total;
+            END LOOP;
+            FOR issue IN
+                SELECT p.household_id, p.line_id, p.unit_id, j.unit_id AS movement_unit, lot.unit_id AS lot_unit,
+                       p.quantity, j.delta, j.entry_id
+                FROM expected_purchases p
+                JOIN inventory.stock_journal_entry j
+                  ON j.household_id = p.household_id AND j.journal_id = p.movement_id
+                JOIN inventory.stock_entry lot
+                  ON lot.household_id = j.household_id AND lot.entry_id = j.entry_id
+                WHERE p.restriction = 'UnprovenConversion'
+            LOOP
+                RAISE NOTICE 'Purchase discrepancy household % line % lot %: intended % unit %, movement % unit %, lot unit %',
+                    issue.household_id, issue.line_id, issue.entry_id, issue.quantity, issue.unit_id,
+                    issue.delta, issue.movement_unit, issue.lot_unit;
             END LOOP;
             FOR issue IN SELECT * FROM expected_purchases WHERE restriction IS NOT NULL LOOP
                 RAISE NOTICE 'Historical purchase household % line %: %',
@@ -171,12 +200,19 @@ public partial class PrepareLotStorage : Migration
                 AND (reverses_journal_id IS NULL OR
                     (reverses_journal_id <> journal_id AND delta > 0 AND source_type IS NOT DISTINCT FROM 'Eat'
                      AND source_ref IS NOT NULL))),
+            -- The FK can only match the negative Consumed posting for this exact Eat.
+            -- Derived keys keep the amount and reason tied to the reversing movement.
+            ADD COLUMN reversed_reason varchar(20) GENERATED ALWAYS AS
+                (CASE WHEN reverses_journal_id IS NOT NULL THEN 'Consumed' END) STORED,
+            ADD COLUMN reversed_delta numeric(15,6) GENERATED ALWAYS AS
+                (CASE WHEN reverses_journal_id IS NOT NULL THEN -delta END) STORED,
             ADD CONSTRAINT uq_journal_movement UNIQUE
-                (household_id, product_id, entry_id, unit_id, source_type, source_ref, journal_id),
+                (household_id, product_id, entry_id, unit_id, source_type, source_ref, journal_id, reason, delta),
             ADD CONSTRAINT fk_movement_reversal FOREIGN KEY
-                (household_id, product_id, entry_id, unit_id, source_type, source_ref, reverses_journal_id)
+                (household_id, product_id, entry_id, unit_id, source_type, source_ref, reverses_journal_id,
+                 reversed_reason, reversed_delta)
                 REFERENCES inventory.stock_journal_entry
-                (household_id, product_id, entry_id, unit_id, source_type, source_ref, journal_id);
+                (household_id, product_id, entry_id, unit_id, source_type, source_ref, journal_id, reason, delta);
         CREATE UNIQUE INDEX ux_movement_reversal ON inventory.stock_journal_entry (reverses_journal_id)
             WHERE reverses_journal_id IS NOT NULL;
 
@@ -257,7 +293,7 @@ public partial class PrepareLotStorage : Migration
                         to_jsonb(l) - ARRAY['base_expiry_date','opening_limit','expiry_basis','expiry_days','acquisition_condition'] AS fact
                     FROM inventory.lot l
                     UNION ALL SELECT 'movement', household_id, journal_id,
-                        to_jsonb(j) - ARRAY['kind','lifecycle_action','previous_expiry_date','resulting_expiry_date','allocation_id','reverses_journal_id']
+                        to_jsonb(j) - ARRAY['kind','lifecycle_action','previous_expiry_date','resulting_expiry_date','allocation_id','reverses_journal_id','reversed_reason','reversed_delta']
                     FROM inventory.stock_journal_entry j
                     UNION ALL SELECT 'line', household_id, line_id, to_jsonb(i) - 'stock_restriction' FROM intake.import_line i
                     UNION ALL SELECT 'session', household_id, session_id, to_jsonb(s) - 'requires_purchase_review' FROM intake.import_session s

@@ -304,7 +304,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
     {
         var action = Guid.CreateVersion7();
         var line = Guid.CreateVersion7();
-        var clock = SystemClock.Instance;
+        var clock = new FixedClock(new DateOnly(2026, 1, 1));
         var expiry = new DateOnly(2026, 1, 10);
         await using (var seed = NewInventoryDb())
         {
@@ -344,6 +344,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
             _userId, clock, action, StockSourceType.Cook, sourceLineRef: line);
         Assert.Empty(retry.Value.Deductions);
         Assert.False(retry.Value.HasShortfall);
+        Assert.True(retry.Value.ReplayedDeduction);
         Assert.False(verify.ChangeTracker.HasChanges());
     }
 
@@ -351,7 +352,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
     public async Task JournalRejectsWrongHouseholdProductAndLifecycleReversal()
     {
         await using var seed = NewInventoryDb();
-        var clock = SystemClock.Instance;
+        var clock = new FixedClock(new DateOnly(2026, 1, 1));
         var stock = ProductStock.Start(_household, _productId, clock);
         var lot = stock.AddStock(1m, _unitId, _locationId, _userId, clock);
         var action = Guid.CreateVersion7();
@@ -364,14 +365,41 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         seed.StockJournalEntries.Add(lifecycle);
         await seed.SaveChangesAsync();
 
-        Task<int> Reverse(Guid household, Guid product, Guid target) =>
+        Task<int> Reverse(Guid household, Guid product, Guid target, decimal amount = 0.333334m) =>
             seed.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO inventory.stock_journal_entry
                     (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type,
                      source_ref, occurred_at, user_id, reverses_journal_id)
-                VALUES ({Guid.CreateVersion7()}, {household}, {product}, {lot.Id.Value}, 0.333334,
+                VALUES ({Guid.CreateVersion7()}, {household}, {product}, {lot.Id.Value}, {amount},
                     {_unitId}, 'Reversal', 'Eat', {action}, {clock.UtcNow}, {_userId}, {target})
                 """);
+
+        async Task<Guid> AddMovement(string reason, decimal delta)
+        {
+            var id = Guid.CreateVersion7();
+            await seed.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO inventory.stock_journal_entry
+                    (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type,
+                     source_ref, occurred_at, user_id)
+                VALUES ({id}, {_household.Value}, {_productId}, {lot.Id.Value}, {delta}, {_unitId}, {reason},
+                        'Eat', {action}, {clock.UtcNow}, {_userId})
+                """);
+            return id;
+        }
+
+        var correction = await AddMovement("Correction", 0.333334m);
+        var zero = await AddMovement("Consumed", 0m);
+        foreach (var target in new[] { correction, zero })
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => Reverse(_household.Value, _productId, target));
+            Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
+        }
+        var wrongAmount = await Assert.ThrowsAsync<PostgresException>(() =>
+            Reverse(_household.Value, _productId, original.Id.Value, 0.333333m));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, wrongAmount.SqlState);
+        var noAmount = await Assert.ThrowsAsync<PostgresException>(() =>
+            Reverse(_household.Value, _productId, original.Id.Value, 0m));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, noAmount.SqlState);
 
         var foreign = await Assert.ThrowsAsync<PostgresException>(() => Reverse(Guid.CreateVersion7(), _productId, original.Id.Value));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, foreign.SqlState);
@@ -382,9 +410,12 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(1, await Reverse(_household.Value, _productId, original.Id.Value));
         var duplicate = await Assert.ThrowsAsync<PostgresException>(() => Reverse(_household.Value, _productId, original.Id.Value));
         Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicate.SqlState);
-        var pair = await seed.StockMovements.Where(m => m.SourceRef == action).ToListAsync();
-        Assert.Equal(0m, pair.Sum(m => m.Delta));
-        Assert.Equal(original.Id, pair.Single(m => m.Reason == StockReason.Reversal).ReversesJournalEntryId);
+        var reversal = await seed.StockMovements.SingleAsync(m => m.Reason == StockReason.Reversal);
+        Assert.Equal(0m, original.Delta + reversal.Delta);
+        Assert.Equal(original.Id, reversal.ReversesJournalEntryId);
+        var twice = await Assert.ThrowsAsync<PostgresException>(() =>
+            Reverse(_household.Value, _productId, reversal.Id.Value));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, twice.SqlState);
     }
 
     private sealed class SameUnitConverter : IQuantityConverter

@@ -61,18 +61,18 @@ public sealed class AmendCommittedLineCommand(
             logger.LogWarning("AmendCommittedLine failed — line {LineId} is not committed (status: {Status}).", lineId, line.Status);
             return Error.Custom("Intake.LineNotCommitted", "Only a committed line can be amended.");
         }
-        if (line.JournalId is not { } stockEntryId)
-        {
-            logger.LogWarning("AmendCommittedLine failed — line {LineId} has no linked purchase lot.", lineId);
-            return Error.Custom("Intake.LineNotFromIntakePurchase", "This line has no linked purchase to amend.");
-        }
-
         if (line.StockRestriction is { } restriction)
         {
             logger.LogWarning("Stock amendment blocked for line {LineId}. Restriction: {Restriction}.", lineId, restriction);
             return restriction == StockAmendmentRestriction.LegacyCorrection
                 ? Error.Custom("Inventory.AmendmentClosedByCorrection", "This product has been recounted since the purchase.")
                 : Error.Custom("Intake.UnprovenPurchase", "The original stock quantity cannot be verified for this purchase.");
+        }
+
+        if (line.JournalId is not { } stockEntryId)
+        {
+            logger.LogWarning("AmendCommittedLine failed — line {LineId} has no linked purchase lot.", lineId);
+            return Error.Custom("Intake.LineNotFromIntakePurchase", "This line has no linked purchase to amend.");
         }
 
         // A new-product line never back-fills ProductId (CommitSessionCommand.ResolveProductAsync stores

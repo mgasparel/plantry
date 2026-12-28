@@ -12,7 +12,7 @@ namespace Plantry.Tests.Unit.Inventory.Application;
 /// </summary>
 public sealed class RecordCountCommandTests
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new FixedClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly Guid _household = Guid.NewGuid();
     private readonly Guid _productId = Guid.CreateVersion7();
     private readonly Guid _unitId = Guid.CreateVersion7();
@@ -198,6 +198,29 @@ public sealed class RecordCountCommandTests
         // No additional journal row written (only the original intake Purchase row)
         Assert.Single(stocks.Items.Single().Journal);
         Assert.Equal(0, stocks.SaveChangesCalls); // SaveChanges not called on no-op
+    }
+
+    [Fact]
+    public async Task CountWithinPostingPrecisionLeavesStockUnchanged()
+    {
+        var stocks = StocksWithLot(1m);
+        var result = await Command(stocks, new IdentityQuantityConverter(), countedValue: 0.9999999m).ExecuteAsync();
+
+        Assert.Equal(CountDirection.NoOp, result.Value.Direction);
+        Assert.Equal(1m, Assert.Single(stocks.Items.Single().Entries).Quantity);
+        Assert.Single(stocks.Items.Single().Journal);
+        Assert.Equal(0, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task FirstCountBelowPostingPrecisionDoesNotCreateStock()
+    {
+        var stocks = EmptyStocks();
+        var result = await Command(stocks, new IdentityQuantityConverter(), countedValue: 0.0000004m).ExecuteAsync();
+
+        Assert.Equal(CountDirection.NoOp, result.Value.Direction);
+        Assert.Empty(stocks.Items);
+        Assert.Equal(0, stocks.SaveChangesCalls);
     }
 
     // ── TS-7: set-to-N idempotency ────────────────────────────────────────────

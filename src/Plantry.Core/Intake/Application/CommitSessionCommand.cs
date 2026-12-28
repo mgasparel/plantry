@@ -151,6 +151,12 @@ public sealed class CommitSessionCommand(
                     context.PurchaseStoreId = await ensureStore.EnsureAsync(session.MerchantText, ct);
             }
 
+            var productIds = session.Lines.Where(l => l.Status == LineStatus.Confirmed)
+                .Select(l => l.ProductId ?? (l.StagedProductId is { } stagedId
+                    ? session.FindStagedProduct(stagedId)?.CreatedProductId : null))
+                .OfType<Guid>();
+            await transaction.LockInventoryProductsAsync(session.HouseholdId, productIds, ct);
+
             // EF does not guarantee collection order when materializing the aggregate. Commit receipt
             // lines in their user-visible line-number order so per-line side effects are
             // deterministic across retries and database plans.

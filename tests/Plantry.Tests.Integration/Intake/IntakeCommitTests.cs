@@ -326,7 +326,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         var stores = new StoreRepository(context);
         var catalog = new CatalogReadFacade(products, new UnitCodesAccessor(units), categories, locations,
             new FakeHouseholdExpiryDefaultsReader());
-        var add = new IntakeAddStockService(new ProductStockRepository(context), catalog, Clock, tenant);
+        var add = new IntakeAddStockService(new ProductStockRepository(context), catalog, Clock, tenant,
+            NullLogger<AddStockCommand>.Instance);
         var line = new ManualPurchaseLineInput(_productId.Value, null, null, 100m, _gramsId.Value, _locationId, 2m);
         var command = new LogManualPurchaseCommand(_userId, "Grocer", null, new DateOnly(2026, 2, 3),
             [line, line], new ImportSessionRepository(context),
@@ -1349,6 +1350,109 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         await VerifySinglePurchaseAsync();
     }
 
+    [Fact]
+    public async Task OverlappingReceiptsLockProductsBeforeWritingInOppositeLineOrder()
+    {
+        await using var setup = NewIntakeDb();
+        var secondProduct = Product.Create(_household, "Sugar", _gramsId, Clock);
+        setup.Products.Add(secondProduct);
+
+        ImportSession AddReceipt(Guid first, Guid second)
+        {
+            var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+            var a = session.AddLine(1, "First", SuggestedConfidence.High, null);
+            var b = session.AddLine(2, "Second", SuggestedConfidence.High, null);
+            session.MarkReady(null, Clock.UtcNow);
+            a.Confirm(first, null, 1m, _gramsId.Value, _locationId, null, null);
+            b.Confirm(second, null, 2m, _gramsId.Value, _locationId, null, null);
+            setup.ImportSessions.Add(session);
+            return session;
+        }
+
+        var left = AddReceipt(_productId.Value, secondProduct.Id.Value);
+        var right = AddReceipt(secondProduct.Id.Value, _productId.Value);
+        await setup.SaveChangesAsync();
+
+        await using var firstDb = NewIntakeDb();
+        await using var secondDb = NewIntakeDb();
+        var rendezvous = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var count = 0;
+        async Task MeetAsync(CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref count) == 2) rendezvous.SetResult();
+            await rendezvous.Task.WaitAsync(ct);
+        }
+
+        var first = BuildCommand(firstDb, left.Id, reviewToken: left.ReviewToken,
+            transaction: new SynchronizedTransaction(firstDb, MeetAsync));
+        var second = BuildCommand(secondDb, right.Id, reviewToken: right.ReviewToken,
+            transaction: new SynchronizedTransaction(secondDb, MeetAsync));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var results = await Task.WhenAll(first.ExecuteAsync(timeout.Token), second.ExecuteAsync(timeout.Token));
+        Assert.All(results, result => Assert.True(result.IsSuccess));
+        Assert.Equal(2, count);
+
+        await using var verify = NewIntakeDb();
+        var lines = await verify.ImportLines.Include(l => l.Allocations).ToListAsync();
+        var movements = await verify.StockMovements.ToListAsync();
+        Assert.Equal(4, lines.Count);
+        Assert.Equal(4, movements.Count);
+        Assert.Equal(4, await verify.StockEntries.CountAsync());
+        foreach (var line in lines)
+        {
+            Assert.Equal(LineStatus.Committed, line.Status);
+            var allocation = Assert.Single(line.Allocations);
+            var movement = Assert.Single(movements, m => m.SourceRef == line.Id.Value);
+            Assert.Equal(allocation.Id, movement.PurchaseAllocationId);
+            Assert.Equal(line.ProductId, movement.ProductId);
+            Assert.Equal(line.Quantity, movement.Delta);
+        }
+    }
+
+    [Fact]
+    public async Task IntakeStockLogsFailureWithLineAndProductAndPublishesSuccessAfterCommit()
+    {
+        await using var setup = NewIntakeDb();
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        var line = session.AddLine(1, "FLOUR", SuggestedConfidence.High, null);
+        session.MarkReady(null, Clock.UtcNow);
+        line.Confirm(Guid.CreateVersion7(), null, 1m, _gramsId.Value, _locationId, null, null);
+        setup.ImportSessions.Add(session);
+        await setup.SaveChangesAsync();
+
+        var log = new RecordingLogger<AddStockCommand>();
+        var failed = await BuildCommand(setup, session.Id, reviewToken: session.ReviewToken, stockLog: log).ExecuteAsync();
+        Assert.True(failed.IsFailure);
+        var error = Assert.Single(log.Errors);
+        Assert.IsType<InvalidOperationException>(error.Exception);
+        Assert.Contains(line.ProductId!.Value.ToString(), error.Message);
+        Assert.Contains(line.Id.Value.ToString(), error.Message);
+        Assert.Empty(log.SuccessMessages);
+
+        var ready = await setup.ImportSessions.Include(s => s.Lines).SingleAsync();
+        var retry = Assert.Single(ready.Lines);
+        retry.Confirm(_productId.Value, null, 1m, _gramsId.Value, _locationId, null, null);
+        await setup.SaveChangesAsync();
+        var committed = await BuildCommand(setup, session.Id, reviewToken: ready.ReviewToken, stockLog: log).ExecuteAsync();
+        Assert.True(committed.IsSuccess);
+        Assert.Contains(_productId.Value.ToString(), Assert.Single(log.SuccessMessages));
+    }
+
+    private sealed class SynchronizedTransaction(PlantryDbContext db, Func<CancellationToken, Task> meet)
+        : ICommandTransaction
+    {
+        public Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> execute, CancellationToken ct)
+            where T : IResultOutcome => db.RunAsync(execute, ct);
+
+        public async Task LockInventoryProductsAsync(HouseholdId household, IEnumerable<Guid> productIds, CancellationToken ct)
+        {
+            var ids = productIds.ToArray();
+            Assert.Equal(2, ids.Distinct().Count());
+            await meet(ct);
+            await db.LockInventoryProductsAsync(household, ids, ct);
+        }
+    }
+
     private async Task VerifySinglePurchaseAsync()
     {
         await using var verify = NewIntakeDb();
@@ -1370,7 +1474,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     }
 
     private CommitSessionCommand BuildCommand(PlantryDbContext intakeDb, ImportSessionId sessionId,
-        int? failAddStockOnCall = null, Guid? reviewToken = null)
+        int? failAddStockOnCall = null, Guid? reviewToken = null, ICommandTransaction? transaction = null,
+        RecordingLogger<AddStockCommand>? stockLog = null)
     {
         var tenant = new TestTenant(_household.Value);
         var products = new ProductRepository(intakeDb);
@@ -1381,7 +1486,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             products, new UnitCodesAccessor(units), categories, locations,
             new FakeHouseholdExpiryDefaultsReader());
         var realAddStock = new IntakeAddStockService(
-            new ProductStockRepository(intakeDb), catalogFacade, Clock, tenant);
+            new ProductStockRepository(intakeDb), catalogFacade, Clock, tenant,
+            stockLog is null ? NullLogger<AddStockCommand>.Instance : stockLog);
         IAddStockPort addStock = failAddStockOnCall is { } fail
             ? new FailOnCallAddStockPort(realAddStock, fail)
             : realAddStock;
@@ -1396,7 +1502,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                 _priceLog),
             new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb)),
-            Clock, tenant, intakeDb, NullLogger<CommitSessionCommand>.Instance, reviewToken);
+            Clock, tenant, transaction ?? intakeDb, NullLogger<CommitSessionCommand>.Instance, reviewToken);
     }
 
     private PlantryDbContext NewIntakeDb() => NewIntakeDbFor(_household);

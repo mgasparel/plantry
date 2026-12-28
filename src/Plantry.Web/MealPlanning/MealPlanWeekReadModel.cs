@@ -640,7 +640,7 @@ public sealed class MealPlanWeekReadModel(
                 SUM(e.quantity)                   AS total_qty,
                 MIN(e.expiry_date)                AS soonest_expiry
             FROM inventory.lot e
-            WHERE e.product_id = ANY(@ids)
+            WHERE e.household_id = @household_id AND e.product_id = ANY(@ids)
               AND e.depleted_at IS NULL
               AND e.quantity > 0
             GROUP BY e.product_id, e.unit_id
@@ -649,6 +649,8 @@ public sealed class MealPlanWeekReadModel(
         param.ParameterName = "ids";
         param.Value = productIds.ToArray();
         cmd.Parameters.Add(param);
+
+        cmd.Parameters.AddWithValue("household_id", tenant.HouseholdId ?? Guid.Empty);
 
         // Accumulate: a product may have lots in multiple units — gather all (unit → qty) pairs
         // for each product. The domain converter then handles unit unification.

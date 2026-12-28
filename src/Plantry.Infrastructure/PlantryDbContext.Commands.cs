@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Plantry.SharedKernel;
 
 namespace Plantry.Infrastructure;
@@ -10,6 +11,23 @@ public sealed partial class PlantryDbContext : ICommandTransaction
     {
         if (_afterCommit is { } pending) pending.Add(action);
         else action();
+    }
+
+    public async Task LockInventoryProductsAsync(HouseholdId household, IEnumerable<Guid> productIds, CancellationToken ct)
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Inventory locks require a transaction.");
+
+        var ids = productIds.Distinct().ToArray();
+        if (ids.Length == 0) return;
+
+        // PostgreSQL orders the catalog rows before locking them. The same ordering
+        // applies to receipts, cooks and individual stock commands.
+        await Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT id FROM catalog.products
+            WHERE household_id = {household.Value} AND id = ANY({ids})
+            ORDER BY id FOR NO KEY UPDATE
+            """, ct);
     }
 
     public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> execute, CancellationToken ct)

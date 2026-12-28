@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Intake.Application;
 using Plantry.Pantry.Application;
 using Plantry.Pantry.Domain;
@@ -11,7 +12,8 @@ public sealed class IntakeAddStockService(
     IProductStockRepository stocks,
     ICatalogReadFacade catalog,
     IClock clock,
-    ITenantContext tenant) : IAddStockPort
+    ITenantContext tenant,
+    ILogger<AddStockCommand> logger) : IAddStockPort
 {
     public async Task<Guid> AddStockAsync(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
@@ -20,12 +22,21 @@ public sealed class IntakeAddStockService(
         var command = new AddStockCommand(
             productId, quantity, unitId, locationId, userId,
             skuId: skuId, expiryDate: expiryDate, purchasedAt: purchasedAt,
-            stocks, catalog, clock, tenant, StockSourceType.Intake, sourceRef: sourceRef, purchaseAllocationId: purchaseAllocationId);
+            stocks, catalog, clock, tenant, StockSourceType.Intake, logger,
+            sourceRef: sourceRef, purchaseAllocationId: purchaseAllocationId);
 
-        var result = await command.ExecuteAsync(ct);
-        if (result.IsFailure)
-            throw new InvalidOperationException($"Add stock failed ({result.Error.Code}): {result.Error.Description}");
+        try
+        {
+            var result = await command.ExecuteAsync(ct);
+            if (result.IsFailure)
+                throw new InvalidOperationException($"Add stock failed ({result.Error.Code}): {result.Error.Description}");
 
-        return result.Value.Value;
+            return result.Value.Value;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Intake stock failed for product {ProductId}, line {LineId}.", productId, sourceRef);
+            throw;
+        }
     }
 }
