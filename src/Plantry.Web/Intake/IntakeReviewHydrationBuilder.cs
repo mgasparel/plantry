@@ -90,7 +90,8 @@ public sealed class IntakeReviewHydrationBuilder
                 Estimate: prefillProductId is { } matched && lookups.ProductDefaultUnitById.TryGetValue(matched, out var stockUnit)
                     && !lookups.CountUnitIds.Contains(stockUnit)
                     ? null : EstimateFor(l, l.CountSuggestion),
-                RequiresIndividualReview: ReviewPrefill.NeedsIndividualReview(l, prefillUnitId, reference),
+                RequiresIndividualReview: ReviewPrefill.NeedsIndividualReview(l, prefillUnitId, reference)
+                    || l.Match is { Approved: true } match && match.StoreId != session.EffectiveStoreId,
                 Measured: l.ReceiptWeight.HasValue,
                 QuantityEntered: l.QuantityEntered,
                 ObservedDescription: l.ObservedDescription,
@@ -149,7 +150,7 @@ public sealed class IntakeReviewHydrationBuilder
 
     public static PackHydration? PackFor(ReviewLineView line, PackSuggestion? pack) =>
         pack is null ? null : new(pack.ProductId, pack.UnitId, pack.UnitsPerCase, pack.Ambiguous,
-            !pack.CanUse(line.PrintedPerCase));
+            !pack.CanUse(line.PrintedPerCase), pack.Cleared);
 
     public static EstimateHydration? EstimateFor(ReviewLineView line, MeasuredCount? suggestion)
     {

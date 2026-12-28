@@ -17,9 +17,9 @@ public sealed class ResolveLineCommand(
     ImportLineId lineId,
     Guid productId,
     Guid? skuId,
-    decimal quantity,
+    decimal? quantity,
     Guid unitId,
-    Guid locationId,
+    Guid? locationId,
     DateOnly? expiryDate,
     decimal? price,
     IImportSessionRepository sessions,
@@ -71,8 +71,8 @@ public sealed class ResolveLineCommand(
             && line.ReceiptWeight is null && line.Match is { } match
             && (match.Pack is null || match.Pack.ProductId != productId))
         {
-            var pack = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId, productId, ct);
-            line.SaveMatch(match with { Pack = pack });
+            var suggestion = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId, productId, ct, sessionId, logger);
+            line.SaveMatch(match with { Pack = suggestion });
         }
 
         if (line.Status is LineStatus.Pending or LineStatus.Confirmed
@@ -95,7 +95,21 @@ public sealed class ResolveLineCommand(
             }
             line.SaveCountSuggestion(suggestion);
         }
-        var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price, quantityEntered, format, approveStoreItem);
+        Result resolve;
+        if (line.Match?.Pack is { } pack && (format is { UnitsPerCase: null }
+            || pack.Cleared && format is null && quantity is null))
+        {
+            resolve = line.ClearPack(productId, skuId, unitId, locationId, expiryDate, price, approveStoreItem);
+        }
+        else if (quantity is > 0 && locationId is { } destination)
+        {
+            resolve = line.Confirm(productId, skuId, quantity.Value, unitId, destination,
+                expiryDate, price, quantityEntered, format, approveStoreItem);
+        }
+        else
+        {
+            resolve = Error.Custom("Intake.InvalidFormat", "Choose a case size, quantity and location.");
+        }
         if (resolve.IsFailure)
         {
             logger?.LogWarning("ResolveLine failed for line {LineId} in session {SessionId}: {ErrorCode}.", lineId.Value, sessionId.Value, resolve.Error.Code);
@@ -106,7 +120,8 @@ public sealed class ResolveLineCommand(
         var saved = await sessions.SaveReviewAsync(ct);
         if (saved.IsFailure)
             return saved.Error;
-        logger?.LogInformation("Import line {LineId} confirmed for session {SessionId}.", lineId.Value, sessionId.Value);
+        logger?.LogInformation("Import line {LineId} saved for session {SessionId}. Status: {Status}.",
+            lineId.Value, sessionId.Value, line.Status);
         return Result.Success();
     }
 }

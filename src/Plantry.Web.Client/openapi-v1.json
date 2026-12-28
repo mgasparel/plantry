@@ -5498,6 +5498,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "clearFormat",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -13229,6 +13236,10 @@
           },
           "requiresChoice": {
             "type": "boolean"
+          },
+          "cleared": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

@@ -12,6 +12,8 @@ export type Draft = PurchaseLine & {
   pack?: ReviewRow['pack'];
   approveStoreItem?: boolean;
   needsReview?: boolean;
+  priorEdits?: string[];
+  edited?: Partial<Record<keyof PurchaseLine | 'skuId', true>>;
 };
 
 export function differsFromBaseline(draft: Draft) {
@@ -55,33 +57,48 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
   const fresh = draftFor(next);
   const productEdited = draft.productId !== before.productId || draft.createNew !== before.createNew ||
     draft.stagedProductId !== before.stagedProductId;
-  const changedBasis = before.productId !== fresh.productId ||
-    before.quantity !== fresh.quantity || before.unitId !== fresh.unitId ||
+  const changedProduct = before.productId !== fresh.productId || before.stagedProductId !== fresh.stagedProductId;
+  const changedBasis = changedProduct || before.quantity !== fresh.quantity || before.unitId !== fresh.unitId ||
     before.pack?.unitsPerCase !== fresh.pack?.unitsPerCase || previous.itemSource !== next.itemSource;
-  const result = { ...fresh };
-  if (!changedStore && !changedBasis) result.approveStoreItem = draft.approveStoreItem;
-  for (const field of ['locationId', 'expiryDate', 'price'] as const) {
-    if (draft[field] !== before[field]) Object.assign(result, { [field]: draft[field] });
+  const result = { ...fresh, edited: draft.edited };
+  const edited = (field: keyof PurchaseLine | 'skuId') =>
+    draft.edited ? draft.edited[field] === true : draft[field] !== before[field];
+  for (const field of ['locationId', 'expiryDate', 'price', 'newProductName', 'newProductCategoryId',
+    'newProductDefaultLocationId', 'newProductDefaultUnitId'] as const) {
+    if (edited(field) || productEdited && field.startsWith('newProduct'))
+      Object.assign(result, { [field]: draft[field] });
   }
+  if (!changedStore && !changedBasis) result.approveStoreItem = draft.approveStoreItem;
   if (productEdited) {
     Object.assign(result, {
       productId: draft.productId, createNew: draft.createNew, stagedProductId: draft.stagedProductId,
-      newProductName: draft.newProductName, newProductCategoryId: draft.newProductCategoryId,
-      newProductDefaultLocationId: draft.newProductDefaultLocationId,
-      newProductDefaultUnitId: draft.newProductDefaultUnitId, skuId: draft.skuId,
       unitId: draft.unitId, estimate: draft.estimate, pack: draft.pack,
       quantity: draft.quantity, quantityBaseline: draft.quantityBaseline, basisToken: draft.basisToken,
     });
   }
-  if (draft.skuId !== before.skuId) result.skuId = draft.skuId;
-  if (draft.quantityEntered || draft.format || draft.unitId !== before.unitId) {
-    result.quantity = draft.quantity;
-    result.unitId = draft.unitId;
-    result.format = draft.format;
-    result.quantityEntered = draft.quantityEntered;
+  const priorEdits = [...(draft.priorEdits ?? [])];
+  if (changedProduct && !productEdited) {
+    // The former product's format, unit and SKU cannot become defaults on a different product.
+    if (draft.format) priorEdits.push(draft.format.unitsPerCase == null
+      ? 'Cleared case size' : draft.format.unitsPerCase + ' units per case');
+    if (edited('unitId')) priorEdits.push('Changed unit');
+    if (edited('skuId')) priorEdits.push('Changed pack selection');
+    if (draft.quantityEntered) priorEdits.push('Quantity ' + draft.quantity);
+  } else {
+    if (edited('skuId')) result.skuId = draft.skuId;
+    if (edited('unitId')) result.unitId = draft.unitId;
+    if (draft.format) {
+      result.format = draft.format;
+      result.quantity = draft.quantity;
+    }
+    if (draft.quantityEntered) {
+      result.quantity = draft.quantity;
+      result.quantityEntered = differsFromBaseline(result);
+    }
   }
+  result.priorEdits = priorEdits;
   result.needsReview = draft.needsReview || changedBasis &&
-    (productEdited || !!draft.format || !!draft.quantityEntered || draft.unitId !== before.unitId);
+    (productEdited || !!draft.format || !!draft.quantityEntered || !!edited('unitId') || !!edited('skuId'));
   return result;
 }
 

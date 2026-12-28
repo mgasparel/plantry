@@ -37,7 +37,8 @@ export const intakeApi = {
   countPreview: (id: string, lineId: string, productId: string, unitsPerCase?: number | null, reviewToken?: string | null) =>
     apiFetch<Schema['CountPreview']>(
       session(id) + '/lines/' + lineId + '/count-preview?productId=' + encodeURIComponent(productId) +
-        (unitsPerCase ? '&unitsPerCase=' + unitsPerCase : '') +
+        (unitsPerCase === null ? '&clearFormat=true' :
+          unitsPerCase === undefined ? '' : '&unitsPerCase=' + unitsPerCase) +
         (reviewToken ? '&reviewToken=' + reviewToken : ''),
     ),
   flagAssociation: (id: string, lineId: string) =>

@@ -30,6 +30,39 @@ public sealed class ImportLineTests
     }
 
     [Fact]
+    public void Approval_requires_one_actual_pair_and_a_flag_overrides_older_matches()
+    {
+        var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.NewGuid(), Clock);
+        var line = session.AddLine(1, "BUBLY LIME MRJ", SuggestedConfidence.High, null, itemIdentifier: "0017");
+        var store = Guid.Parse("10000000-0000-0000-0000-000000000001");
+        var description = new StoreItemEvidence("BUBLY LIME MRJ", "0018", ProductId, false);
+        var number = new StoreItemEvidence("BUBLY LIME", "0017", ProductId, false);
+        var partial = ReceiptMatch.Recognize(store, line, [description, number]);
+        Assert.False(partial.Approved);
+        Assert.Equal(ProductId, partial.ProductId);
+        var exact = number with { Description = line.ObservedDescription! };
+        Assert.True(ReceiptMatch.Recognize(store, line, [description, number, exact]).Approved);
+        var flagged = ReceiptMatch.Recognize(store, line, [exact, exact with { Flagged = true }]);
+        Assert.Equal(ItemSource.Flagged, flagged.Source);
+        Assert.Null(flagged.ProductId);
+        Assert.False(flagged.Approved);
+    }
+
+    [Fact]
+    public void Conflicting_pack_evidence_never_supplies_a_default()
+    {
+        var twelve = new PackEvidence(ProductId, UnitId, 12);
+        var known = ReceiptMatch.PackFor(ProductId, [twelve, twelve])!;
+        Assert.True(known.CanUse(null));
+        Assert.False(known.CanUse(8));
+        Assert.False((known with { Cleared = true }).CanUse(12));
+        var ambiguous = ReceiptMatch.PackFor(ProductId, [twelve, twelve with { UnitsPerCase = 8 }])!;
+        Assert.True(ambiguous.Ambiguous);
+        Assert.Null(ambiguous.UnitsPerCase);
+        Assert.False(ambiguous.CanUse(8));
+    }
+
+    [Fact]
     public void Format_survives_price_and_location_edits_but_requires_a_new_choice_after_rematching()
     {
         var line = MakeLine();

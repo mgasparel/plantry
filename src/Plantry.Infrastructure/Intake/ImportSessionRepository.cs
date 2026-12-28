@@ -1,5 +1,6 @@
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Plantry.Intake.Domain;
 using Plantry.Pantry.Domain;
@@ -7,7 +8,7 @@ using Plantry.SharedKernel;
 
 namespace Plantry.Intake.Infrastructure;
 
-public sealed class ImportSessionRepository(PlantryDbContext db) : IImportSessionRepository
+public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportSessionRepository>? logger = null) : IImportSessionRepository
 {
     public async Task<Guid?> MatchStoreAsync(HouseholdId household, string? merchant, CancellationToken ct)
     {
@@ -202,8 +203,11 @@ public sealed class ImportSessionRepository(PlantryDbContext db) : IImportSessio
             await SaveChangesAsync(ct);
             return Result.Success();
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException ex)
         {
+            var sessionId = ex.Entries.Select(e => e.Entity).OfType<ImportSession>().FirstOrDefault()?.Id.Value;
+            logger?.LogWarning(ex, "Review save rejected for session {SessionId}. Error: {ErrorCode}.",
+                sessionId, ImportSession.StaleReview.Code);
             // The session token or Ready status changed after validation. EF rolled back the graph.
             return ImportSession.StaleReview;
         }

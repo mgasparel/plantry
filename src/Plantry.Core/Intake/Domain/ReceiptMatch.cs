@@ -9,9 +9,9 @@ public sealed record PackEvidence(Guid ProductId, Guid UnitId, int? UnitsPerCase
 public enum ItemSource { Unfamiliar, ApprovedPair, ApprovedDescription, Description, Identifier, Ambiguous, Flagged }
 
 /// <summary>The household's answer for one product and unit. Multiple sizes require a choice.</summary>
-public sealed record PackSuggestion(Guid ProductId, Guid UnitId, int? UnitsPerCase, bool Ambiguous = false)
+public sealed record PackSuggestion(Guid ProductId, Guid UnitId, int? UnitsPerCase, bool Ambiguous = false, bool Cleared = false)
 {
-    public bool CanUse(int? printed) => UnitsPerCase is { } known && (printed is null || printed == known);
+    public bool CanUse(int? printed) => !Cleared && UnitsPerCase is { } known && (printed is null || printed == known);
 }
 
 /// <summary>Snapshot of the relevant evidence at review time, independent of the original AI proposal.</summary>

@@ -52,12 +52,14 @@ function Picker({
   value,
   onChange,
   optional = false,
+  disabled,
 }: {
   title: string;
   choices: Choice[];
   value: string | null;
   onChange: (value: string) => void;
   optional?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <label className={ui.field}>
@@ -65,6 +67,7 @@ function Picker({
       <select
         className={ui.select}
         required={!optional}
+        disabled={disabled}
         value={value ?? ''}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -97,6 +100,13 @@ export function LineFields({
   const [search, setSearch] = useState('');
   const update = (change: Partial<Draft>) => {
     const next = { ...draft, ...change };
+    if (row) {
+      next.edited = { ...draft.edited };
+      for (const field of ['locationId', 'expiryDate', 'price', 'unitId', 'skuId', 'newProductName',
+        'newProductCategoryId', 'newProductDefaultLocationId', 'newProductDefaultUnitId'] as const) {
+        if (field in change) next.edited[field] = true;
+      }
+    }
     if (row && (change.quantity !== undefined || draft.quantityEntered))
       next.quantityEntered = differsFromBaseline(next);
     onChange(next);
@@ -109,6 +119,7 @@ export function LineFields({
     row?.itemSource === 'Flagged' || row?.itemSource === 'Ambiguous';
   const match = product && row?.prefill.productId === product.id;
   const stockUnit = options.units.find((u) => u.id === draft.unitId)?.code;
+  const clearing = !!pack && (draft.format?.unitsPerCase === null || pack.cleared && !draft.format);
   // Older estimates lack a unit id. Use the original match, never the editable unit.
   const estimateUnitId = draft.estimate?.unitId ??
     options.products.find((p) => p.id === row?.prefill.productId)?.defaults.unitId;
@@ -274,7 +285,7 @@ export function LineFields({
       {row?.itemSource === 'Ambiguous' && <p role="alert">Previous purchases point to different products.</p>}
       {match && (choice && row?.line.status === 'Pending' || row?.storeItemApproved === false) && (
         <label>
-          <input type="checkbox" required={row.line.status === 'Pending'} checked={draft.approveStoreItem ?? false}
+          <input type="checkbox" required={row.line.status === 'Pending' && !clearing} checked={draft.approveStoreItem ?? false}
             onChange={(event) => update({ approveStoreItem: event.target.checked })} />
           {row.line.status === 'Confirmed' ? 'Approve this product at the new store' :
             row.itemSource === 'Identifier' ? 'Confirm new wording for this item number' :
@@ -284,14 +295,16 @@ export function LineFields({
       )}
       {draft.needsReview && (
         <label>
-          <input type="checkbox" required onChange={() => update({ needsReview: false })} />
+          <input type="checkbox" required onChange={() => update({ needsReview: false, priorEdits: [] })} />
           The suggestion changed. I checked my edits against the new match.
+          {draft.priorEdits?.length ? ' Previous edits · ' + draft.priorEdits.join(' · ') : ''}
         </label>
       )}
       {pack && row && (
         <div className={styles.stack}>
           {pack.ambiguous && <p role="alert">You’ve bought different case sizes. Choose the size for this purchase.</p>}
-          {pack.unitsPerCase != null && pack.requiresChoice && (
+          {pack.unitsPerCase != null && pack.requiresChoice && row.printedPerCase != null &&
+            Number(row.printedPerCase) !== Number(pack.unitsPerCase) && (
             <p role="alert">Your purchases show {pack.unitsPerCase} per case. This receipt says {row.printedPerCase}. Choose a size.</p>
           )}
           {pack.requiresChoice && (
@@ -325,7 +338,7 @@ export function LineFields({
             min="1"
             step="1"
             value={size ?? ''}
-            required={!!pack}
+            required={!!pack && !clearing}
             onChange={(e) => update({
               format: { unitsPerCase: e.target.value ? Number(e.target.value) : null },
             })}
@@ -366,7 +379,7 @@ export function LineFields({
               className={ui.input}
               min="0"
               step="any"
-              required
+              required={!clearing}
               value={draft.quantity}
               readOnly={!!pack}
               onChange={(event) => update({ quantity: event.target.value })}
@@ -384,12 +397,14 @@ export function LineFields({
         </div>
         <Picker
           title="Unit"
+          disabled={!!pack}
           choices={options.units}
           value={draft.unitId}
           onChange={(unitId) => update({ unitId })}
         />
         <Picker
           title="Location"
+          optional={clearing}
           choices={options.locations}
           value={draft.locationId}
           onChange={(locationId) => update({ locationId })}

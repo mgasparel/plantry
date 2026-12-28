@@ -23,7 +23,13 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
 
     public static Error StaleReview => Error.Custom("Intake.StaleReview", "The receipt changed. Reload it and review your changes.");
 
-    internal Error? CheckReview(Guid? token) => token is not null && token != ReviewToken ? StaleReview : null;
+    internal Error? CheckReview(Guid? token)
+    {
+        // Older receipts and manual purchase commands predate saved review evidence.
+        if (token is null && (SourceType != ImportSourceType.Receipt || _lines.All(l => l.Match is null)))
+            return null;
+        return token != ReviewToken ? StaleReview : null;
+    }
 
     /// <summary>
     /// The Catalog <c>store_id</c> the user explicitly picked in review (plantry-yobz), held as a bare

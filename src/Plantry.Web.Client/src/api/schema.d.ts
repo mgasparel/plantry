@@ -1938,6 +1938,7 @@ export interface paths {
                     productId: string;
                     unitsPerCase?: number | string;
                     reviewToken?: string;
+                    clearFormat?: boolean;
                 };
                 header?: never;
                 path: {
@@ -5342,6 +5343,8 @@ export interface components {
             unitsPerCase: null | number | string;
             ambiguous: boolean;
             requiresChoice: boolean;
+            /** @default false */
+            cleared: boolean;
         };
         PantryAddStockOptionsResponse: {
             products: components["schemas"]["PantryStockableProductDto"][];

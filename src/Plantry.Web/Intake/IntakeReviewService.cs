@@ -96,7 +96,7 @@ public sealed class IntakeReviewService(
         return Result.Success();
     }
 
-    public async Task<Result<CountPreview>> PreviewCountAsync(Guid id, Guid lineId, Guid productId, CancellationToken ct, int? unitsPerCase = null, Guid? reviewToken = null)
+    public async Task<Result<CountPreview>> PreviewCountAsync(Guid id, Guid lineId, Guid productId, CancellationToken ct, int? unitsPerCase = null, Guid? reviewToken = null, bool clearFormat = false)
     {
         Result<CountPreview> Reject(Error error)
         {
@@ -110,7 +110,7 @@ public sealed class IntakeReviewService(
             return Reject(loaded.Error);
         if (Session.Status != ImportStatus.Ready)
             return Reject(Error.Custom("Intake.SessionNotReady", "This session is no longer awaiting review."));
-        if (reviewToken is not null && Session.ReviewToken != reviewToken)
+        if (Session.ReviewToken != reviewToken && (reviewToken is not null || Session.Lines.Any(l => l.Match is not null)))
             return Reject(ImportSession.StaleReview);
         var line = Session.Lines.SingleOrDefault(l => l.LineId == lineId);
         var product = Session.ReferenceData.Products.SingleOrDefault(p => p.Id == productId);
@@ -123,10 +123,12 @@ public sealed class IntakeReviewService(
                 return Reject(Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case."));
             var pack = line.Match?.Pack?.ProductId == productId
                 ? line.Match.Pack
-                : await ReceiptReview.PreviewPackAsync(sessions, household, productId, ct);
+                : await ReceiptReview.PreviewPackAsync(sessions, household, productId, ct, ImportSessionId.From(id), resolveLogger);
             if (pack is null)
                 return new CountPreview(null, product.DefaultUnitId, null);
-            var size = unitsPerCase ?? (pack.CanUse(line.PrintedPerCase) ? pack.UnitsPerCase : null);
+            if (clearFormat)
+                pack = pack with { Cleared = true };
+            var size = clearFormat ? null : unitsPerCase ?? (pack.CanUse(line.PrintedPerCase) ? pack.UnitsPerCase : null);
             return new CountPreview(size is null ? null : (decimal)cases * size, pack.UnitId, null,
                 Pack: IntakeReviewHydrationBuilder.PackFor(line, pack));
         }
@@ -277,16 +279,26 @@ public sealed class IntakeReviewService(
         var loaded = await LoadAsync(id, ct);
         if (loaded.IsFailure)
             return loaded.Error;
+        if (edit.ReviewToken != Session.ReviewToken && Session.Lines.Any(l => l.Match is not null))
+        {
+            resolveLogger.LogWarning("Review save rejected for session {SessionId}. Error: {ErrorCode}.",
+                id, ImportSession.StaleReview.Code);
+            return ImportSession.StaleReview;
+        }
         if (edit.Price is < 0)
             return Error.Custom("Intake.InvalidPrice", "Price cannot be negative.");
 
         var lineId = ImportLineId.From(edit.LineId);
 
-        if (edit.Quantity is not { } quantity || quantity <= 0m)
+        var pending = Session.Lines.FirstOrDefault(l => l.LineId == edit.LineId);
+        var clear = !edit.CreateNew && pending?.ObservedCases is not null &&
+            (edit.Format is { UnitsPerCase: null } || pending.Match?.Pack?.Cleared == true
+                && edit.Format is null && edit.Quantity is null);
+        if (!clear && edit.Quantity is not > 0)
             return Error.Custom("validation_failed", "Enter a quantity greater than zero.");
         if (edit.UnitId is not { } unitId)
             return Error.Custom("validation_failed", "Choose a unit.");
-        if (edit.LocationId is not { } locationId)
+        if (!clear && edit.LocationId is null)
             return Error.Custom("validation_failed", "Choose a location.");
 
         Result result;
@@ -298,7 +310,7 @@ public sealed class IntakeReviewService(
             result = await new ConfirmLineAsNewCommand(
                 ImportSessionId.From(id), lineId,
                 edit.NewProductName!, edit.NewProductCategoryId, defaultUnitId, edit.NewProductDefaultLocationId,
-                quantity, unitId, locationId,
+                edit.Quantity!.Value, unitId, edit.LocationId!.Value,
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, confirmAsNewLogger,
                 stagedProductId: edit.StagedProductId, quantityEntered: edit.QuantityEntered,
@@ -312,7 +324,7 @@ public sealed class IntakeReviewService(
             result = await new ResolveLineCommand(
                 ImportSessionId.From(id), lineId,
                 edit.ProductId!.Value, skuId: edit.SkuId,
-                quantity, unitId, locationId,
+                edit.Quantity, unitId, edit.LocationId,
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered,
                 basisToken: edit.BasisToken, format: edit.Format, reviewToken: edit.ReviewToken,

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
 
@@ -7,11 +8,26 @@ public static class ReceiptReview
 {
     // Run on preparation or a changed Store. Ordinary reloads use the saved proposal.
     public static async Task PrepareAsync(ImportSession session, IImportSessionRepository sessions,
-        Guid? storeId, CancellationToken ct)
+        Guid? storeId, CancellationToken ct, ILogger? logger = null)
     {
         if (session.SourceType != ImportSourceType.Receipt)
             return;
-        var lines = session.Lines.Where(l => l.Status is LineStatus.Pending or LineStatus.Confirmed).ToList();
+        try
+        {
+            await PrepareLinesAsync(session, sessions, storeId, ct);
+            logger?.LogInformation("Receipt preparation succeeded for session {SessionId}.", session.Id.Value);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Receipt preparation failed for session {SessionId}.", session.Id.Value);
+            throw;
+        }
+    }
+
+    private static async Task PrepareLinesAsync(ImportSession session, IImportSessionRepository sessions,
+        Guid? storeId, CancellationToken ct)
+    {
+        var lines = session.Lines.Where(l => l.Status != LineStatus.Committed).ToList();
         var descriptions = lines.Select(l => l.ObservedDescription).OfType<string>().Distinct().ToArray();
         var identifiers = lines.Select(l => l.ItemIdentifier).OfType<string>().Distinct().ToArray();
         var items = storeId is { } id
@@ -21,22 +37,23 @@ public static class ReceiptReview
         foreach (var line in lines)
         {
             var match = ReceiptMatch.Recognize(storeId, line, items);
-            if (line.Status == LineStatus.Confirmed || (match.ProductId ?? line.SuggestedProductId) == previous[line.Id])
+            if (line.ProductId is not null || (match.ProductId ?? line.SuggestedProductId) == previous[line.Id])
                 match = match with { Pack = line.Match?.Pack };
             line.SaveMatch(match);
         }
 
-        var affected = lines.Where(l => l.Status == LineStatus.Pending && l.ObservedCases.HasValue
-            && !l.ReceiptWeight.HasValue && l.Match?.Pack is null && l.ProposedProductId.HasValue).ToList();
-        var products = affected.Select(l => l.ProposedProductId!.Value).Distinct().ToArray();
+        var affected = lines.Where(l => l.Status is LineStatus.Pending or LineStatus.Dismissed && l.ObservedCases.HasValue
+            && !l.ReceiptWeight.HasValue && l.Match?.Pack is null && (l.ProductId ?? l.ProposedProductId).HasValue).ToList();
+        var products = affected.Select(l => (l.ProductId ?? l.ProposedProductId)!.Value).Distinct().ToArray();
         if (products.Length > 0)
         {
             var packs = await sessions.PacksAsync(session.HouseholdId, products, ct);
             foreach (var line in affected)
-                line.SaveMatch(line.Match! with { Pack = ReceiptMatch.PackFor(line.ProposedProductId!.Value, packs) });
+                line.SaveMatch(line.Match! with { Pack = ReceiptMatch.PackFor((line.ProductId ?? line.ProposedProductId)!.Value, packs) });
         }
 
-        var measured = lines.Where(l => l.Status == LineStatus.Pending && l.ReceiptWeight.HasValue &&
+        var measured = lines.Where(l => l.Status is LineStatus.Pending or LineStatus.Dismissed && l.ProductId is null
+            && l.ReceiptWeight.HasValue &&
             (l.CountSuggestion is null || previous[l.Id] != l.ProposedProductId)).ToList();
         var sales = measured.Where(l => l.ProposedProductId.HasValue)
             .Select(l => new MeasuredSale(l.Id.Value, l.ProposedProductId!.Value, l.ReceiptWeight!.Value,
@@ -50,9 +67,17 @@ public static class ReceiptReview
     }
 
     public static async Task<PackSuggestion?> PreviewPackAsync(IImportSessionRepository sessions, HouseholdId household,
-        Guid productId, CancellationToken ct)
+        Guid productId, CancellationToken ct, ImportSessionId sessionId, ILogger? logger)
     {
-        var packs = await sessions.PacksAsync(household, [productId], ct);
-        return ReceiptMatch.PackFor(productId, packs);
+        try
+        {
+            var packs = await sessions.PacksAsync(household, [productId], ct);
+            return ReceiptMatch.PackFor(productId, packs);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Case preview failed for session {SessionId}.", sessionId.Value);
+            throw;
+        }
     }
 }

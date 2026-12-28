@@ -406,7 +406,19 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                     format: format, reviewToken: view.ReviewToken, approveStoreItem: approve).ExecuteAsync();
                 timer.Stop();
                 if (size == 8)
+                {
                     Assert.Equal("Intake.InvalidFormat", (await Save(true, null)).Error.Code);
+                    foreach (var (qty, unit, format) in new (int, Guid, CaseFormat?)[]
+                    {
+                        (24, _gramsId.Value, null), (16, _gramsId.Value, new(8)), (24, each.Id.Value, new(8))
+                    })
+                    {
+                        var result = await new ResolveLineCommand(id, lineId, bubly.Id.Value, null, qty, unit,
+                            _locationId, null, 12m, sessions, tenant, reviewToken: view.ReviewToken,
+                            approveStoreItem: true, format: format).ExecuteAsync();
+                        Assert.Equal("Intake.InvalidFormat", result.Error.Code);
+                    }
+                }
                 if (source == ItemSource.Identifier)
                     Assert.Equal("Intake.UnapprovedItem", (await Save(false, teachSize ? new(size) : null)).Error.Code);
                 Assert.Equal(first ? 0 : exact ? 2 : size == 8 ? 3 : 1, await review.StockEntries.CountAsync());
@@ -560,13 +572,54 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         var confirmed = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
         Assert.Equal(24, confirmed.Lines[1].Quantity);
         Assert.Null(confirmed.Lines[1].ApprovedPerCase);
+        var clearedId = ImportLineId.From(confirmed.Lines[0].LineId);
+        var clear = new ResolveLineCommand(id, clearedId, lime.Id.Value, null, null, unit.Id.Value,
+            _locationId, null, 12m, sessions, tenant, reviewToken: confirmed.ReviewToken, format: new(null));
+        Assert.True((await clear.ExecuteAsync()).IsSuccess);
+        await using (var reload = NewIntakeDb())
+        {
+            var saved = await reload.ImportLines.SingleAsync(l => l.Id == clearedId);
+            Assert.Equal(LineStatus.Pending, saved.Status);
+            Assert.True(saved.Match!.Pack!.Cleared);
+            Assert.Null(saved.ApprovedPerCase);
+            Assert.Null(saved.Quantity);
+            var prefill = ReviewPrefill.ComputePrefill(ReviewLineView.FromDomain(saved),
+                ReviewPrefill.BuildLookups(view.ReferenceData), ReviewDate);
+            Assert.Null(prefill.Qty);
+            Assert.Equal(12m, prefill.Price);
+        }
+        var clearedToken = (await sessions.FindAsync(id))!.ReviewToken;
+        var bypass = new ResolveLineCommand(id, clearedId, lime.Id.Value, null, 24, unit.Id.Value,
+            _locationId, null, 13m, sessions, tenant, reviewToken: clearedToken);
+        Assert.Equal("Intake.InvalidFormat", (await bypass.ExecuteAsync()).Error.Code);
+        var priceOnly = new ResolveLineCommand(id, clearedId, lime.Id.Value, null, null, unit.Id.Value,
+            _locationId, null, 13m, sessions, tenant, reviewToken: clearedToken);
+        Assert.True((await priceOnly.ExecuteAsync()).IsSuccess);
+        var afterPrice = (await sessions.FindAsync(id))!;
+        var cleared = afterPrice.Lines.Single(l => l.Id == clearedId);
+        Assert.True(cleared.Match!.Pack!.Cleared);
+        Assert.Null(cleared.ApprovedPerCase);
+        Assert.Equal(13m, cleared.Price);
+        var dismissed = ImportLineId.From(confirmed.Lines[9].LineId);
+        Assert.True((await new DismissLineCommand(id, dismissed, sessions, tenant,
+            reviewToken: afterPrice.ReviewToken).ExecuteAsync()).IsSuccess);
+        var afterDismiss = (await sessions.FindAsync(id))!.ReviewToken;
         var edit = new CorrectSessionHeaderCommand(id, other.Name, other.Id.Value, null, null,
-            sessions, reference, Clock, tenant, reviewToken: confirmed.ReviewToken);
+            sessions, reference, Clock, tenant, reviewToken: afterDismiss);
         Assert.True((await edit.ExecuteAsync()).IsSuccess);
         Assert.Equal("Intake.StaleReview", (await edit.ExecuteAsync()).Error.Code);
+        var afterSwitch = (await sessions.FindAsync(id))!.ReviewToken;
+        Assert.True((await new RestoreLineCommand(id, dismissed, sessions, tenant,
+            reviewToken: afterSwitch).ExecuteAsync()).IsSuccess);
         var switched = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
+        var staleBulk = new ConfirmLinesCommand(id, [dismissed], sessions, reference, Clock, tenant,
+            reviewToken: switched.ReviewToken);
+        Assert.Equal("Intake.LineNotConfirmable", (await staleBulk.ExecuteAsync()).Error.Code);
         Assert.Equal(cherry.Id.Value, switched.Lines[0].Match!.ProductId);
-        Assert.Null(switched.Lines[0].Match!.Pack!.UnitsPerCase);
+        Assert.Equal(lime.Id.Value, switched.Lines[0].ProductId);
+        Assert.True(switched.Lines[0].Match!.Pack!.Cleared);
+        Assert.Equal(13m, switched.Lines[0].Price);
+        Assert.Null(switched.Lines[0].Quantity);
         Assert.False(switched.Lines[1].StoreItemApproved);
         Assert.Equal(24, switched.Lines[1].Quantity);
         Assert.Equal(ItemSource.Unfamiliar, switched.Lines[9].Match!.Source);
@@ -611,7 +664,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             {
                 var format = row.LineNo == 1 ? new CaseFormat(12) : null;
                 Assert.True((await new ResolveLineCommand(id, ImportLineId.From(row.LineId), _productId.Value,
-                    null, 24, _gramsId.Value, _locationId, null, null, sessions, tenant, format: format)
+                    null, 24, _gramsId.Value, _locationId, null, null, sessions, tenant, format: format,
+                    reviewToken: (await sessions.FindAsync(id))!.ReviewToken)
                     .ExecuteAsync()).IsSuccess);
             }
         }
@@ -817,7 +871,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                 [new MeasuredSale(row.LineId, bananas.Id.Value, 1.5m, "kg", null)], default);
             var result = await new ResolveLineCommand(sessionId, ImportLineId.From(row.LineId), bananas.Id.Value,
                 null, count, each.Id.Value, _locationId, null, 3m, sessions, tenant,
-                quantityEntered: shown.Qty != count, basisToken: preview[row.LineId].BasisToken(row.LineId)).ExecuteAsync();
+                quantityEntered: shown.Qty != count, basisToken: preview[row.LineId].BasisToken(row.LineId),
+                reviewToken: view.ReviewToken).ExecuteAsync();
             Assert.True(result.IsSuccess);
         }
 
@@ -895,9 +950,10 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         await using (var review = NewIntakeDb())
         {
             var sessions = new ImportSessionRepository(review);
-            var row = Assert.Single((await sessions.FindAsync(later))!.Lines);
+            var receipt = (await sessions.FindAsync(later))!;
+            var row = Assert.Single(receipt.Lines);
             var resolve = new ResolveLineCommand(later, row.Id, bananas.Id.Value, null, 4m, each.Id.Value,
-                _locationId, null, 3m, sessions, tenant, quantityEntered: true);
+                _locationId, null, 3m, sessions, tenant, quantityEntered: true, reviewToken: receipt.ReviewToken);
             Assert.True((await resolve.ExecuteAsync()).IsSuccess);
         }
         Assert.True((await ExecuteCommitWithRealAdaptersAsync(later, null)).IsSuccess);
@@ -913,7 +969,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             Assert.Equal(12m, line.EstimatedEachCount);
             var shown = ReviewPrefill.ComputePrefill(line, ReviewPrefill.BuildLookups(view.ReferenceData), DateOnly.FromDateTime(Clock.UtcNow.UtcDateTime));
             Assert.Equal(8m, shown.Qty);
-            var bulk = new ConfirmLinesCommand(open, [ImportLineId.From(line.LineId)], sessions, reference, Clock, tenant);
+            var bulk = new ConfirmLinesCommand(open, [ImportLineId.From(line.LineId)], sessions, reference, Clock, tenant,
+                reviewToken: view.ReviewToken);
             Assert.True((await bulk.ExecuteAsync()).IsSuccess);
         }
         Assert.True((await ExecuteCommitWithRealAdaptersAsync(open, null)).IsSuccess);
@@ -1184,11 +1241,12 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     private async Task<Result> ExecuteCommitWithRealAdaptersAsync(ImportSessionId sessionId, int? failAddStockOnCall)
     {
         await using var intakeDb = NewIntakeDb();
-        return await BuildCommand(intakeDb, sessionId, failAddStockOnCall).ExecuteAsync();
+        var token = await intakeDb.ImportSessions.Where(s => s.Id == sessionId).Select(s => s.ReviewToken).SingleAsync();
+        return await BuildCommand(intakeDb, sessionId, failAddStockOnCall, token).ExecuteAsync();
     }
 
     private CommitSessionCommand BuildCommand(PlantryDbContext intakeDb, ImportSessionId sessionId,
-        int? failAddStockOnCall = null)
+        int? failAddStockOnCall = null, Guid? reviewToken = null)
     {
         var tenant = new TestTenant(_household.Value);
         var products = new ProductRepository(intakeDb);
@@ -1214,7 +1272,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                 _priceLog),
             new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb)),
-            Clock, tenant, intakeDb, NullLogger<CommitSessionCommand>.Instance);
+            Clock, tenant, intakeDb, NullLogger<CommitSessionCommand>.Instance, reviewToken);
     }
 
     private PlantryDbContext NewIntakeDb() => NewIntakeDbFor(_household);

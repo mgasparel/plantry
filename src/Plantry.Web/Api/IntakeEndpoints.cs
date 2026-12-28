@@ -31,8 +31,9 @@ internal static class IntakeEndpoints
         session.MapGet("/review", ReviewAsync).Produces<IntakeReviewResponse>().ProducesProblem(404).ProducesProblem(409);
         session.MapGet("/lines/{lineId:guid}/count-preview",
             async (Guid id, Guid lineId, Guid productId, IntakeReviewService review, CancellationToken ct,
-                int? unitsPerCase, Guid? reviewToken) =>
-                ToResponse(await review.PreviewCountAsync(id, lineId, productId, ct, unitsPerCase, reviewToken)))
+                int? unitsPerCase, Guid? reviewToken, bool? clearFormat) =>
+                ToResponse(await review.PreviewCountAsync(id, lineId, productId, ct, unitsPerCase, reviewToken,
+                    clearFormat == true)))
             .Produces<CountPreview>().ProducesProblem(404).ProducesProblem(409);
         session.MapPost("/lines/{lineId:guid}/flag-association",
             async (Guid id, Guid lineId, IntakeSessionService service, CancellationToken ct) =>
@@ -158,8 +159,9 @@ internal static class IntakeEndpoints
     }
 
     private static bool ValidOptions(ReviewReferenceData reference, Guid? unit, Guid? location,
-        Guid? defaultUnit, Guid? defaultLocation, Guid? category) =>
-        reference.Units.Any(u => u.Id == unit) && reference.Locations.Any(l => l.Id == location)
+        Guid? defaultUnit, Guid? defaultLocation, Guid? category, bool allowMissingLocation = false) =>
+        reference.Units.Any(u => u.Id == unit)
+        && (allowMissingLocation && location is null || reference.Locations.Any(l => l.Id == location))
         && (defaultUnit is null || reference.Units.Any(u => u.Id == defaultUnit))
         && (defaultLocation is null || reference.Locations.Any(l => l.Id == defaultLocation))
         && (category is null || reference.Categories.Any(c => c.Id == category));
@@ -172,7 +174,7 @@ internal static class IntakeEndpoints
     {
         var reference = await provider.GetAsync(ct);
         if (!ValidOptions(reference, edit.UnitId, edit.LocationId, edit.NewProductDefaultUnitId,
-                edit.NewProductDefaultLocationId, edit.NewProductCategoryId))
+                edit.NewProductDefaultLocationId, edit.NewProductCategoryId, allowMissingLocation: edit.Quantity is null))
             return InvalidOptions();
         if (!edit.CreateNew && !reference.Products.Any(p => p.Id == edit.ProductId
                 && (edit.SkuId == null || p.Skus.Any(s => s.Id == edit.SkuId))))

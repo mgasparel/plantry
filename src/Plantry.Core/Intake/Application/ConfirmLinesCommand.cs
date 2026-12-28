@@ -62,6 +62,7 @@ public sealed class ConfirmLinesCommand(
         // reference data → the shared prefill lookups, plus today's date for any due-date-derived expiry.
         var reference = await referenceData.GetAsync(ct);
         var lookups = ReviewPrefill.BuildLookups(reference);
+        var storeId = reference.MatchStore(session.MerchantText, session.SelectedStoreId);
         var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
 
         // ── Pass 1: validate EVERY id qualifies before mutating a single line (atomicity). ──
@@ -82,6 +83,7 @@ public sealed class ConfirmLinesCommand(
 
             // A prepared receipt needs an approved association. Older reviews retain their original predicate.
             var qualifies = line.Status == LineStatus.Pending
+                && (line.Match is not { Approved: true } || line.Match.StoreId == storeId)
                 && ReviewPrefill.EligibleMatch(view)
                 && !ReviewPrefill.NeedsIndividualReview(view, prefill.UnitId, reference)
                 && prefill.ProductId is not null

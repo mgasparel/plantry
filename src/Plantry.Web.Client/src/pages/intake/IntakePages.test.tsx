@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { intakeApi, type Review, type ReviewRow } from '../../api/slice6';
@@ -159,7 +159,7 @@ describe('Intake', () => {
 
   it.each([false, true])('requires approval of new wording and resolves a size conflict without editing quantity: %s',
     async (conflict) => {
-      const pack = { productId: 'milk', unitId: 'l', unitsPerCase: 12, ambiguous: false, requiresChoice: conflict };
+      const pack = { productId: 'milk', unitId: 'l', unitsPerCase: 12, ambiguous: false, requiresChoice: conflict, cleared: false };
       const packed: ReviewRow = {
         ...row, itemSource: 'Identifier', itemIdentifier: '0017', observedCases: 2,
         printedPerCase: conflict ? 8 : null, pack, requiresIndividualReview: true,
@@ -206,8 +206,87 @@ describe('Intake', () => {
       needsReview: false,
     });
     expect(rebaseDraft(row, next, { ...draft, quantity: '4', quantityEntered: true })).toMatchObject({
-      quantity: '4', quantityEntered: true, needsReview: true,
+      quantity: 7, priorEdits: ['Quantity 4'], needsReview: true,
     });
+  });
+
+  it('saves a cleared pack as a draft and retains the missing quantity after reload', async () => {
+    const pack = { productId: 'milk', unitId: 'l', unitsPerCase: 12, ambiguous: false,
+      requiresChoice: false, cleared: false };
+    const packed: ReviewRow = {
+      ...row, itemSource: 'ApprovedPair', observedCases: 2, pack,
+      prefill: { ...row.prefill, quantity: 24, locationId: null },
+    };
+    const clearedPack = { ...pack, cleared: true, requiresChoice: true };
+    const reload = { ...packed, pack: clearedPack, prefill: { ...packed.prefill, quantity: null } };
+    const fetch = vi.spyOn(intakeApi, 'review').mockResolvedValueOnce({ ...review, reviewToken: 'first', lines: [packed] })
+      .mockResolvedValue({ ...review, reviewToken: 'second', lines: [reload] });
+    const preview = vi.spyOn(intakeApi, 'countPreview').mockResolvedValue({
+      quantity: null, unitId: 'l', estimate: null, pack: clearedPack,
+    });
+    const save = vi.spyOn(intakeApi, 'save').mockResolvedValue({} as Awaited<ReturnType<typeof intakeApi.save>>);
+    display(<IntakeReviewPage />);
+    const input = await screen.findByLabelText(/Units per case/);
+    expect(screen.getByLabelText('Unit')).toBeDisabled();
+    fireEvent.change(input, { target: { value: '' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled());
+    expect(preview).toHaveBeenCalledWith('test', 'one', 'milk', null, 'first');
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[0]![2]).toMatchObject({ quantity: null, format: { unitsPerCase: null } });
+    expect(screen.getByLabelText(/Units per case/)).toHaveValue(null);
+    expect(screen.getByLabelText('Quantity')).toHaveValue(null);
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]![2]).toMatchObject({ price: '4', quantity: null, reviewToken: 'second' });
+    expect(save.mock.calls[1]![2]).not.toHaveProperty('format');
+  });
+
+  it('preserves edited staged details independently of the matched product', () => {
+    const staged: ReviewRow = { ...row, line: { ...row.line, status: 'Confirmed', isNewProduct: true,
+      newProductName: 'Original', newProductDefaultUnitId: 'l' },
+      prefill: { ...row.prefill, productId: null, productName: null } };
+    const draft = { ...draftFor(staged), newProductName: 'Corrected', newProductCategoryId: 'pantry',
+      newProductDefaultLocationId: 'fridge', expiryDate: null };
+    expect(rebaseDraft(staged, staged, draft, true)).toMatchObject({
+      newProductName: 'Corrected', newProductCategoryId: 'pantry', newProductDefaultLocationId: 'fridge',
+      expiryDate: null, needsReview: false,
+    });
+  });
+
+  it('ignores a delayed pack preview after a Store change and keeps skipped edits for review', async () => {
+    const pack = { productId: 'milk', unitId: 'l', unitsPerCase: 12, ambiguous: false,
+      requiresChoice: false, cleared: false };
+    const first: ReviewRow = { ...row, itemSource: 'ApprovedPair', observedCases: 2, pack,
+      requiresIndividualReview: true, prefill: { ...row.prefill, quantity: 24 } };
+    const second = { ...row, requiresIndividualReview: true, line: { ...row.line, lineId: 'two', receiptText: 'NEXT' } };
+    const changed: ReviewRow = { ...first, itemSource: 'Identifier', pack: { ...pack, productId: 'new', unitsPerCase: 6 },
+      prefill: { ...first.prefill, productId: 'new', productName: 'New milk', quantity: 12 } };
+    const newProduct = { ...ref.products[0]!, id: 'new', name: 'New milk' };
+    vi.spyOn(intakeApi, 'review').mockResolvedValueOnce({ ...review, reviewToken: 'first', lines: [first, second] })
+      .mockResolvedValue({ ...review, reviewToken: 'second', effectiveStoreId: 'new-store',
+        products: [...ref.products, newProduct], lines: [changed, second] });
+    vi.spyOn(intakeApi, 'header').mockResolvedValue({} as Awaited<ReturnType<typeof intakeApi.header>>);
+    let finish!: (result: Awaited<ReturnType<typeof intakeApi.countPreview>>) => void;
+    const preview = vi.spyOn(intakeApi, 'countPreview').mockImplementation(() =>
+      new Promise((resolve) => { finish = resolve; }));
+    display(<IntakeReviewPage />);
+    fireEvent.change(await screen.findByLabelText(/Units per case/), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '5' } });
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit receipt' }));
+    fireEvent.change(screen.getByPlaceholderText('Choose or enter a store'), { target: { value: 'Other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save header' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Undo skip' }));
+    await screen.findByText(/Previous edits · 10 units per case/);
+    await act(async () => finish({ quantity: 20, unitId: 'l', estimate: null, pack }));
+    expect(screen.getByLabelText('Price')).toHaveValue(5);
+    expect(screen.getByLabelText('Quantity')).toHaveValue(12);
+    expect(screen.getByLabelText(/Units per case/)).toHaveValue(6);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
   });
 
   it('keeps printed contents separate from the household format and stocking quantity', async () => {

@@ -36,7 +36,7 @@ public static class ReviewPrefill
 
     // A household-derived measured count retains the existing produce review path.
     public static bool EligibleMatch(ReviewLineView line) =>
-        line.Match?.Approved == true ||
+        line.Match is { Approved: true } match && (line.ProductId is null || line.ProductId == match.ProductId) ||
         (line.Match is null || line.Match.Source == ItemSource.Unfamiliar &&
             line.CountSuggestion?.Source is CountSource.PurchaseHistory or CountSource.ConfirmedConversion)
         && line.SuggestedConfidence == SuggestedConfidence.High;
@@ -107,7 +107,7 @@ public static class ReviewPrefill
 
         var pack = isPending && line.Match?.Pack is { } proposal && proposal.ProductId == prefillProductId
             ? proposal : null;
-        if (pack is not null && line.ObservedCases is { } cases)
+        if (pack is not null && line.ObservedCases is { } cases && line.ApprovedPerCase is null)
             prefillQty = pack.CanUse(line.PrintedPerCase) ? (decimal)cases * pack.UnitsPerCase : null;
 
         var hasReceiptUnit = isPending && line.SuggestedUnitLabel is not null;
@@ -124,14 +124,14 @@ public static class ReviewPrefill
                     : (Guid?)null));
 
         Guid? prefillLocationId = line.LocationId
-            ?? (isPending && prefillProductId is { } locPid && productDefaultLocationById.TryGetValue(locPid, out var defLoc)
+            ?? (isPending && pack?.Cleared != true && prefillProductId is { } locPid && productDefaultLocationById.TryGetValue(locPid, out var defLoc)
                 ? defLoc
                 : (Guid?)null);
 
-        var prefillPrice = line.Price ?? (isPending ? line.SuggestedPrice : null);
+        var prefillPrice = line.Price ?? (isPending && pack?.Cleared != true ? line.SuggestedPrice : null);
 
         DateOnly? prefillExpiry = line.ExpiryDate
-            ?? (isPending && prefillProductId is { } expPid
+            ?? (isPending && pack?.Cleared != true && prefillProductId is { } expPid
                 && productDefaultDueDaysById is not null
                 && productDefaultDueDaysById.TryGetValue(expPid, out var dueDays)
                 && dueDays is { } n

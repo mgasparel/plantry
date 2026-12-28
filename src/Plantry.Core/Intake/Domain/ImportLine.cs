@@ -44,7 +44,7 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     internal void SaveMatch(ReceiptMatch match)
     {
-        if (Status is LineStatus.Pending or LineStatus.Confirmed)
+        if (Status != LineStatus.Committed)
             Match = match;
     }
 
@@ -86,7 +86,7 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     internal void SaveCountSuggestion(MeasuredCount? suggestion)
     {
-        if (ReceiptWeight is not null && Status is LineStatus.Pending or LineStatus.Confirmed)
+        if (ReceiptWeight is not null && Status != LineStatus.Committed)
             CountSuggestion = suggestion;
     }
 
@@ -228,6 +228,38 @@ public sealed class ImportLine : Entity<ImportLineId>
             StoreItemApproved = false;
     }
 
+    // A clear is an incomplete review, even if history still supplies a size.
+    internal Result ClearPack(Guid productId, Guid? skuId, Guid unitId, Guid? locationId,
+        DateOnly? expiryDate, decimal? price, bool? approveStoreItem)
+    {
+        if (Status is not (LineStatus.Pending or LineStatus.Confirmed)
+            || Match?.Pack is not { } pack || pack.ProductId != productId || pack.UnitId != unitId)
+            return Error.Custom("Intake.InvalidFormat", "Choose the matching product and stocking unit.");
+        var changedProduct = productId != ProductId;
+        var approved = approveStoreItem ?? (changedProduct
+            ? Match.Approved && Match.ProductId == productId
+            : StoreItemApproved);
+        Match = Match with { Pack = pack with { Cleared = true } };
+        ProductId = productId;
+        SkuId = skuId;
+        UnitId = unitId;
+        LocationId = locationId;
+        ExpiryDate = expiryDate;
+        Price = price;
+        ApprovedPerCase = null;
+        Quantity = null;
+        QuantityEntered = null;
+        if (ObservedDescription is not null)
+            StoreItemApproved = approved;
+        NewProductName = null;
+        NewProductCategoryId = null;
+        NewProductDefaultUnitId = null;
+        NewProductDefaultLocationId = null;
+        StagedProductId = null;
+        Status = LineStatus.Pending;
+        return Result.Success();
+    }
+
     public Result Confirm(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
         DateOnly? expiryDate, decimal? price, bool quantityEntered = false, CaseFormat? format = null,
@@ -243,9 +275,12 @@ public sealed class ImportLine : Entity<ImportLineId>
 
         var changedMatch = ProductId != productId;
         var selectedDifferentProduct = productId != (ProductId ?? ProposedProductId);
-        if (Match?.Pack is { } pack && pack.ProductId == productId && ObservedCases is { } cases
-            && unitId == pack.UnitId)
+        if (Match?.Pack is { } pack && pack.ProductId == productId && ObservedCases is { } cases)
         {
+            if (unitId != pack.UnitId)
+                return Error.Custom("Intake.InvalidFormat", "Use the product’s stocking unit for this case.");
+            if (format is { UnitsPerCase: null })
+                return Error.Custom("Intake.InvalidFormat", "Choose the case size before confirming.");
             var savedSize = !changedMatch && UnitId == unitId && SkuId == skuId ? ApprovedPerCase : null;
             var suggestedSize = pack.CanUse(PrintedPerCase) ? pack.UnitsPerCase : null;
             var size = format?.UnitsPerCase ?? (format is null ? savedSize : null) ?? suggestedSize;
@@ -256,8 +291,10 @@ public sealed class ImportLine : Entity<ImportLineId>
                 format = null;
         }
         if (Status == LineStatus.Pending && Match is { Approved: false, Source: not ItemSource.Unfamiliar }
-            && !selectedDifferentProduct && approveStoreItem != true)
+            && !selectedDifferentProduct && StoreItemApproved != true && approveStoreItem != true)
             return Error.Custom("Intake.UnapprovedItem", "Confirm the product for this receipt wording and item number.");
+        if (Match?.Pack is { Cleared: true } cleared)
+            Match = Match with { Pack = cleared with { Cleared = false } };
         if (SkuId != skuId)
             ApprovedPerCase = null;
         if (CountSuggestion?.ProductId != productId)

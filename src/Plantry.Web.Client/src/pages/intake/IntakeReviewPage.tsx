@@ -112,7 +112,7 @@ function LineSummary({ row, data }: { row: ReviewRow; data: Review }) {
       {row.storeItemApproved !== false && ['ApprovedPair', 'ApprovedDescription'].includes(row.itemSource ?? '') && (
         <span>Approved at this store</span>
       )}
-      {row.pack && (row.approvedPerCase ?? row.pack.unitsPerCase) != null && (
+      {row.pack && !row.pack.cleared && (row.approvedPerCase ?? row.pack.unitsPerCase) != null && (
         <span>{row.observedCases} × {row.approvedPerCase ?? row.pack.unitsPerCase} = {prefill.quantity} {unit?.code}
           {row.approvedPerCase == null && ' · From your purchases'}</span>
       )}
@@ -139,9 +139,11 @@ function ReviewWorkspace({ data }: { data: Review }) {
   const [drawer, setDrawer] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const previousReview = useRef(data);
+  const previewRevision = useRef(0);
   useEffect(() => {
     const previous = previousReview.current;
     if (previous.reviewToken !== data.reviewToken) {
+      previewRevision.current++;
       setDrafts((drafts) => {
         const updated: Record<string, Draft> = {};
         for (const row of data.lines) {
@@ -194,8 +196,12 @@ function ReviewWorkspace({ data }: { data: Review }) {
     mutationFn: async (action: Action) => {
       switch (action.kind) {
         case 'save':
-          const { estimate, quantityBaseline, pack, needsReview, ...edit } = action.draft;
-          await intakeApi.save(id, action.lineId, { ...edit, reviewToken: data.reviewToken });
+          const { estimate, quantityBaseline, pack, needsReview, edited, priorEdits, ...edit } = action.draft;
+          await intakeApi.save(id, action.lineId, {
+            ...edit, reviewToken: data.reviewToken,
+            quantity: edit.quantity === '' ? null : edit.quantity,
+            locationId: edit.locationId || null,
+          });
           break;
         case 'transition':
           await intakeApi.transition(id, action.lineId, action.action, data.reviewToken);
@@ -227,7 +233,10 @@ function ReviewWorkspace({ data }: { data: Review }) {
         });
         return;
       }
-      if (action.kind === 'header') setHeader(false);
+      if (action.kind === 'header') {
+        previewRevision.current++;
+        setHeader(false);
+      }
       if (action.kind === 'save' || action.kind === 'transition') {
         setDrafts((prev) => {
           const copy = { ...prev };
@@ -247,7 +256,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
             ? action.action === 'dismiss'
             : needs.some((row) => row.line.lineId === action.lineId);
         setUndo(
-          reversible
+          reversible && !(action.kind === 'save' && action.draft.pack && !action.draft.quantity)
             ? { lineId: action.lineId, action: action.kind === 'save' ? 'reopen' : 'restore' }
             : undefined,
         );
@@ -264,9 +273,11 @@ function ReviewWorkspace({ data }: { data: Review }) {
     send({ kind: 'transition', lineId, action });
   const draft = (row: ReviewRow) => drafts[row.line.lineId] ?? draftFor(row);
   const preview = useMutation({
-    mutationFn: ({ lineId, productId, size }: { lineId: string; productId: string; size?: number | null }) =>
-      intakeApi.countPreview(id, lineId, productId, size, data.reviewToken),
-    onSuccess: (result, { lineId, productId, size }) => {
+    mutationFn: ({ lineId, productId, size }: {
+      lineId: string; productId: string; size?: number | null; revision: number;
+    }) => intakeApi.countPreview(id, lineId, productId, size, data.reviewToken),
+    onSuccess: (result, { lineId, productId, size, revision }) => {
+      if (revision !== previewRevision.current) return;
       setDrafts((prev) => {
         const current = prev[lineId];
         if (!current || current.productId !== productId || current.format?.unitsPerCase !== size) return prev;
@@ -293,12 +304,14 @@ function ReviewWorkspace({ data }: { data: Review }) {
         previous.newProductName !== next.newProductName)
       next = { ...next, format: row.approvedPerCase == null ? undefined : { unitsPerCase: null } };
     if (changedMatch) next.approveStoreItem = undefined;
-    if (row.itemSource && row.observedCases != null && !row.measured && previous.unitId !== next.unitId && !changedMatch)
-      next = { ...next, pack: null, quantity: '', quantityEntered: false };
+    if (previous.pack && previous.unitId !== next.unitId && !changedMatch)
+      next = { ...next, quantity: '', quantityEntered: false };
     if (row.itemSource && row.observedCases != null && !row.measured &&
         (changedMatch || previous.format !== next.format && previous.unitId === next.unitId)) {
       next = { ...next, pack: changedMatch ? null : next.pack, quantity: '', quantityEntered: false };
-      if (next.productId) preview.mutate({ lineId, productId: next.productId, size: next.format?.unitsPerCase });
+      if (next.productId) preview.mutate({
+        lineId, productId: next.productId, size: next.format?.unitsPerCase, revision: previewRevision.current,
+      });
     }
     if (row.measured && changedMatch) {
       const deliberate = Number(previous.quantity) > 0 &&
@@ -311,7 +324,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
         quantityEntered: deliberate ?? false,
         ...(deliberate ? {} : { quantity: '', unitId: next.newProductDefaultUnitId ?? '' }),
       };
-      if (next.productId) preview.mutate({ lineId, productId: next.productId });
+      if (next.productId) preview.mutate({ lineId, productId: next.productId, revision: previewRevision.current });
     }
     setDrafts((prev) => ({ ...prev, [lineId]: next }));
   };
@@ -386,14 +399,18 @@ function ReviewWorkspace({ data }: { data: Review }) {
 
   function editor(row: ReviewRow, editing: boolean) {
     const current = draft(row);
-    const loadingCount = preview.isPending && preview.variables.lineId === row.line.lineId;
+    const loadingCount = preview.isPending && preview.variables.lineId === row.line.lineId &&
+      preview.variables.revision === previewRevision.current;
+    const clearing = !!current.pack && (current.format?.unitsPerCase === null ||
+      current.pack.cleared && !current.format);
+    const canSave = complete(current) || clearing && !!current.productId && !current.needsReview;
     return (
       <form
         ref={editing ? undefined : form}
         className={styles.stack}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!loadingCount && complete(current)) send({ kind: 'save', lineId: row.line.lineId, draft: current });
+          if (!loadingCount && canSave) send({ kind: 'save', lineId: row.line.lineId, draft: current });
         }}
       >
         <LineFields
@@ -403,10 +420,11 @@ function ReviewWorkspace({ data }: { data: Review }) {
           draft={current}
           onChange={(next) => change(row, next)}
         />
-        {preview.variables?.lineId === row.line.lineId && <Alert error={preview.error} />}
+        {preview.variables?.lineId === row.line.lineId && preview.variables.revision === previewRevision.current &&
+          <Alert error={preview.error} />}
         <div className={styles.actions}>
-          <button className={primary} disabled={!complete(current) || busy || loadingCount}>
-            {editing ? 'Save changes' : 'Confirm'}
+          <button className={primary} disabled={!canSave || busy || loadingCount}>
+            {clearing ? 'Save draft' : editing ? 'Save changes' : 'Confirm'}
           </button>
           <button
             type="button"
