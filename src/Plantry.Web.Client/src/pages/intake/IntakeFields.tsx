@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { IntakeOptions, ReviewRow, StagedProduct } from '../../api/slice6';
 import { Badge, SegmentedControl, uiStyles as ui } from '../../components/ui/Primitives';
-import { differsFromBaseline, selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
+import { approvedSizeFor, differsFromBaseline, selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
 import { ghost, secondary } from './IntakeCommon';
 import styles from './Intake.module.css';
 
@@ -113,7 +113,8 @@ export function LineFields({
   };
   const product = options.products.find((p) => p.id === draft.productId);
   const pack = draft.pack;
-  const size = draft.format ? draft.format.unitsPerCase : row?.approvedPerCase ??
+  const approvedSize = approvedSizeFor(row, draft);
+  const size = draft.format ? draft.format.unitsPerCase : approvedSize ??
     (pack?.requiresChoice ? null : pack?.unitsPerCase);
   const choice = row?.itemSource === 'Identifier' || row?.itemSource === 'Description' ||
     row?.itemSource === 'Flagged' || row?.itemSource === 'Ambiguous';
@@ -325,7 +326,7 @@ export function LineFields({
           )}
           {size != null && Number(draft.quantity) > 0 && (
             <p className={ui.hint}>{row.observedCases} × {size} = {draft.quantity} {stockUnit}
-              {row.approvedPerCase == null && !draft.format && ' · From your purchases'}</p>
+              {approvedSize == null && !draft.format && ' · From your purchases'}</p>
           )}
         </div>
       )}

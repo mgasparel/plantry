@@ -14,7 +14,7 @@ import {
 } from '../deals/dealDeckLogic';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
 import { complete, LineFields, StoreField, type StoreSelection } from './IntakeFields';
-import { differsFromBaseline, draftFor, rebaseDraft, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
+import { differsFromBaseline, draftFor, priceFor, rebaseDraft, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
 type Transition = 'dismiss' | 'restore' | 'reopen';
@@ -156,7 +156,9 @@ function ReviewWorkspace({ data }: { data: Review }) {
     confirmed: ReviewRow[];
     skipped: ReviewRow[];
   } = { needs: [], sure: [], confirmed: [], skipped: [] };
-  for (const row of data.lines) pools[section(row, demoted.includes(row.line.lineId))].push(row);
+  const sectionFor = (row: ReviewRow) =>
+    section(row, demoted.includes(row.line.lineId), drafts[row.line.lineId]);
+  for (const row of data.lines) pools[sectionFor(row)].push(row);
   const { needs, sure, confirmed, skipped } = pools;
   const order = buildDeckOrder(
     needs.map((row) => row.line.lineId),
@@ -167,7 +169,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
   const editing = confirmed.find((row) => row.line.lineId === drawer);
   const pending = needs.length + sure.length;
   const value = sumPrices(confirmed);
-  const undecided = sumPrices([...sure, ...needs]);
+  const undecided = sumPrices([...sure, ...needs], drafts);
   const fees = sumPrices(skipped);
   const reconciled =
     data.total != null &&
@@ -178,10 +180,10 @@ function ReviewWorkspace({ data }: { data: Review }) {
     mutationFn: async (action: Action) => {
       switch (action.kind) {
         case 'save':
-          const { estimate, quantityBaseline, pack, needsReview, edited, priorEdits,
+          const { estimate, quantityBaseline, pack, needsReview, edited, priorEdits, format,
             previewPending, previewError, ...edit } = action.draft;
           await intakeApi.save(id, action.lineId, {
-            ...edit, reviewToken: data.reviewToken,
+            ...edit, ...(format ? { format } : {}), reviewToken: data.reviewToken,
             quantity: edit.quantity === '' ? null : edit.quantity,
             locationId: edit.locationId || null,
           });
@@ -357,7 +359,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
   const back = () => setDeck(applyBack(order, stack));
   const jump = (row: ReviewRow) => {
     const lineId = row.line.lineId;
-    switch (section(row, demoted.includes(lineId))) {
+    switch (sectionFor(row)) {
       case 'needs':
         setDeck({ order: [lineId, ...order.filter((item) => item !== lineId)], skipStack: stack });
         card.current?.scrollIntoView({ block: 'center' });
@@ -517,7 +519,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
             </div>
             <div className={styles.rail}>
               {data.lines.map((row) => {
-                const pool = section(row, demoted.includes(row.line.lineId));
+                const pool = sectionFor(row);
                 return (
                   <button
                     key={row.line.lineId}
@@ -537,7 +539,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
                     <span className={pool === 'skipped' ? styles.dismissed : undefined}>
                       {row.line.receiptText}
                     </span>
-                    <span>{fmt(row.line.price ?? row.line.suggestedPrice)}</span>
+                    <span>{fmt(priceFor(row, pool === 'needs' ? drafts[row.line.lineId] : undefined))}</span>
                   </button>
                 );
               })}

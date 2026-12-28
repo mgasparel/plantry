@@ -156,12 +156,21 @@ export function selectStaged(draft: Draft, product: StagedProduct): Draft {
   };
 }
 
-// Bulk eligibility uses only the server prefill, never unsaved changes made in the editor.
-export function section(row: ReviewRow, demoted: boolean) {
+// Only the saved identity can carry its deliberate case size into the editor.
+export function approvedSizeFor(row: ReviewRow | undefined, draft: Draft) {
+  if (!row || row.prefill.productId !== draft.productId ||
+      row.prefill.skuId !== draft.skuId || row.prefill.unitId !== draft.unitId ||
+      (row.line.stagedProductId ?? null) !== draft.stagedProductId || row.line.isNewProduct !== draft.createNew)
+    return null;
+  return row.approvedPerCase;
+}
+
+// Bulk accepts saved prefills only. A row with unsaved edits stays in the individual deck.
+export function section(row: ReviewRow, demoted: boolean, draft?: Draft) {
   const { line, prefill } = row;
   if (line.status === 'Dismissed') return 'skipped';
   if (line.status === 'Confirmed' || line.status === 'Committed') return 'confirmed';
-  return !demoted &&
+  return !demoted && !draft &&
     line.confidence === 'High' &&
     !row.requiresIndividualReview &&
     prefill.productId &&
@@ -172,11 +181,11 @@ export function section(row: ReviewRow, demoted: boolean) {
     : 'needs';
 }
 
-export function sumPrices(rows: ReviewRow[]) {
-  return (
-    rows.reduce(
-      (total, { line }) => total + Math.round(Number(line.price ?? line.suggestedPrice ?? 0) * 100),
-      0,
-    ) / 100
-  );
+export function priceFor(row: ReviewRow, draft?: Draft) {
+  return draft ? draft.price : row.line.price ?? row.line.suggestedPrice;
+}
+
+export function sumPrices(rows: ReviewRow[], drafts: Record<string, Draft> = {}) {
+  return rows.reduce((total, row) =>
+    total + Math.round(Number(priceFor(row, drafts[row.line.lineId]) ?? 0) * 100), 0) / 100;
 }

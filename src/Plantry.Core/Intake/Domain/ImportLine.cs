@@ -415,10 +415,8 @@ public sealed class ImportLine : Entity<ImportLineId>
     /// flow (plantry-v0wl). Only a confirmed line can be reopened: pending has nothing to undo, a dismissed
     /// line uses <see cref="Restore"/>, and a committed line is final.
     ///
-    /// <para>The user-resolved fields are cleared so the server-side prefill chain re-applies fresh from the
-    /// AI suggestions (owner decision: losing the manual field edits of the undone resolve is accepted). The
-    /// once-set receipt/suggestion data (<see cref="SuggestedProductId"/>, <see cref="ReceiptWeight"/>, …) is
-    /// never touched — the ACL invariant holds and the prefill chain has its inputs back.</para>
+    /// <para>Undo clears the resolved fields. The original receipt evidence and item proposal
+    /// survive. A replacement product's pack or count cannot supply the reopened proposal.</para>
     /// </summary>
     public Result Reopen()
     {

@@ -49,11 +49,32 @@ public sealed class ReopenLineCommand(
             return Error.NotFound;
         }
 
+        var changedProduct = line.ProductId != line.ProposedProductId;
         var reopen = line.Reopen();
         if (reopen.IsFailure)
         {
             logger?.LogWarning("ReopenLine failed for line {LineId} in session {SessionId}: {ErrorCode}.", lineId.Value, sessionId.Value, reopen.Error.Code);
             return reopen.Error;
+        }
+
+        // Reopening a rematch restores the original proposal for this receipt. Only its
+        // dependent estimate needs refreshing, and only when the selected product changed.
+        if (changedProduct && line.ProposedProductId is { } productId)
+        {
+            if (line.ReceiptWeight is { } weight && line.ReceiptWeightUnitLabel is { } label)
+            {
+                var sale = new MeasuredSale(line.Id.Value, productId, weight, label,
+                    productId == line.SuggestedProductId ? line.EstimatedEachCount : null);
+                var count = await ReceiptReview.PreviewCountAsync(sessions, session.HouseholdId,
+                    sale, sessionId, logger, ct);
+                line.SaveCountSuggestion(count);
+            }
+            else if (line.ObservedCases is not null && line.Match is { } match)
+            {
+                var pack = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId,
+                    productId, ct, sessionId, logger);
+                line.SaveMatch(match with { Pack = pack });
+            }
         }
 
         session.AdvanceReview();

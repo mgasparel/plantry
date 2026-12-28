@@ -465,6 +465,101 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     }
 
     [Fact]
+    public async Task Reopening_a_rematch_restores_only_the_original_product_pack_and_measured_basis()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var unit = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var original = Product.Create(_household, "Lime", unit.Id, Clock);
+        var replacement = Product.Create(_household, "Cherry", unit.Id, Clock);
+        var store = Store.Create(_household, "Corner store", Clock);
+        ImportSessionId id;
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Units.Add(unit);
+            setup.Products.AddRange(original, replacement);
+            setup.Stores.Add(store);
+            foreach (var (product, size, count) in new[] { (original, 12, 8), (replacement, 6, 3) })
+            {
+                var receipt = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+                var cases = receipt.AddLine(1, product.Name + " CASE", SuggestedConfidence.None, null,
+                    itemIdentifier: product.Id == original.Id ? "0017" : "0020", cases: 2);
+                var measured = receipt.AddLine(2, product.Name + " WEIGHT", SuggestedConfidence.None, null,
+                    receiptWeight: 1000m, receiptWeightUnitLabel: "g");
+                receipt.MarkReady(store.Name, Clock.UtcNow);
+                cases.Confirm(product.Id.Value, null, 2 * size, unit.Id.Value, _locationId, null, null,
+                    format: new CaseFormat(size));
+                measured.Confirm(product.Id.Value, null, count, unit.Id.Value, _locationId, null, null,
+                    quantityEntered: true);
+                cases.MarkCommitted(Guid.NewGuid(), null);
+                measured.MarkCommitted(Guid.NewGuid(), null, receiptWeightUnitId: _gramsId.Value);
+                receipt.MarkCommitted(Clock.UtcNow, store.Id.Value);
+                setup.ImportSessions.Add(receipt);
+            }
+            await setup.SaveChangesAsync();
+            var parsed = new ReceiptParseResult(store.Name,
+            [
+                new ParsedLine(1, "Lime CASE", null, null, 2m, "case", 12m, "none", "{}", ItemIdentifier: "0017", Cases: 2),
+                new ParsedLine(2, "Lime WEIGHT", null, null, 1000m, "g", 4m, "none", "{}"),
+                new ParsedLine(3, "Cherry CASE", null, null, 2m, "case", 10m, "none", "{}", Cases: 2)
+            ]);
+            id = (await new ParseSessionCommand([1], "image/jpeg", _userId, new ImportSessionRepository(setup),
+                new FixedReceipt(parsed), new CatalogHintProvider(new ProductRepository(setup), new UnitRepository(setup)),
+                Clock, tenant).ExecuteAsync()).Value;
+        }
+
+        await using (var review = NewIntakeDb())
+        {
+            var sessions = new ImportSessionRepository(review);
+            var session = (await sessions.FindAsync(id))!;
+            var cases = session.Lines.Single(l => l.LineNo == 1);
+            var measured = session.Lines.Single(l => l.LineNo == 2);
+            var other = session.Lines.Single(l => l.LineNo == 3);
+            Assert.Equal(12, cases.Match!.Pack!.UnitsPerCase);
+            Assert.Equal(8, measured.CountSuggestion!.Count);
+            var unchanged = other.Match;
+            Task<Result> Rematch(ImportLine line, decimal quantity, string? basis = null) =>
+                new ResolveLineCommand(id, line.Id, replacement.Id.Value, null, quantity, unit.Id.Value,
+                    _locationId, null, line.SuggestedPrice, sessions, tenant,
+                    basisToken: basis, reviewToken: session.ReviewToken).ExecuteAsync();
+            Assert.True((await Rematch(cases, 12)).IsSuccess);
+            var sale = new MeasuredSale(measured.Id.Value, replacement.Id.Value, 1000m, "g", null);
+            var preview = (await sessions.SuggestCountsAsync(_household, [sale], default))[measured.Id.Value];
+            Assert.True((await Rematch(measured, 3, preview.BasisToken(measured.Id.Value))).IsSuccess);
+            Assert.Equal(6, cases.Match!.Pack!.UnitsPerCase);
+            Assert.Equal(3, measured.CountSuggestion!.Count);
+            foreach (var line in new[] { cases, measured })
+                Assert.True((await new ReopenLineCommand(id, line.Id, sessions, tenant,
+                    reviewToken: session.ReviewToken).ExecuteAsync()).IsSuccess);
+            Assert.Equal(unchanged, other.Match);
+        }
+
+        await using var reload = NewIntakeDb();
+        var reference = new ReviewReferenceDataProvider(new ProductRepository(reload), new UnitRepository(reload),
+            new LocationRepository(reload), new CategoryRepository(reload), new StoreRepository(reload));
+        var view = (await new GetSessionForReviewQuery(id, new ImportSessionRepository(reload), reference, tenant)
+            .ExecuteAsync()).Value;
+        var rows = new IntakeReviewHydrationBuilder().Build(view, ReviewDate, Clock.UtcNow, TimeZoneInfo.Utc, "$").Lines;
+        Assert.Equal(original.Id.ToString(), rows[0].Prefill.ProductId);
+        Assert.Equal(unit.Id.ToString(), rows[0].Prefill.UnitId);
+        Assert.Equal(24m, rows[0].Prefill.Quantity);
+        Assert.Equal(12, rows[0].Pack!.UnitsPerCase);
+        Assert.Equal("ApprovedPair", rows[0].ItemSource);
+        Assert.Equal(original.Id.ToString(), rows[1].Prefill.ProductId);
+        Assert.Equal(8m, rows[1].Prefill.Quantity);
+        Assert.Equal("PurchaseHistory", rows[1].Estimate!.Source);
+        Assert.Equal(1, rows[1].Estimate!.Purchases);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal("Pending", row.Line.Status);
+            Assert.Null(row.ApprovedPerCase);
+            Assert.Null(row.QuantityEntered);
+            Assert.Null(row.StoreItemApproved);
+        });
+        Assert.Empty(await reload.StockEntries.ToListAsync());
+        Assert.Empty(await reload.PriceObservations.ToListAsync());
+    }
+
+    [Fact]
     public async Task Receipt_recognition_uses_committed_pairs_and_independent_formats_and_refreshes_only_changed_inputs()
     {
         var tenant = new TestTenant(_household.Value);
