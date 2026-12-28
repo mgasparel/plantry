@@ -208,11 +208,8 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     internal void CaptureReceiptItem(string? itemIdentifier, int? cases, int? printedPerCase)
     {
-        if (!string.IsNullOrWhiteSpace(ReceiptText))
-        {
-            ObservedDescription = ReceiptText;
-            ItemIdentifier = string.IsNullOrWhiteSpace(itemIdentifier) ? null : itemIdentifier;
-        }
+        ObservedDescription = string.IsNullOrWhiteSpace(ReceiptText) ? null : ReceiptText;
+        ItemIdentifier = string.IsNullOrWhiteSpace(itemIdentifier) ? null : itemIdentifier;
         ObservedCases = cases is > 0 ? cases : null;
         PrintedPerCase = printedPerCase is > 0 ? printedPerCase : null;
     }

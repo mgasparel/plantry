@@ -267,7 +267,7 @@ export function LineFields({
             type="number"
             min="1"
             step="1"
-            value={draft.format?.unitsPerCase ?? ''}
+            value={(draft.format ? draft.format.unitsPerCase : row.approvedPerCase) ?? ''}
             onChange={(e) => update({
               format: { unitsPerCase: e.target.value ? Number(e.target.value) : null },
             })}

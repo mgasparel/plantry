@@ -34,7 +34,8 @@ namespace Plantry.Tests.Integration.Intake;
 [Collection(nameof(PostgresCollection))]
 public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper output) : IAsyncLifetime
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly DateOnly ReviewDate = new(2026, 12, 28);
+    private static readonly IClock Clock = new FixedClock(ReviewDate);
     private HouseholdId _household;
     private readonly Guid _userId = Guid.CreateVersion7();
     private readonly Guid _locationId = Guid.CreateVersion7();
@@ -371,7 +372,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                     new LocationRepository(review), new CategoryRepository(review), new StoreRepository(review));
                 var view = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
                 var shown = Assert.Single(new IntakeReviewHydrationBuilder().Build(view,
-                    new DateOnly(2026, 12, 28), DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc, "$").Lines);
+                    ReviewDate, Clock.UtcNow, TimeZoneInfo.Utc, "$").Lines);
                 Assert.Equal((await review.Stores.SingleAsync()).Id.Value, view.EffectiveStoreId);
                 Assert.Null(view.SelectedStoreId);
                 Assert.Equal("Corner store", view.OriginalMerchantText);
@@ -432,7 +433,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             var receipt = GeminiReceiptParser.MapResponse("""
                 {"merchant":"New Grocer","lines":[
                     {"receipt_text":"BUBLY LIME MRJ","item_id":"0017","quantity":2,"cases":2,"per_case":8},
-                    {"receipt_text":"BUBLY LIME","quantity":24}
+                    {"receipt_text":"BUBLY LIME","quantity":24},
+                    {"item_id":"0017","quantity":1}
                 ]}
                 """);
             id = (await new ParseSessionCommand([1], "image/jpeg", _userId,
@@ -449,6 +451,10 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             var view = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
             Assert.Null(view.EffectiveStoreId);
             Assert.Empty(await review.Stores.ToListAsync());
+            var identifierOnly = Assert.Single(view.Lines, row => row.LineNo == 3);
+            Assert.Equal("0017", identifierOnly.ItemIdentifier);
+            Assert.Null(identifierOnly.ObservedDescription);
+            Assert.Null(identifierOnly.StoreItemApproved);
             foreach (var row in view.Lines)
             {
                 var format = row.LineNo == 1 ? new CaseFormat(12) : null;
@@ -466,8 +472,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         Assert.Equal(store.Id.Value, session.EffectiveStoreId);
         Assert.Null(session.SelectedStoreId);
         Assert.Empty(await verify.PriceObservations.ToListAsync());
-        Assert.All(session.Lines, line => Assert.True(line.StoreItemApproved));
         var first = Assert.Single(session.Lines, line => line.LineNo == 1);
+        Assert.True(first.StoreItemApproved);
         Assert.Equal("BUBLY LIME MRJ", first.ObservedDescription);
         Assert.Equal("0017", first.ItemIdentifier);
         Assert.Equal(2, first.ObservedCases);
@@ -479,6 +485,11 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         Assert.Null(second.ObservedCases);
         Assert.Null(second.PrintedPerCase);
         Assert.Null(second.ApprovedPerCase);
+        Assert.True(second.StoreItemApproved);
+        var third = Assert.Single(session.Lines, line => line.LineNo == 3);
+        Assert.Equal("0017", third.ItemIdentifier);
+        Assert.Null(third.ObservedDescription);
+        Assert.Null(third.StoreItemApproved);
     }
 
     private sealed class FixedReceipt(ReceiptParseResult receipt) : IReceiptParser

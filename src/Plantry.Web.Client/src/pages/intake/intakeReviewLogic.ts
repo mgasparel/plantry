@@ -37,7 +37,6 @@ export function draftFor(row?: ReviewRow): Draft {
       deliberate: row?.quantityEntered === true,
     },
     estimate: row?.estimate,
-    format: row?.approvedPerCase == null ? undefined : { unitsPerCase: Number(row.approvedPerCase) },
     unitId: prefill?.unitId ?? '',
     locationId: prefill?.locationId ?? '',
     expiryDate: prefill?.expiry ?? null,

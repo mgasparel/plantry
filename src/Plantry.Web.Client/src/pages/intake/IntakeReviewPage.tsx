@@ -264,7 +264,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
       previous.productId !== next.productId || previous.stagedProductId !== next.stagedProductId;
     if (changedMatch || previous.unitId !== next.unitId || previous.skuId !== next.skuId ||
         previous.newProductName !== next.newProductName)
-      next = { ...next, format: undefined };
+      next = { ...next, format: row.approvedPerCase == null ? undefined : { unitsPerCase: null } };
     if (row.measured && changedMatch) {
       const deliberate = Number(previous.quantity) > 0 &&
         (previous.quantityEntered || previous.quantityBaseline?.deliberate);

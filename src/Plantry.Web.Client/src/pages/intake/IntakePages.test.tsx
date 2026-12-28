@@ -180,6 +180,34 @@ describe('Intake', () => {
     expect(save.mock.calls[0]![2]).toMatchObject({ quantity: 24, format: { unitsPerCase: 12 } });
   });
 
+  it.each([false, true])('saves the displayed format after a unit round trip: %s', async (changeUnit) => {
+    const packed: ReviewRow = {
+      ...row,
+      line: { ...row.line, status: 'Confirmed', productId: 'milk' },
+      approvedPerCase: 12,
+      observedCases: 2,
+    };
+    const units = [...ref.units, { id: 'ea', code: 'ea', name: 'Each' }];
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({ ...review, units, lines: [packed] });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    fireEvent.click(await screen.findByText('Edit'));
+    const field = screen.getByLabelText(/Units per case/);
+    expect(field).toHaveValue(12);
+    if (changeUnit) {
+      const unit = screen.getByLabelText('Unit');
+      fireEvent.change(unit, { target: { value: 'ea' } });
+      fireEvent.change(unit, { target: { value: 'l' } });
+      expect(field).toHaveValue(null);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const edit = save.mock.calls[0]![2];
+    expect(edit.unitId).toBe('l');
+    if (changeUnit) expect(edit.format).toEqual({ unitsPerCase: null });
+    else expect(edit).not.toHaveProperty('format');
+  });
+
   it('shows why a count was suggested and keeps a price-only edit separate', async () => {
     const measured: ReviewRow = {
       ...row,

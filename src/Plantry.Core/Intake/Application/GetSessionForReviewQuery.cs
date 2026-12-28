@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Tenancy;
@@ -159,9 +160,27 @@ public sealed class GetSessionForReviewQuery(
     ImportSessionId sessionId,
     IImportSessionRepository sessions,
     IReviewReferenceDataProvider referenceData,
-    ITenantContext tenant)
+    ITenantContext tenant,
+    ILogger<GetSessionForReviewQuery>? logger = null)
 {
     public async Task<Result<SessionReviewView>> ExecuteAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await LoadAsync(ct);
+            if (result.IsFailure)
+                logger?.LogWarning("Review rejected for session {SessionId}. Error: {ErrorCode}.",
+                    sessionId.Value, result.Error.Code);
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Review failed for session {SessionId}.", sessionId.Value);
+            throw;
+        }
+    }
+
+    private async Task<Result<SessionReviewView>> LoadAsync(CancellationToken ct)
     {
         if (tenant.HouseholdId is null)
             return Error.Unauthorized;

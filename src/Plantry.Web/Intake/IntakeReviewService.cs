@@ -66,6 +66,7 @@ public sealed class IntakeReviewService(
     ITenantContext tenant,
     DisplayCurrencyAccessor displayCurrency,
     ICommandTransaction transaction,
+    ILogger<GetSessionForReviewQuery> reviewLogger,
     ILogger<CommitSessionCommand> commitLogger,
     ILogger<DiscardSessionCommand> discardLogger,
     ILogger<DismissLineCommand> dismissLogger,
@@ -83,7 +84,7 @@ public sealed class IntakeReviewService(
     private async Task<Result> LoadAsync(Guid id, CancellationToken ct)
     {
         var result = await new GetSessionForReviewQuery(
-            ImportSessionId.From(id), sessions, referenceData, tenant).ExecuteAsync(ct);
+            ImportSessionId.From(id), sessions, referenceData, tenant, reviewLogger).ExecuteAsync(ct);
         if (result.IsFailure)
             return result.Error;
 
