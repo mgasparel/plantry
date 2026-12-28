@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { IntakeOptions, ReviewRow, StagedProduct } from '../../api/slice6';
 import { Badge, SegmentedControl, uiStyles as ui } from '../../components/ui/Primitives';
-import { selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
+import { differsFromBaseline, selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
 import { ghost, secondary } from './IntakeCommon';
 import styles from './Intake.module.css';
 
@@ -95,14 +95,12 @@ export function LineFields({
 }) {
   const quantityId = useId();
   const [search, setSearch] = useState('');
-  const update = (change: Partial<Draft>) =>
-    onChange({
-      ...draft,
-      ...change,
-      ...(row && change.quantity !== undefined
-        ? { quantityEntered: true }
-        : {}),
-    });
+  const update = (change: Partial<Draft>) => {
+    const next = { ...draft, ...change };
+    if (row && (change.quantity !== undefined || draft.quantityEntered))
+      next.quantityEntered = differsFromBaseline(next);
+    onChange(next);
+  };
   const product = options.products.find((p) => p.id === draft.productId);
   const newProduct = () =>
     onChange({

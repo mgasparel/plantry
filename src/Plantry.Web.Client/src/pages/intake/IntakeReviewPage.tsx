@@ -14,7 +14,7 @@ import {
 } from '../deals/dealDeckLogic';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
 import { complete, LineFields, StoreField, type StoreSelection } from './IntakeFields';
-import { draftFor, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
+import { differsFromBaseline, draftFor, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
 type Transition = 'dismiss' | 'restore' | 'reopen';
@@ -166,7 +166,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
     mutationFn: async (action: Action) => {
       switch (action.kind) {
         case 'save':
-          const { estimate, ...edit } = action.draft;
+          const { estimate, quantityBaseline, ...edit } = action.draft;
           await intakeApi.save(id, action.lineId, edit);
           break;
         case 'transition':
@@ -241,27 +241,32 @@ function ReviewWorkspace({ data }: { data: Review }) {
       setDrafts((prev) => {
         const current = prev[lineId];
         if (!current || current.productId !== productId) return prev;
-        return {
-          ...prev,
-          [lineId]: {
-            ...current,
-            basisToken: result.basisToken,
-            estimate: result.estimate,
-            ...(current.quantityEntered ? {} : { quantity: result.quantity ?? '', unitId: result.unitId }),
-          },
+        const quantityBaseline = { quantity: result.quantity ?? '', unitId: result.unitId };
+        const next = {
+          ...current,
+          basisToken: result.basisToken,
+          estimate: result.estimate,
+          quantityBaseline,
+          ...(current.quantityEntered ? {} : quantityBaseline),
         };
+        next.quantityEntered = current.quantityEntered && differsFromBaseline(next);
+        return { ...prev, [lineId]: next };
       });
     },
   });
   const change = (row: ReviewRow, next: Draft) => {
     const lineId = row.line.lineId;
     const previous = draft(row);
-    if (row.measured && previous.productId !== next.productId) {
-      const deliberate = previous.quantityEntered || row.quantityEntered;
+    const changedMatch =
+      previous.productId !== next.productId || previous.stagedProductId !== next.stagedProductId;
+    if (row.measured && changedMatch) {
+      const deliberate = Number(previous.quantity) > 0 &&
+        (previous.quantityEntered || previous.quantityBaseline?.deliberate);
       next = {
         ...next,
         estimate: null,
         basisToken: null,
+        quantityBaseline: undefined,
         quantityEntered: deliberate ?? false,
         ...(deliberate ? {} : { quantity: '', unitId: next.newProductDefaultUnitId ?? '' }),
       };

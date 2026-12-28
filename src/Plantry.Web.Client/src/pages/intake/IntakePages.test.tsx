@@ -217,6 +217,66 @@ describe('Intake', () => {
     expect(screen.getByText('Finish receipt')).toBeDisabled();
   });
 
+  it.each([
+    { name: 'requires a new count', entered: 8, preview: null, expected: null, deliberate: false },
+    { name: 'uses a new estimate', entered: 8, preview: 6, expected: 6, deliberate: false },
+    { name: 'keeps a real edit', entered: 7, preview: 6, expected: 7, deliberate: true },
+    { name: 'keeps a saved count', entered: 8, preview: null, expected: 8, deliberate: true, saved: true },
+  ])('after a measured rematch, $name', async ({ entered, preview, expected, deliberate, saved }) => {
+    const defaults = { unitId: 'ea', locationId: 'fridge', expiry: null };
+    const estimate = { weight: 1.5, weightUnit: 'kg', eachCount: 8, confidence: 'High', source: 'PurchaseHistory', purchases: 3 };
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({
+      ...review,
+      units: [{ id: 'ea', name: 'Each', code: 'ea' }],
+      products: [
+        { name: 'Bananas', id: 'bananas', defaults, skus: [] },
+        { name: 'Pears', id: 'pears', defaults, skus: [] },
+      ],
+      lines: [{
+        ...row,
+        measured: true,
+        quantityEntered: saved,
+        line: { ...row.line, receiptText: 'Fruit', confidence: 'Low' },
+        prefill: { ...row.prefill, productId: 'bananas', productName: 'Bananas', unitId: 'ea', quantity: 8 },
+        estimate: saved ? null : estimate,
+      }],
+    });
+    vi.spyOn(intakeApi, 'countPreview').mockResolvedValue({
+      quantity: preview, unitId: 'ea', basisToken: 'new-basis',
+      estimate: preview === null ? null : { ...estimate, eachCount: preview },
+    });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    const quantity = await screen.findByLabelText('Quantity');
+    fireEvent.change(quantity, { target: { value: '7' } });
+    if (entered === 8) fireEvent.change(quantity, { target: { value: '8.0' } });
+    fireEvent.click(screen.getByText('Change match'));
+    fireEvent.click(screen.getByRole('button', { name: 'Pears' }));
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    if (expected === null) {
+      await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveValue('ea'));
+      expect(quantity).toHaveValue(null);
+      expect(confirm).toBeDisabled();
+      fireEvent.change(quantity, { target: { value: '8' } });
+      expect(confirm).toBeEnabled();
+    } else {
+      await waitFor(() => expect(confirm).toBeEnabled());
+      expect(quantity).toHaveValue(expected);
+      if (!deliberate) {
+        // The new estimate becomes the baseline for further unsaved changes.
+        fireEvent.change(quantity, { target: { value: '7' } });
+        fireEvent.change(quantity, { target: { value: String(expected) } });
+      }
+    }
+    fireEvent.click(confirm);
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const edit = save.mock.calls[0]![2];
+    expect(edit).toMatchObject({ productId: 'pears', basisToken: 'new-basis' });
+    expect(Number(edit.quantity)).toBe(expected ?? 8);
+    expect(Boolean(edit.quantityEntered)).toBe(expected === null || deliberate);
+    expect(edit).not.toHaveProperty('quantityBaseline');
+  });
+
   it.each(['catalog', 'staged'])(
     'preserves the receipt measurements on save after a %s match',
     async (choice) => {
