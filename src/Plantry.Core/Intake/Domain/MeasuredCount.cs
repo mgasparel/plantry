@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Plantry.Intake.Domain;
@@ -12,6 +14,10 @@ public sealed record MeasuredCount(
     Guid ProductId, Guid UnitId, CountSource Source, decimal? Count,
     decimal? TotalMass = null, decimal? TotalCount = null, int? Purchases = null)
 {
+    // The client echoes only this fingerprint. The server recomputes the basis from trusted facts.
+    public string BasisToken(Guid lineId) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { lineId, suggestion = this })));
+
     public static MeasuredCount FromHistory(MeasuredSale sale, Guid unitId, decimal mass,
         decimal totalMass, decimal totalCount, int purchases) =>
         new(sale.ProductId, unitId, CountSource.PurchaseHistory,

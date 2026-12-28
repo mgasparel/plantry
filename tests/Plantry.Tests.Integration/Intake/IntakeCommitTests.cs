@@ -365,13 +365,14 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
             Assert.Equal(1.5m, row.ReceiptWeight);
             Assert.Equal("kg", row.ReceiptWeightUnitLabel);
             var lookup = ReviewPrefill.BuildLookups(view.ReferenceData);
-            var shown = ReviewPrefill.ComputePrefill(row, lookup.UnitIdByCode, lookup.ProductNameById,
-                lookup.ProductDefaultLocationById, lookup.ProductDefaultUnitById);
+            var shown = ReviewPrefill.ComputePrefill(row, lookup, DateOnly.FromDateTime(Clock.UtcNow.UtcDateTime));
             Assert.Equal(estimate.HasValue ? each.Id.Value : kg.Id.Value, shown.UnitId);
             Assert.Equal(existingConversion ? 9m : (decimal?)estimate ?? 1.5m, shown.Qty);
+            var preview = await sessions.SuggestCountsAsync(_household,
+                [new MeasuredSale(row.LineId, bananas.Id.Value, 1.5m, "kg", null)], default);
             var result = await new ResolveLineCommand(sessionId, ImportLineId.From(row.LineId), bananas.Id.Value,
                 null, count, each.Id.Value, _locationId, null, 3m, sessions, tenant,
-                quantityEntered: shown.Qty != count).ExecuteAsync();
+                quantityEntered: shown.Qty != count, basisToken: preview[row.LineId].BasisToken(row.LineId)).ExecuteAsync();
             Assert.True(result.IsSuccess);
         }
 
@@ -544,16 +545,95 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         setup.ImportSessions.Add(session);
         await setup.SaveChangesAsync();
         var tenant = new TestTenant(_household.Value);
+        var token = revised[appleSale.LineId].BasisToken(line.Id.Value);
         var wrong = new ResolveLineCommand(session.Id, line.Id, apples.Id.Value, null, 6m, each.Id.Value,
-            _locationId, null, null, repository, tenant);
+            _locationId, null, null, repository, tenant, basisToken: token);
         Assert.Equal("Intake.SuggestionChanged", (await wrong.ExecuteAsync()).Error.Code);
         var rematch = new ResolveLineCommand(session.Id, line.Id, apples.Id.Value, null, 3m, each.Id.Value,
-            _locationId, null, null, repository, tenant);
+            _locationId, null, null, repository, tenant, basisToken: token);
         Assert.True((await rematch.ExecuteAsync()).IsSuccess);
         await using var reload = NewIntakeDb();
         var saved = await reload.ImportLines.SingleAsync(l => l.Id == line.Id);
         Assert.Equal(apples.Id.Value, saved.ProductId);
         Assert.Equal(15m, saved.CountSuggestion!.TotalCount);
+        Assert.False(saved.QuantityEntered);
+    }
+
+    [Fact]
+    public async Task Rematching_the_same_number_uses_the_new_products_provenance_and_checks_the_shown_basis()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var each = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var apples = Product.Create(_household, "Apples", each.Id, Clock);
+        var pears = Product.Create(_household, "Pears", each.Id, Clock);
+        await using var context = NewIntakeDb();
+        context.Units.Add(each);
+        context.Products.AddRange(apples, pears);
+        await context.SaveChangesAsync();
+        var sessions = new ImportSessionRepository(context);
+
+        async Task<ImportLine> AcceptedApplesAsync()
+        {
+            var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+            var line = session.AddLine(1, "Fruit", SuggestedConfidence.High, null, suggestedProductId: apples.Id.Value,
+                receiptWeight: 1500m, receiptWeightUnitLabel: "g", estimatedEachCount: 8m,
+                estimatedEachConfidence: SuggestedConfidence.High);
+            session.MarkReady("Shop", Clock.UtcNow);
+            line.Confirm(apples.Id.Value, null, 8m, each.Id.Value, _locationId, null, null);
+            Assert.False(line.QuantityEntered);
+            context.ImportSessions.Add(session);
+            await context.SaveChangesAsync();
+            return line;
+        }
+
+        async Task<MeasuredCount> PreviewAsync(ImportLine line, Product product)
+        {
+            var sale = new MeasuredSale(line.Id.Value, product.Id.Value, 1500m, "g", null);
+            return (await sessions.SuggestCountsAsync(_household, [sale], default))[line.Id.Value];
+        }
+
+        Task<Result> MatchAsync(ImportLine line, MeasuredCount preview, bool entered) =>
+            new ResolveLineCommand(line.SessionId, line.Id, pears.Id.Value, null, 8m, each.Id.Value,
+                _locationId, null, null, sessions, tenant, quantityEntered: entered,
+                basisToken: preview.BasisToken(line.Id.Value)).ExecuteAsync();
+
+        var first = await AcceptedApplesAsync();
+        var required = await PreviewAsync(first, pears);
+        Assert.Equal(CountSource.Required, required.Source);
+        Assert.True((await MatchAsync(first, required, entered: true)).IsSuccess);
+        Assert.True(first.QuantityEntered);
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(first.SessionId, null)).IsSuccess);
+
+        var second = await AcceptedApplesAsync();
+        var shown = await PreviewAsync(second, pears);
+        Assert.Equal(8m, shown.Count);
+        Assert.Equal(1, shown.Purchases);
+        Assert.Equal(CountSource.Required, (await PreviewAsync(second, apples)).Source);
+        Assert.True((await MatchAsync(second, shown, entered: false)).IsSuccess);
+        Assert.False(second.QuantityEntered);
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(second.SessionId, null)).IsSuccess);
+        Assert.Equal(shown, await PreviewAsync(second, pears));
+
+        var open = await AcceptedApplesAsync();
+        var before = await PreviewAsync(open, pears);
+        // A second deliberate purchase leaves the rounded count unchanged but changes the basis.
+        var additional = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        var purchase = additional.AddLine(1, "Pears", SuggestedConfidence.High, null, receiptWeight: 1500m,
+            receiptWeightUnitLabel: "g");
+        additional.MarkReady("Shop", Clock.UtcNow);
+        purchase.Confirm(pears.Id.Value, null, 8m, each.Id.Value, _locationId, null, null, quantityEntered: true);
+        context.ImportSessions.Add(additional);
+        await context.SaveChangesAsync();
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(additional.Id, null)).IsSuccess);
+        var after = await PreviewAsync(open, pears);
+        Assert.Equal(before.Count, after.Count);
+        Assert.Equal(2, after.Purchases);
+        Assert.Equal("Intake.SuggestionChanged", (await MatchAsync(open, before, entered: false)).Error.Code);
+        Assert.Equal(apples.Id.Value, open.ProductId);
+        Assert.True((await MatchAsync(open, after, entered: false)).IsSuccess);
+        await using var verify = NewIntakeDb();
+        var saved = await verify.ImportLines.SingleAsync(line => line.Id == open.Id);
+        Assert.Equal(after, saved.CountSuggestion);
         Assert.False(saved.QuantityEntered);
     }
 

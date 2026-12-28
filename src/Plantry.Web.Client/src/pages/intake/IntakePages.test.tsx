@@ -181,9 +181,10 @@ describe('Intake', () => {
         estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 1, confidence: 'High', source: 'Ai' } }],
     });
     vi.spyOn(intakeApi, 'countPreview').mockResolvedValue({
-      quantity: 7, unitId: 'l',
+      quantity: 7, unitId: 'l', basisToken: 'preview-basis',
       estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 7, confidence: 'Low', source: 'PurchaseHistory', purchases: 2 },
     });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
     display(<IntakeReviewPage />);
     expect(await screen.findByText(/AI estimate/)).toBeVisible();
     expect(screen.queryByRole('checkbox')).toBeNull();
@@ -191,6 +192,9 @@ describe('Intake', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pears' }));
     expect(await screen.findByText(/Based on 2 purchases/)).toBeVisible();
     expect(screen.getByLabelText('Quantity')).toHaveValue(7);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('test', 'one',
+      expect.objectContaining({ quantity: 7, basisToken: 'preview-basis' })));
   });
 
   it('demotes a sure match for editing and uses the single-line route with the changed quantity', async () => {

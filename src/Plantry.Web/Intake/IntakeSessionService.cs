@@ -50,20 +50,29 @@ public sealed class IntakeSessionService(
 
     public async Task<Result> FlagAssociationAsync(Guid id, Guid lineId, CancellationToken ct)
     {
+        Result Reject(Error error)
+        {
+            logger.LogWarning("Association flag rejected session {SessionId} line {LineId}. Error: {ErrorCode}.",
+                id, lineId, error.Code);
+            return error;
+        }
+
         if (tenant.HouseholdId is not { } household)
-            return Error.Unauthorized;
+            return Reject(Error.Unauthorized);
         var session = await sessions.FindAsync(ImportSessionId.From(id), ct);
         if (session is null || session.HouseholdId.Value != household)
-            return Error.NotFound;
+            return Reject(Error.NotFound);
         if (session.Status != ImportStatus.Committed)
-            return Error.Custom("Intake.SessionNotCommitted", "Only committed purchases can be flagged.");
+            return Reject(Error.Custom("Intake.SessionNotCommitted", "Only committed purchases can be flagged."));
         var line = session.Lines.SingleOrDefault(l => l.Id.Value == lineId);
         if (line is null)
-            return Error.NotFound;
+            return Reject(Error.NotFound);
         var result = line.FlagAssociation();
-        if (result.IsSuccess)
-            await sessions.SaveChangesAsync(ct);
-        return result;
+        if (result.IsFailure)
+            return Reject(result.Error);
+        await sessions.SaveChangesAsync(ct);
+        logger.LogInformation("Flagged association for session {SessionId} line {LineId}.", id, lineId);
+        return Result.Success();
     }
 
     private static string CommitRecency(DateTimeOffset? committed, DateOnly purchase, IClock clock)

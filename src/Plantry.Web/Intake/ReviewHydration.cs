@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Plantry.Web.Intake;
 
-public sealed record CountPreview(decimal? Quantity, Guid UnitId, EstimateHydration? Estimate);
+public sealed record CountPreview(decimal? Quantity, Guid UnitId, EstimateHydration? Estimate, string? BasisToken = null);
 
 public sealed record SessionHydration(
     string MerchantText,

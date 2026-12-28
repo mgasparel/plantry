@@ -9659,6 +9659,12 @@
                 "$ref": "#/components/schemas/EstimateHydration"
               }
             ]
+          },
+          "basisToken": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11684,6 +11690,12 @@
           },
           "quantityEntered": {
             "type": "boolean"
+          },
+          "basisToken": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "unitId": {
             "type": [

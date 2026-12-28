@@ -25,7 +25,8 @@ public sealed class ResolveLineCommand(
     IImportSessionRepository sessions,
     ITenantContext tenant,
     ILogger<ResolveLineCommand>? logger = null,
-    bool quantityEntered = false)
+    bool quantityEntered = false,
+    string? basisToken = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -60,9 +61,15 @@ public sealed class ResolveLineCommand(
             var sale = new MeasuredSale(line.Id.Value, productId, mass, label, null);
             var suggestions = await sessions.SuggestCountsAsync(session.HouseholdId, [sale], ct);
             var suggestion = suggestions.GetValueOrDefault(line.Id.Value);
-            if (!quantityEntered && suggestion is not null
-                && (suggestion.Count != quantity || suggestion.UnitId != unitId))
-                return Error.Custom("Intake.SuggestionChanged", "The estimate changed. Choose the product again or enter a count.");
+            if (suggestion?.BasisToken(line.Id.Value) != basisToken ||
+                !quantityEntered && suggestion is not null
+                    && (suggestion.Count != quantity || suggestion.UnitId != unitId))
+            {
+                var error = Error.Custom("Intake.SuggestionChanged", "The estimate changed. Choose the product again to review it.");
+                logger?.LogWarning("ResolveLine rejected session {SessionId} line {LineId}. Error: {ErrorCode}.",
+                    sessionId.Value, lineId.Value, error.Code);
+                return error;
+            }
             line.SaveCountSuggestion(suggestion);
         }
         var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price, quantityEntered);

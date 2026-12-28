@@ -245,6 +245,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
           ...prev,
           [lineId]: {
             ...current,
+            basisToken: result.basisToken,
             estimate: result.estimate,
             ...(current.quantityEntered ? {} : { quantity: result.quantity ?? '', unitId: result.unitId }),
           },
@@ -260,6 +261,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
       next = {
         ...next,
         estimate: null,
+        basisToken: null,
         quantityEntered: deliberate ?? false,
         ...(deliberate ? {} : { quantity: '', unitId: next.newProductDefaultUnitId ?? '' }),
       };

@@ -4500,6 +4500,7 @@ export interface components {
             /** Format: uuid */
             unitId: string;
             estimate: null | components["schemas"]["EstimateHydration"];
+            basisToken?: null | string;
         };
         CreateCategoryRequest: {
             name: string;
@@ -4992,6 +4993,7 @@ export interface components {
             /** Format: double */
             quantity?: null | number | string;
             quantityEntered?: boolean;
+            basisToken?: null | string;
             /** Format: uuid */
             unitId?: null | string;
             /** Format: uuid */

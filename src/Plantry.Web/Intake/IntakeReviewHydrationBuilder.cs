@@ -87,7 +87,9 @@ public sealed class IntakeReviewHydrationBuilder
                     Expiry: prefillExpiry?.ToString("yyyy-MM-dd"),
                     SkuId: l.SkuId?.ToString()),
                 Alternatives: alternatives,
-                Estimate: EstimateFor(l, l.CountSuggestion),
+                Estimate: prefillProductId is { } matched && lookups.ProductDefaultUnitById.TryGetValue(matched, out var stockUnit)
+                    && !lookups.CountUnitIds.Contains(stockUnit)
+                    ? null : EstimateFor(l, l.CountSuggestion),
                 RequiresIndividualReview: ReviewPrefill.NeedsIndividualReview(l, prefillUnitId, reference),
                 Measured: l.ReceiptWeight.HasValue,
                 QuantityEntered: l.QuantityEntered);

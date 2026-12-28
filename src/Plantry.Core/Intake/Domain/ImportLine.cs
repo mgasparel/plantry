@@ -202,11 +202,12 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status == LineStatus.Committed)
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
 
+        var changedMatch = ProductId != productId;
         if (CountSuggestion?.ProductId != productId)
             CountSuggestion = null;
         ProductId = productId;
         SkuId = skuId;
-        SetReviewedQuantity(quantity, unitId, quantityEntered);
+        SetReviewedQuantity(quantity, unitId, quantityEntered, changedMatch);
         LocationId = locationId;
         ExpiryDate = expiryDate;
         Price = price;
@@ -241,6 +242,8 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (string.IsNullOrWhiteSpace(newProductName))
             return Error.Custom("Intake.MissingProductName", "A new product needs a name.");
 
+        var changedMatch = !IsNewProduct || StagedProductId != stagedProductId
+            || NewProductName != newProductName.Trim();
         CountSuggestion = null;
         ProductId = null;
         SkuId = null;
@@ -249,7 +252,7 @@ public sealed class ImportLine : Entity<ImportLineId>
         NewProductDefaultUnitId = defaultUnitId;
         NewProductDefaultLocationId = newProductDefaultLocationId;
         StagedProductId = stagedProductId;
-        SetReviewedQuantity(quantity, unitId, quantityEntered);
+        SetReviewedQuantity(quantity, unitId, quantityEntered, changedMatch);
         LocationId = locationId;
         ExpiryDate = expiryDate;
         Price = price;
@@ -257,10 +260,10 @@ public sealed class ImportLine : Entity<ImportLineId>
         return Result.Success();
     }
 
-    private void SetReviewedQuantity(decimal quantity, Guid unitId, bool entered)
+    private void SetReviewedQuantity(decimal quantity, Guid unitId, bool entered, bool changedMatch)
     {
         // Re-saving a location or price must not change how we learned the quantity.
-        if (ReceiptWeight is not null && (Quantity != quantity || UnitId != unitId))
+        if (ReceiptWeight is not null && (changedMatch || Quantity != quantity || UnitId != unitId))
         {
             var acceptedEstimate = CountSuggestion is { } suggestion
                 ? suggestion.UnitId == unitId && suggestion.Count == quantity

@@ -5,6 +5,7 @@ export type Draft = PurchaseLine & {
   stagedProductId: string | null;
   createNew: boolean;
   quantityEntered?: boolean;
+  basisToken?: string | null;
   estimate?: ReviewRow['estimate'];
 };
 
