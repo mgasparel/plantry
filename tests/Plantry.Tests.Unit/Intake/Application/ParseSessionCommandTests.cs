@@ -52,8 +52,42 @@ public sealed class ParseSessionCommandTests
 
         var ham = session.Lines.Single(l => l.LineNo == 2);
         Assert.False(ham.HasEachEstimate);
-        Assert.Null(ham.ReceiptWeight);
+        Assert.Equal(0.35m, ham.ReceiptWeight);
+        Assert.Equal("lb", ham.ReceiptWeightUnitLabel);
         Assert.Null(ham.EstimatedEachCount);
+    }
+
+    [Theory]
+    [InlineData("ea", 2)]
+    [InlineData("L", 1)]
+    [InlineData("kg", 0)]
+    [InlineData("kg", -1)]
+    public async Task Non_mass_or_non_positive_quantity_cannot_establish_weight(string unit, int quantity)
+    {
+        var parser = new FakeReceiptParser(new ReceiptParseResult("Store",
+        [
+            new ParsedLine(1, "Item", null, null, quantity, unit, 4m, "high", "{}", EstimatedEachCount: 8m)
+        ]));
+        var repo = new FakeImportSessionRepository();
+        await Parse(repo, parser, new FakeCatalogHintProvider()).ExecuteAsync();
+        var line = Assert.Single(Assert.Single(repo.Sessions).Lines);
+        Assert.Null(line.ReceiptWeight);
+        Assert.Null(line.ReceiptWeightUnitLabel);
+        Assert.Null(line.EstimatedEachCount);
+    }
+
+    [Fact]
+    public async Task Unknown_weight_label_with_estimate_preserves_the_unresolved_price_basis()
+    {
+        var parser = new FakeReceiptParser(new ReceiptParseResult("Store",
+        [
+            new ParsedLine(1, "Almonds", null, null, 12m, "oz", 4m, "high", "{}", EstimatedEachCount: 3m)
+        ]));
+        var repo = new FakeImportSessionRepository();
+        await Parse(repo, parser, new FakeCatalogHintProvider()).ExecuteAsync();
+        var line = Assert.Single(Assert.Single(repo.Sessions).Lines);
+        Assert.Equal(12m, line.ReceiptWeight);
+        Assert.Equal("oz", line.ReceiptWeightUnitLabel);
     }
 
     [Fact]

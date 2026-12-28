@@ -164,8 +164,14 @@ internal sealed class FakeReceiptParser(ReceiptParseResult result) : IReceiptPar
 
 internal sealed class FakeCatalogHintProvider(params ProductHint[] hints) : ICatalogHintProvider
 {
-    public Task<IReadOnlyList<ProductHint>> GetHintsAsync(CancellationToken ct = default) =>
-        Task.FromResult((IReadOnlyList<ProductHint>)hints);
+    public Task<CatalogHints> GetHintsAsync(CancellationToken ct = default) =>
+        Task.FromResult(new CatalogHints(hints, new Dictionary<string, ReviewUnitDimension>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["lb"] = ReviewUnitDimension.Mass,
+            ["kg"] = ReviewUnitDimension.Mass,
+            ["ea"] = ReviewUnitDimension.Count,
+            ["L"] = ReviewUnitDimension.Volume
+        }));
 }
 
 /// <summary>Records each create and hands back a fresh product id; can be told to throw.</summary>
@@ -262,18 +268,5 @@ internal sealed class FakeReviewReferenceDataProvider(ReviewReferenceData? data 
     {
         Calls++;
         return Task.FromResult(data ?? new ReviewReferenceData([], [], [], [], []));
-    }
-}
-
-/// <summary>Records each seeded weight→each conversion so tests can assert the learned factor, its
-/// unit anchors, and that non-estimated / weight-kept lines seed nothing (plantry-1mu).</summary>
-internal sealed class FakeSeedConversionPort : ISeedConversionPort
-{
-    public List<(Guid ProductId, Guid FromUnitId, Guid ToUnitId, decimal Factor)> Seeds { get; } = [];
-
-    public Task SeedAsync(Guid productId, Guid fromUnitId, Guid toUnitId, decimal factor, CancellationToken ct = default)
-    {
-        Seeds.Add((productId, fromUnitId, toUnitId, factor));
-        return Task.CompletedTask;
     }
 }

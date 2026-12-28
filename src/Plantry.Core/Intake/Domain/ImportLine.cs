@@ -38,15 +38,15 @@ public sealed class ImportLine : Entity<ImportLineId>
     // ── Weight→each ground truth (plantry-1mu) — set once at parse, never overwritten by Confirm ──
 
     /// <summary>
-    /// The receipt's true weight for a weight-priced line whose matched product is tracked by each
-    /// (e.g. 1.34 for "BANANAS 1.34 lb"). Preserved as the source of record so it survives commit and
-    /// the each-count stays re-derivable; <see cref="ReceiptWeightUnitLabel"/> carries its unit. Null
-    /// for a line that was not weight-priced-and-each-estimated.
+    /// Measured sale quantity, independent of the product match and any estimated count.
     /// </summary>
     public decimal? ReceiptWeight { get; private set; }
 
     /// <summary>The unit label ("lb" / "kg") the receipt weight was priced in. Null when no receipt weight.</summary>
     public string? ReceiptWeightUnitLabel { get; private set; }
+
+    /// <summary>Resolved at commitment. Keeps same-unit weight amendments independent of later label changes.</summary>
+    public Guid? ReceiptWeightUnitId { get; private set; }
 
     /// <summary>
     /// The LLM's estimated each-count for this weight-priced, each-tracked line (~7 bananas). A derived,
@@ -72,6 +72,10 @@ public sealed class ImportLine : Entity<ImportLineId>
     public Guid? ProductId { get; private set; }
     public Guid? SkuId { get; private set; }
     public decimal? Quantity { get; private set; }
+
+    /// <summary>Was the measured line's stocking quantity entered during review? Null for unknown
+    /// legacy provenance or unreviewed/unmeasured lines. Only a count unit can supply count evidence.</summary>
+    public bool? QuantityEntered { get; private set; }
     public Guid? UnitId { get; private set; }
     public Guid? LocationId { get; private set; }
     public DateOnly? ExpiryDate { get; private set; }
@@ -175,7 +179,7 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     public Result Confirm(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, decimal? price)
+        DateOnly? expiryDate, decimal? price, bool quantityEntered = false)
     {
         if (Status == LineStatus.Dismissed)
             return Error.Custom("Intake.LineAlreadyDismissed", "Cannot confirm a dismissed line.");
@@ -184,8 +188,7 @@ public sealed class ImportLine : Entity<ImportLineId>
 
         ProductId = productId;
         SkuId = skuId;
-        Quantity = quantity;
-        UnitId = unitId;
+        SetReviewedQuantity(quantity, unitId, quantityEntered);
         LocationId = locationId;
         ExpiryDate = expiryDate;
         Price = price;
@@ -211,7 +214,7 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     public Result ConfirmAsNew(
         string newProductName, Guid? newProductCategoryId, Guid? newProductDefaultLocationId, decimal quantity, Guid defaultUnitId, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, decimal? price, Guid? stagedProductId = null)
+        DateOnly? expiryDate, decimal? price, Guid? stagedProductId = null, bool quantityEntered = false)
     {
         if (Status == LineStatus.Dismissed)
             return Error.Custom("Intake.LineAlreadyDismissed", "Cannot confirm a dismissed line.");
@@ -227,13 +230,25 @@ public sealed class ImportLine : Entity<ImportLineId>
         NewProductDefaultUnitId = defaultUnitId;
         NewProductDefaultLocationId = newProductDefaultLocationId;
         StagedProductId = stagedProductId;
-        Quantity = quantity;
-        UnitId = unitId;
+        SetReviewedQuantity(quantity, unitId, quantityEntered);
         LocationId = locationId;
         ExpiryDate = expiryDate;
         Price = price;
         Status = LineStatus.Confirmed;
         return Result.Success();
+    }
+
+    private void SetReviewedQuantity(decimal quantity, Guid unitId, bool entered)
+    {
+        // Re-saving a location or price must not change how we learned the quantity.
+        if (ReceiptWeight is not null && (Quantity != quantity || UnitId != unitId))
+        {
+            var acceptedEstimate = EstimatedEachConfidence == SuggestedConfidence.High
+                && SuggestedProductId is not null && EstimatedEachCount == quantity;
+            QuantityEntered = entered && !acceptedEstimate;
+        }
+        Quantity = quantity;
+        UnitId = unitId;
     }
 
     public Result Dismiss()
@@ -278,6 +293,7 @@ public sealed class ImportLine : Entity<ImportLineId>
         ProductId = null;
         SkuId = null;
         Quantity = null;
+        QuantityEntered = null;
         UnitId = null;
         LocationId = null;
         ExpiryDate = null;
@@ -289,11 +305,12 @@ public sealed class ImportLine : Entity<ImportLineId>
         return Result.Success();
     }
 
-    public Result MarkCommitted(Guid journalId, Guid? priceObservationId, Guid? createdProductId = null)
+    public Result MarkCommitted(Guid journalId, Guid? priceObservationId, Guid? createdProductId = null, Guid? receiptWeightUnitId = null)
     {
         if (Status != LineStatus.Confirmed)
             return Error.Custom("Intake.LineNotConfirmed", "Only confirmed lines can be committed.");
 
+        ReceiptWeightUnitId = receiptWeightUnitId;
         JournalId = journalId;
         PriceObservationId = priceObservationId;
         CreatedProductId = createdProductId;

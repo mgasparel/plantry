@@ -126,7 +126,6 @@ public sealed class DomainTelemetryTests
             new MetricsTestRecordPricePort(),
             new MetricsTestEnsurePurchaseStorePort(),
             new MetricsTestReviewReferenceDataProvider(),
-            new MetricsTestSeedConversionPort(),
             clock, new MetricsTestTenantContext(household),
             new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
 
@@ -157,7 +156,6 @@ public sealed class DomainTelemetryTests
             new MetricsTestRecordPricePort(),
             new MetricsTestEnsurePurchaseStorePort(),
             new MetricsTestReviewReferenceDataProvider(),
-            new MetricsTestSeedConversionPort(),
             clock, new MetricsTestTenantContext(household),
             new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
 
@@ -515,12 +513,6 @@ internal sealed class MetricsTestReviewReferenceDataProvider : IReviewReferenceD
 {
     public Task<ReviewReferenceData> GetAsync(CancellationToken ct = default) =>
         Task.FromResult(new ReviewReferenceData([], [], [], [], []));
-}
-
-internal sealed class MetricsTestSeedConversionPort : ISeedConversionPort
-{
-    public Task SeedAsync(Guid productId, Guid fromUnitId, Guid toUnitId, decimal factor, CancellationToken ct = default) =>
-        Task.CompletedTask;
 }
 
 // ── Inventory test doubles ───────────────────────────────────────────────────────────────────────

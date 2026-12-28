@@ -88,7 +88,6 @@ public sealed class LogManualPurchaseCommand(
     IRecordPricePort recordPrice,
     IEnsurePurchaseStorePort ensureStore,
     IReviewReferenceDataProvider referenceData,
-    ISeedConversionPort seedConversion,
     IClock clock,
     ITenantContext tenant,
     ICommandTransaction transaction,
@@ -175,7 +174,7 @@ public sealed class LogManualPurchaseCommand(
 
         var commitResult = await new CommitSessionCommand(
             session.Id, sessions, createProduct, addStock, recordPrice, ensureStore,
-            referenceData, seedConversion, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
+            referenceData, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
 
         if (commitResult.IsFailure)
         {

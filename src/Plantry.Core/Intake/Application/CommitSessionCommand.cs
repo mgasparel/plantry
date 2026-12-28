@@ -20,7 +20,7 @@ namespace Plantry.Intake.Application;
 /// <para><b>Shape.</b> <see cref="ExecuteAsync"/> is a thin phase pipeline over ports — guard/load →
 /// strict-commit gate → per-line commit → finalize — mirroring the Recipes structural-health decomposition
 /// (plantry-xgmb, <c>AuthorRecipe</c>). The pure per-line decisions (weight-unit resolution, price
-/// observation, conversion seed) live in <see cref="LineCommitDecision"/> (plantry-tjl2.1); this class owns
+/// observation) live in <see cref="LineCommitDecision"/> (plantry-tjl2.1); this class owns
 /// only the IO orchestration and the lazy shared state carried across lines in a per-execution
 /// <see cref="CommitContext"/> (reference data loaded at most once, store resolved at most once).</para>
 /// </summary>
@@ -32,7 +32,6 @@ public sealed class CommitSessionCommand(
     IRecordPricePort recordPrice,
     IEnsurePurchaseStorePort ensureStore,
     IReviewReferenceDataProvider referenceData,
-    ISeedConversionPort seedConversion,
     IClock clock,
     ITenantContext tenant,
     ICommandTransaction transaction,
@@ -148,7 +147,7 @@ public sealed class CommitSessionCommand(
     }
 
     /// <summary>
-    /// Resolve, purchase, price and seed within the same transaction.
+    /// Resolve, purchase and price within the same transaction.
     /// </summary>
     private async Task<Error?> CommitLineAsync(
         ImportSession session, ImportLine line, CommitContext context, CancellationToken ct)
@@ -163,25 +162,16 @@ public sealed class CommitSessionCommand(
             productId, line.SkuId, line.Quantity!.Value, line.UnitId!.Value, line.LocationId!.Value,
             line.ExpiryDate, context.PurchasedOn, session.UserId, sourceRef: line.Id.Value, ct: ct);
 
-        // Resolve the receipt's true weight unit for a weight-priced line (plantry-1mu). Used for both the
-        // price observation (never a $/each estimate) and the learned conversion anchor.
+        // Preserve the measured pricing basis even when stock is counted in pieces.
         var weightUnitId = await ResolveWeightUnitAsync(line, context, ct);
 
         var priceObservationId = await ObservePriceAsync(session, line, productId, weightUnitId, context, ct);
 
-        var mark = line.MarkCommitted(journalId, priceObservationId, createdProductId);
+        var mark = line.MarkCommitted(journalId, priceObservationId, createdProductId, weightUnitId);
         if (mark.IsFailure)
             return mark.Error;
 
-        // Learn the household's weight→each factor when the user accepted an estimated each-count for an
-        // existing product (plantry-1mu / plantry-x7j0 Fix A) — decided purely from the line + resolved
-        // weight unit + reference lookup, and seeded within this purchase. Fix A gates on the committed
-        // unit's DIMENSION being Count, so a cross-weight commit (0.6 kg on an lb receipt) never seeds a
-        // bogus quantity-derived factor. The conversion is tagged AiSuggested (plantry-3k44) and
-        // re-derivable from the preserved weight.
-        if (LineCommitDecision.DecideConversionSeed(line, weightUnitId, context.Lookup) is ConversionSeedDecision.Seed seed)
-            await seedConversion.SeedAsync(productId, seed.FromUnitId, seed.ToUnitId, seed.Factor, ct);
-
+        // Measured counts remain evidence on the line. A receipt never writes a Catalog conversion.
         return null;
     }
 
@@ -246,7 +236,7 @@ public sealed class CommitSessionCommand(
     /// NoPrice (nothing to observe), SkipUnresolvedWeightUnit (a weight-carrying line whose receipt weight
     /// label did NOT resolve — recording would fall back to the committed unit and pollute pricing history
     /// with a wrong-unit $/each observation, worse than a missing one, so it is skipped and logged; stock add
-    /// and conversion are unaffected), or Record (a weight-carrying line observes in the receipt's TRUE weight
+    /// is unaffected), or Record (a weight-carrying line observes in the receipt's TRUE weight
     /// unit, a non-weight line in its committed quantity/unit). Returns the new observation id, or null.
     /// </summary>
     private async Task<Guid?> ObservePriceAsync(

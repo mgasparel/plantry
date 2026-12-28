@@ -2,47 +2,22 @@ using Plantry.Intake.Domain;
 
 namespace Plantry.Intake.Application;
 
-/// <summary>
-/// A pure, mock-free view over an already-fetched <see cref="ReviewReferenceData"/> exposing the two
-/// lookups the commit-time line decisions need: a receipt-weight-label → <c>UnitId</c> resolution (so a
-/// weight-priced line's price observation stays in the receipt's TRUE unit, plantry-1mu) and a
-/// <c>UnitId</c> → dimension resolution (so a conversion is only ever seeded when the committed unit is
-/// Count, never a bogus weight→weight factor, plantry-x7j0 Fix A).
-///
-/// <para>Both maps are built once in the constructor from data the caller already loaded — the wrapper
-/// issues <b>zero</b> IO. <see cref="CommitSessionCommand"/> keeps ownership of *when* the reference data
-/// is fetched (lazily, at most once per commit, and only for a line that actually carries a receipt
-/// weight + label): this type never fetches, it only reads what it was handed.</para>
-/// </summary>
+/// <summary>Resolve measured price units once per receipt from household reference data.</summary>
 public sealed class ReviewReferenceLookup
 {
-    private readonly IReadOnlyDictionary<string, Guid> _unitIdByLabel;
-    private readonly IReadOnlyDictionary<Guid, ReviewUnitDimension> _dimensionByUnitId;
+    private readonly IReadOnlyDictionary<string, Guid> _massUnits;
 
     public ReviewReferenceLookup(ReviewReferenceData reference)
     {
-        // Case-insensitive weight-unit-label → UnitId ("lb"/"kg" → the unit the price observation records
-        // in). Last-wins; unit codes are unique per household.
-        var byLabel = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        // UnitId → dimension, so the conversion-seed gate can require the committed unit be Count before
-        // learning a weight→each factor. Last-wins; unit ids are unique per household.
-        var byUnitId = new Dictionary<Guid, ReviewUnitDimension>();
+        var units = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         foreach (var unit in reference.Units)
-        {
-            byLabel[unit.Code] = unit.Id;
-            byUnitId[unit.Id] = unit.Dimension;
-        }
-        _unitIdByLabel = byLabel;
-        _dimensionByUnitId = byUnitId;
+            if (unit.Dimension == ReviewUnitDimension.Mass)
+                units[unit.Code] = unit.Id;
+        _massUnits = units;
     }
 
-    /// <summary>Resolves a receipt weight label ("lb"/"kg") to the household <c>UnitId</c> it names, if any.</summary>
     public bool TryResolveWeightUnit(string label, out Guid unitId) =>
-        _unitIdByLabel.TryGetValue(label, out unitId);
-
-    /// <summary>Resolves a household <c>UnitId</c> to its measurement dimension, if the unit is known.</summary>
-    public bool TryGetDimension(Guid unitId, out ReviewUnitDimension dimension) =>
-        _dimensionByUnitId.TryGetValue(unitId, out dimension);
+        _massUnits.TryGetValue(label, out unitId);
 }
 
 /// <summary>
@@ -93,33 +68,7 @@ public abstract record AmendPriceDecision
     public sealed record Amend(decimal CorrectedQuantity) : AmendPriceDecision;
 }
 
-/// <summary>
-/// The weight→each conversion-seed outcome for a single commit line (plantry-1mu / plantry-x7j0 Fix A).
-/// Either <see cref="None"/> (one of the five gates fails, nothing is learned) or <see cref="Seed"/>
-/// (learn <see cref="Seed.Factor"/> as the household's <see cref="Seed.FromUnitId"/> →
-/// <see cref="Seed.ToUnitId"/> factor).
-/// </summary>
-public abstract record ConversionSeedDecision
-{
-    private ConversionSeedDecision() { }
-
-    /// <summary>No conversion is learned from this line.</summary>
-    public sealed record None : ConversionSeedDecision;
-
-    /// <summary>Seed <paramref name="Factor"/> as the <paramref name="FromUnitId"/> →
-    /// <paramref name="ToUnitId"/> conversion for the product.</summary>
-    public sealed record Seed(Guid FromUnitId, Guid ToUnitId, decimal Factor) : ConversionSeedDecision;
-}
-
-/// <summary>
-/// The PURE line-commit decision core lifted out of <see cref="CommitSessionCommand"/>.ExecuteAsync
-/// (plantry-tjl2.1) — the same decomposition pattern the Recipes structural-health epic applied to its
-/// orchestrators (e.g. <c>IngredientOrdinalMerge</c>). Given a confirmed line, the receipt weight unit the
-/// caller resolved for it, and a <see cref="ReviewReferenceLookup"/>, it decides the line's price
-/// observation and its weight→each conversion seed. It issues <b>zero</b> IO and holds no state, so both
-/// decisions are directly unit-testable as a decision table without standing up the orchestrator or any
-/// port fakes.
-/// </summary>
+/// <summary>Pure decisions for pricing a purchase or amending its quantity.</summary>
 public static class LineCommitDecision
 {
     /// <summary>
@@ -141,72 +90,31 @@ public static class LineCommitDecision
         if (line.Price is not { } price)
             return new PriceObservationDecision.NoPrice();
 
-        if (line.ReceiptWeight is not null && weightUnitId is null)
-            return new PriceObservationDecision.SkipUnresolvedWeightUnit();
-
-        // weightUnitId is guaranteed non-null for a weight-carrying line — the unresolved case returned above.
-        return line.ReceiptWeight is { } weight
-            ? new PriceObservationDecision.Record(price, weight, weightUnitId!.Value)
-            : new PriceObservationDecision.Record(price, line.Quantity!.Value, line.UnitId!.Value);
+        var basis = PriceBasis(line.Quantity!.Value, line.UnitId!.Value, line.ReceiptWeight, weightUnitId);
+        return basis is { } sale
+            ? new PriceObservationDecision.Record(price, sale.Quantity, sale.UnitId)
+            : new PriceObservationDecision.SkipUnresolvedWeightUnit();
     }
 
-    /// <summary>
-    /// Decides whether — and how — a purchase-entry amendment (ADR-023 A8, plantry-hitc) re-derives this
-    /// line's price observation for <paramref name="correctedQuantity"/>. Mirrors
-    /// <see cref="DecidePriceObservation"/>'s own unit choice rather than re-running it wholesale: at commit,
-    /// a line carrying a receipt weight (<see cref="ImportLine.ReceiptWeight"/>) observes in that FIXED
-    /// weight, never in the committed (correctable) quantity — so correcting the committed each-count can
-    /// never feed that observation, no matter what the corrected value is. A line with no receipt weight
-    /// observes directly in its committed quantity/unit, so the correction replaces it 1:1.
-    /// </summary>
+    /// <summary>Preview and commit must price the same sale, including corrections in its original unit.</summary>
+    public static (decimal Quantity, Guid UnitId)? PriceBasis(
+        decimal quantity, Guid unitId, decimal? receiptWeight, Guid? weightUnitId)
+    {
+        if (receiptWeight is null || unitId == weightUnitId)
+            return (quantity, unitId);
+        return weightUnitId is { } id ? (receiptWeight.Value, id) : null;
+    }
+
+    /// <summary>When stock and sale units match, a corrected quantity also corrects pricing.
+    /// For a distinct measured sale unit (or a legacy unresolved weight), keep the original price basis.</summary>
     public static AmendPriceDecision DecidePriceAmendment(ImportLine line, decimal correctedQuantity)
     {
         if (line.PriceObservationId is null)
             return new AmendPriceDecision.NoObservation();
 
-        if (line.ReceiptWeight is not null)
+        if (line.ReceiptWeight is not null && line.ReceiptWeightUnitId != line.UnitId)
             return new AmendPriceDecision.SkipWeightDenominated();
 
         return new AmendPriceDecision.Amend(correctedQuantity);
-    }
-
-    /// <summary>
-    /// Decides whether committing this line learns the household's weight→each factor (plantry-1mu /
-    /// plantry-x7j0 Fix A). Returns <see cref="ConversionSeedDecision.Seed"/> only when ALL five gates hold,
-    /// else <see cref="ConversionSeedDecision.None"/>:
-    /// <list type="number">
-    ///   <item><b>existing product</b> — <c>!line.IsNewProduct</c> (a brand-new product has no prior each
-    ///     estimate to reconcile);</item>
-    ///   <item><b>has an each estimate</b> — <c>line.HasEachEstimate</c> (the user accepted an estimated
-    ///     each-count for a weight-priced line);</item>
-    ///   <item><b>receipt weight unit resolved</b> — <paramref name="weightUnitId"/> is non-null (the
-    ///     conversion anchor);</item>
-    ///   <item><b>committed unit is Count</b> — the committed <c>UnitId</c>'s dimension resolves to
-    ///     <see cref="ReviewUnitDimension.Count"/> via <paramref name="lookup"/>. Committing in a
-    ///     <em>different weight</em> unit (0.6 kg on an lb receipt) must NOT seed a quantity-derived
-    ///     "lb→kg" factor — cross-weight conversion is a fixed physical constant, never receipt-derived;</item>
-    ///   <item><b>positive receipt weight</b> — <c>line.ReceiptWeight &gt; 0</c> (the factor's divisor).</item>
-    /// </list>
-    /// The factor is <c>line.Quantity / line.ReceiptWeight</c> (each per weight unit).
-    /// </summary>
-    public static ConversionSeedDecision DecideConversionSeed(
-        ImportLine line, Guid? weightUnitId, ReviewReferenceLookup? lookup)
-    {
-        if (line.IsNewProduct)
-            return new ConversionSeedDecision.None();
-        if (!line.HasEachEstimate)
-            return new ConversionSeedDecision.None();
-        if (weightUnitId is not { } fromUnit)
-            return new ConversionSeedDecision.None();
-        // The lookup is loaded together with the weight unit, so it is non-null whenever weightUnitId is;
-        // guard defensively so the pure decision is total.
-        if (lookup is null || !lookup.TryGetDimension(line.UnitId!.Value, out var committedDimension)
-            || committedDimension != ReviewUnitDimension.Count)
-            return new ConversionSeedDecision.None();
-        if (line.ReceiptWeight is not { } receiptWeight || receiptWeight <= 0m)
-            return new ConversionSeedDecision.None();
-
-        var factor = line.Quantity!.Value / receiptWeight; // each per weight unit
-        return new ConversionSeedDecision.Seed(fromUnit, line.UnitId!.Value, factor);
     }
 }

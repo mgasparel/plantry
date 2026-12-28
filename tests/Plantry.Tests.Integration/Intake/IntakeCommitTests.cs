@@ -41,7 +41,6 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
     private ProductId _productId;
     private CategoryId _categoryId;
     private readonly RecordingLogger<RecordObservationCommand> _priceLog = new();
-    private readonly RecordingLogger<IntakeSeedConversionService> _seedLog = new();
 
     public async Task InitializeAsync()
     {
@@ -305,7 +304,6 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
                 NullLogger<RecordObservationCommand>.Instance),
             new IntakeEnsurePurchaseStoreService(stores, tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, stores),
-            new IntakeSeedConversionService(products, Clock, NullLogger<IntakeSeedConversionService>.Instance),
             Clock, tenant, context, NullLogger<CommitSessionCommand>.Instance);
 
         var failure = await command.ExecuteAsync();
@@ -318,6 +316,93 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         Assert.All(session.Lines, l => Assert.Equal(LineStatus.Confirmed, l.Status));
         Assert.Empty(await verify.StockJournalEntries.ToListAsync());
         Assert.Empty(await verify.PriceObservations.ToListAsync());
+    }
+
+    private sealed class MeasuredReceipt(ParsedLine line) : IReceiptParser
+    {
+        public Task<ReceiptParseResult> ParseAsync(byte[] imageBytes, string contentType,
+            IReadOnlyList<ProductHint> catalogHints, CancellationToken ct = default) =>
+            Task.FromResult(new ReceiptParseResult("Corner store", [line]));
+    }
+
+    [Theory]
+    [InlineData(null, 8, false)] // unmatched at parse, count entered during review
+    [InlineData(8, 8, false)]    // unchanged estimate
+    [InlineData(8, 7, true)]     // corrected estimate, existing confirmed conversion
+    public async Task Measured_receipt_preserves_weight_and_count_evidence_across_reload(
+        int? estimate, int count, bool existingConversion)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var kg = CatalogUnit.Create(_household, "kg", "kilogram", Dimension.Mass, 1000m);
+        var each = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var bananas = Product.Create(_household, "Bananas", each.Id, Clock);
+        if (existingConversion)
+            bananas.AddConversion(kg.Id, each.Id, 6m, Clock);
+
+        ImportSessionId sessionId;
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Units.AddRange(kg, each);
+            setup.Products.Add(bananas);
+            await setup.SaveChangesAsync();
+            var parser = new MeasuredReceipt(new ParsedLine(1, "BANANAS 1.5 kg", "Bananas",
+                estimate.HasValue ? bananas.Id.Value : null, 1.5m, "kg", 3m, "high", "{}",
+                EstimatedEachCount: estimate, EstimatedEachConfidence: estimate.HasValue ? "high" : null));
+            var parsed = await new ParseSessionCommand([1], "image/jpeg", _userId,
+                new ImportSessionRepository(setup), parser,
+                new CatalogHintProvider(new ProductRepository(setup), new UnitRepository(setup)),
+                Clock, tenant).ExecuteAsync();
+            sessionId = parsed.Value;
+        }
+
+        await using (var review = NewIntakeDb())
+        {
+            var sessions = new ImportSessionRepository(review);
+            var reference = new ReviewReferenceDataProvider(new ProductRepository(review), new UnitRepository(review),
+                new LocationRepository(review), new CategoryRepository(review), new StoreRepository(review));
+            var view = (await new GetSessionForReviewQuery(sessionId, sessions, reference, tenant).ExecuteAsync()).Value;
+            var row = Assert.Single(view.Lines);
+            Assert.Equal(1.5m, row.ReceiptWeight);
+            Assert.Equal("kg", row.ReceiptWeightUnitLabel);
+            var lookup = ReviewPrefill.BuildLookups(view.ReferenceData);
+            var shown = ReviewPrefill.ComputePrefill(row, lookup.UnitIdByCode, lookup.ProductNameById,
+                lookup.ProductDefaultLocationById, lookup.ProductDefaultUnitById);
+            Assert.Equal(estimate.HasValue ? each.Id.Value : kg.Id.Value, shown.UnitId);
+            Assert.Equal((decimal?)estimate ?? 1.5m, shown.Qty);
+            var result = await new ResolveLineCommand(sessionId, ImportLineId.From(row.LineId), bananas.Id.Value,
+                null, count, each.Id.Value, _locationId, null, 3m, sessions, tenant,
+                quantityEntered: shown.Qty != count).ExecuteAsync();
+            Assert.True(result.IsSuccess);
+        }
+
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(sessionId, null)).IsSuccess);
+        await using var verify = NewIntakeDb();
+        var line = await verify.ImportLines.SingleAsync();
+        Assert.Equal(LineStatus.Committed, line.Status);
+        Assert.Equal((decimal?)estimate, line.EstimatedEachCount);
+        Assert.Equal(estimate != count, line.QuantityEntered);
+        var session = await verify.ImportSessions.Include(s => s.Lines).SingleAsync();
+        var detail = await new GetCommittedSessionDetailQuery(session, tenant).ExecuteAsync();
+        Assert.Equal(estimate == count, Assert.Single(detail.Value.Lines).HasEachEstimate);
+        Assert.Equal(1.5m, line.ReceiptWeight);
+        Assert.Equal(kg.Id.Value, line.ReceiptWeightUnitId);
+        var lot = await verify.StockEntries.SingleAsync();
+        Assert.Equal((decimal)count, lot.Quantity);
+        Assert.Equal(each.Id.Value, lot.UnitId);
+        var price = await verify.PriceObservations.SingleAsync();
+        Assert.Equal(kg.Id.Value, price.UnitId);
+        Assert.Equal(1.5m, price.Quantity);
+        Assert.Equal(3m, price.Price);
+        Assert.IsType<AmendPriceDecision.SkipWeightDenominated>(LineCommitDecision.DecidePriceAmendment(line, 6m));
+        var product = await verify.Products.Include(p => p.Conversions).SingleAsync(p => p.Id == bananas.Id);
+        if (existingConversion)
+        {
+            var conversion = Assert.Single(product.Conversions);
+            Assert.Equal(6m, conversion.Factor);
+            Assert.Equal(ConversionSource.UserConfirmed, conversion.Source);
+        }
+        else
+            Assert.Empty(product.Conversions);
     }
 
     private async Task<ImportSessionId> SeedWeightedSessionAsync()
@@ -337,7 +422,7 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
 
     [Theory]
     [InlineData("stock")]
-    [InlineData("conversion")]
+    [InlineData("price")]
     [InlineData("finalize")]
     [InlineData("cancel")]
     public async Task Atomic_intake_reverts_all_changes_and_allows_fresh_retry(string fault)
@@ -353,8 +438,8 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
                     if (fault == "finalize") throw new InvalidOperationException("finalize");
                     if (fault == "cancel") cancellation.Cancel();
                 }
-                if (fault == "conversion" && attempt.Products.Local.Any(p => p.Conversions.Count > 0))
-                    throw new InvalidOperationException("conversion");
+                if (fault == "price" && attempt.PriceObservations.Local.Any())
+                    throw new InvalidOperationException("price");
                 if (fault == "stock" && attempt.StockEntries.Local.Any() && !attempt.PriceObservations.Local.Any())
                     throw new InvalidOperationException("stock");
             }
@@ -377,7 +462,6 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         }
 
         Assert.Empty(_priceLog.SuccessMessages);
-        Assert.Empty(_seedLog.SuccessMessages);
         await using (var verify = NewIntakeDb())
         {
             Assert.Empty(await verify.StockEntries.ToListAsync());
@@ -390,7 +474,6 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         }
         Assert.True((await ExecuteCommitWithRealAdaptersAsync(sessionId, null)).IsSuccess);
         Assert.Contains("recorded", Assert.Single(_priceLog.SuccessMessages));
-        Assert.Contains("Seeded", Assert.Single(_seedLog.SuccessMessages));
         await VerifySinglePurchaseAsync();
     }
 
@@ -418,7 +501,7 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(2m, (await verify.StockEntries.SingleAsync()).Quantity);
         var price = await verify.PriceObservations.SingleAsync();
         Assert.Equal(price.Id.Value, line.PriceObservationId);
-        Assert.Single((await verify.Products.Include(p => p.Conversions).SingleAsync()).Conversions);
+        Assert.Empty((await verify.Products.Include(p => p.Conversions).SingleAsync()).Conversions);
     }
 
     private async Task<Result> ExecuteCommitWithRealAdaptersAsync(ImportSessionId sessionId, int? failAddStockOnCall)
@@ -454,7 +537,6 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
                 _priceLog),
             new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb)),
-            new IntakeSeedConversionService(products, Clock, _seedLog),
             Clock, tenant, intakeDb, NullLogger<CommitSessionCommand>.Instance);
     }
 

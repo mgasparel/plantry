@@ -5,13 +5,7 @@ using Plantry.SharedKernel.Domain;
 
 namespace Plantry.Tests.Unit.Intake.Application;
 
-/// <summary>
-/// L1 decision-table tests for <see cref="LineCommitDecision"/> — the pure line-commit core extracted from
-/// <see cref="CommitSessionCommand"/> (plantry-tjl2.1). No ports, no fakes: the whole point of the
-/// extraction is that both decisions are exercised directly. Covers the three price-observation outcomes
-/// (plantry-1mu / plantry-x7j0 Fix B) and every predicate flip of the five-gate weight→each seed condition
-/// (plantry-x7j0 Fix A).
-/// </summary>
+/// <summary>Price observation and amendment decisions for measured and counted receipts.</summary>
 public sealed class LineCommitDecisionTests
 {
     private static readonly IClock Clock = SystemClock.Instance;
@@ -22,7 +16,6 @@ public sealed class LineCommitDecisionTests
     private readonly Guid _lbUnitId = Guid.CreateVersion7();
     private readonly Guid _kgUnitId = Guid.CreateVersion7();
     private readonly Guid _eachUnitId = Guid.CreateVersion7();
-    private readonly Guid _unknownUnitId = Guid.CreateVersion7(); // deliberately absent from the lookup
 
     private ReviewReferenceLookup Lookup() =>
         new(new ReviewReferenceData(
@@ -60,13 +53,23 @@ public sealed class LineCommitDecisionTests
     }
 
     [Fact]
-    public void Lookup_Resolves_A_Known_Unit_Dimension_And_Rejects_An_Unknown_Unit()
+    public void Case_variants_resolve_consistently_for_review_and_pricing()
     {
-        var lookup = Lookup();
+        var units = new ReviewUnitOption[]
+        {
+            new(Guid.CreateVersion7(), "KG", "Kilograms", ReviewUnitDimension.Mass),
+            new(_kgUnitId, "kg", "Kilogram", ReviewUnitDimension.Mass)
+        };
+        var data = new ReviewReferenceData([], units, [], [], []);
+        Assert.Equal(_kgUnitId, ReviewPrefill.BuildLookups(data).UnitIdByCode["KG"]);
+        Assert.True(new ReviewReferenceLookup(data).TryResolveWeightUnit("kg", out var id));
+        Assert.Equal(_kgUnitId, id);
+    }
 
-        Assert.True(lookup.TryGetDimension(_eachUnitId, out var dimension));
-        Assert.Equal(ReviewUnitDimension.Count, dimension);
-        Assert.False(lookup.TryGetDimension(_unknownUnitId, out _));
+    [Fact]
+    public void Lookup_Rejects_Count_Units_As_Weight()
+    {
+        Assert.False(Lookup().TryResolveWeightUnit("each", out _));
     }
 
     // ── Price-observation decision — the three outcomes ──────────────────────────────
@@ -174,6 +177,22 @@ public sealed class LineCommitDecisionTests
     }
 
     [Fact]
+    public void Same_unit_mass_corrections_feed_pricing_both_at_review_and_after_commit()
+    {
+        var line = NewSession().AddLine(1, "Pears", SuggestedConfidence.High, null,
+            receiptWeight: 1.5m, receiptWeightUnitLabel: "kg");
+        line.Confirm(Guid.CreateVersion7(), null, 1.4m, _kgUnitId, _locationId, null, price: 4m);
+        var price = Assert.IsType<PriceObservationDecision.Record>(
+            LineCommitDecision.DecidePriceObservation(line, _kgUnitId));
+        Assert.Equal(1.4m, price.Quantity);
+        Assert.Equal(_kgUnitId, price.UnitId);
+        line.MarkCommitted(Guid.CreateVersion7(), Guid.CreateVersion7(), receiptWeightUnitId: _kgUnitId);
+        var amend = Assert.IsType<AmendPriceDecision.Amend>(LineCommitDecision.DecidePriceAmendment(line, 1.6m));
+        Assert.Equal(1.6m, amend.CorrectedQuantity);
+        Assert.Equal(1.5m, line.ReceiptWeight);
+    }
+
+    [Fact]
     public void Amend_Amends_A_Non_Weight_Line_With_The_Corrected_Quantity()
     {
         var session = NewSession();
@@ -187,103 +206,5 @@ public sealed class LineCommitDecisionTests
 
         var amend = Assert.IsType<AmendPriceDecision.Amend>(decision);
         Assert.Equal(3m, amend.CorrectedQuantity);
-    }
-
-    // ── Conversion-seed decision — the five-gate decision table ──────────────────────
-
-    /// <summary>
-    /// Builds a confirmed weight-priced line for the seed decision. Each toggle isolates one gate:
-    /// <paramref name="newProduct"/> flips gate 1 (existing product), <paramref name="hasEach"/> flips gate
-    /// 2 (an accepted each estimate), <paramref name="receiptWeight"/> flips gate 5 (positive weight — pass
-    /// 0), and <paramref name="committedUnit"/> flips gate 4 (committed dimension is Count). Gate 3 (weight
-    /// unit resolved) is flipped by the <c>weightUnitId</c> argument to the decision itself.
-    /// </summary>
-    private ImportLine SeedLine(
-        ImportSession session, Guid productId,
-        bool newProduct = false, bool hasEach = true, decimal receiptWeight = 1.34m, Guid? committedUnit = null)
-    {
-        var unit = committedUnit ?? _eachUnitId;
-        var line = session.AddLine(1, "ORG BANANAS 1.34 lb", SuggestedConfidence.High, """{"x":1}""",
-            suggestedProductId: productId, suggestedQuantity: 1.34m, suggestedUnitLabel: "lb", suggestedPrice: 0.79m,
-            receiptWeight: receiptWeight, receiptWeightUnitLabel: "lb",
-            estimatedEachCount: hasEach ? 7m : null,
-            estimatedEachConfidence: hasEach ? SuggestedConfidence.High : null);
-        // Committed each-count = 7 → factor 7 / 1.34 when all gates hold.
-        if (newProduct)
-            line.ConfirmAsNew("Backyard Bananas", Guid.CreateVersion7(), 7m, unit, _locationId, null, 0.79m);
-        else
-            line.Confirm(productId, null, 7m, unit, _locationId, null, 0.79m);
-        return line;
-    }
-
-    [Fact]
-    public void Seed_Is_Produced_With_The_Correct_Factor_When_Every_Gate_Holds()
-    {
-        var session = NewSession();
-        var productId = Guid.CreateVersion7();
-        var line = SeedLine(session, productId); // existing product, each estimate, each unit, weight 1.34
-
-        var decision = LineCommitDecision.DecideConversionSeed(line, weightUnitId: _lbUnitId, lookup: Lookup());
-
-        var seed = Assert.IsType<ConversionSeedDecision.Seed>(decision);
-        Assert.Equal(_lbUnitId, seed.FromUnitId);   // from the receipt weight unit
-        Assert.Equal(_eachUnitId, seed.ToUnitId);   // to the accepted each unit
-        Assert.Equal(7m / 1.34m, seed.Factor);      // each per lb, from confirmed count / preserved weight
-    }
-
-    public enum SeedGate
-    {
-        NewProduct,             // gate 1 false — brand-new product
-        NoEachEstimate,         // gate 2 false — no accepted each-count
-        WeightUnitUnresolved,   // gate 3 false — weightUnitId null
-        CommittedUnitIsWeight,  // gate 4 false — committed unit's dimension is Mass, not Count
-        CommittedUnitUnknown,   // gate 4 false — committed unit absent from the lookup
-        ZeroReceiptWeight,      // gate 5 false — receipt weight is 0 (would divide by zero)
-    }
-
-    [Theory]
-    [InlineData(SeedGate.NewProduct)]
-    [InlineData(SeedGate.NoEachEstimate)]
-    [InlineData(SeedGate.WeightUnitUnresolved)]
-    [InlineData(SeedGate.CommittedUnitIsWeight)]
-    [InlineData(SeedGate.CommittedUnitUnknown)]
-    [InlineData(SeedGate.ZeroReceiptWeight)]
-    public void Seed_Is_None_When_Any_Single_Gate_Fails(SeedGate broken)
-    {
-        var session = NewSession();
-        var productId = Guid.CreateVersion7();
-
-        // Start from an all-gates-hold line and flip exactly the one gate under test.
-        var line = SeedLine(
-            session, productId,
-            newProduct: broken == SeedGate.NewProduct,
-            hasEach: broken != SeedGate.NoEachEstimate,
-            receiptWeight: broken == SeedGate.ZeroReceiptWeight ? 0m : 1.34m,
-            committedUnit: broken switch
-            {
-                SeedGate.CommittedUnitIsWeight => _kgUnitId,        // Mass — a different weight unit
-                SeedGate.CommittedUnitUnknown => _unknownUnitId,    // not in the lookup
-                _ => _eachUnitId,
-            });
-
-        var weightUnitId = broken == SeedGate.WeightUnitUnresolved ? (Guid?)null : _lbUnitId;
-
-        var decision = LineCommitDecision.DecideConversionSeed(line, weightUnitId, lookup: Lookup());
-
-        Assert.IsType<ConversionSeedDecision.None>(decision);
-    }
-
-    [Fact]
-    public void Seed_Is_None_When_The_Lookup_Is_Absent()
-    {
-        // Defensive totality: in production the lookup is loaded together with the weight unit, but the pure
-        // decision must still be total if handed a null lookup.
-        var session = NewSession();
-        var productId = Guid.CreateVersion7();
-        var line = SeedLine(session, productId);
-
-        var decision = LineCommitDecision.DecideConversionSeed(line, weightUnitId: _lbUnitId, lookup: null);
-
-        Assert.IsType<ConversionSeedDecision.None>(decision);
     }
 }

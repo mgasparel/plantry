@@ -85,7 +85,8 @@ public sealed class GetCommittedSessionDetailQuery(
                 l.Quantity,
                 l.UnitId,
                 l.Price ?? l.SuggestedPrice,
-                l.HasEachEstimate,
+                l.HasEachEstimate && l.QuantityEntered != true && l.AmendedQuantity is null
+                    && l.Quantity == l.EstimatedEachCount && l.UnitId != l.ReceiptWeightUnitId,
                 l.Status == LineStatus.Dismissed,
                 l.AmendedQuantity,
                 l.AmendedAt))

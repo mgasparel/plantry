@@ -41,10 +41,9 @@ public sealed class CommitSessionCommandTests
         ImportSession session, FakeImportSessionRepository repo,
         FakeCreateProductPort create, FakeAddStockPort add, FakeRecordPricePort price,
         FakeEnsurePurchaseStorePort? store = null,
-        FakeReviewReferenceDataProvider? reference = null,
-        FakeSeedConversionPort? seed = null) =>
+        FakeReviewReferenceDataProvider? reference = null) =>
         new(session.Id, repo, create, add, price, store ?? new FakeEnsurePurchaseStorePort(),
-            reference ?? new FakeReviewReferenceDataProvider(), seed ?? new FakeSeedConversionPort(),
+            reference ?? new FakeReviewReferenceDataProvider(),
             Clock, new FakeTenantContext(_household), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
 
     [Fact]
@@ -256,9 +255,8 @@ public sealed class CommitSessionCommandTests
         var price = new FakeRecordPricePort();
         var store = new FakeEnsurePurchaseStorePort();
         var reference = new FakeReviewReferenceDataProvider();
-        var seed = new FakeSeedConversionPort();
 
-        var result = await Commit(session, repo, create, add, price, store, reference, seed).ExecuteAsync();
+        var result = await Commit(session, repo, create, add, price, store, reference).ExecuteAsync();
 
         Assert.True(result.IsFailure);
         Assert.Equal("Intake.StagedProductNameConflict", result.Error.Code);
@@ -267,7 +265,6 @@ public sealed class CommitSessionCommandTests
         Assert.Empty(price.Prices);       // no price observation
         Assert.Empty(store.Calls);
         Assert.Equal(0, reference.Calls);
-        Assert.Empty(seed.Seeds);
         Assert.Equal(0, repo.SaveChangesCalls);
         Assert.Equal(ImportStatus.Ready, session.Status);
         Assert.Equal(LineStatus.Confirmed, first.Status);
@@ -517,52 +514,7 @@ public sealed class CommitSessionCommandTests
     }
 
     [Fact]
-    public async Task Seeds_An_AiSuggested_Weight_To_Each_Conversion_When_An_Each_Count_Is_Accepted()
-    {
-        var session = ReadySession();
-        var productId = Guid.CreateVersion7();
-        var line = EstimatedEachLine(session, productId);
-        session.MarkReady("Superstore", Clock.UtcNow);
-        line.Confirm(productId, null, 7m, _eachUnitId, _locationId, null, price: 0.79m);
-
-        var repo = new FakeImportSessionRepository();
-        repo.Sessions.Add(session);
-        var seed = new FakeSeedConversionPort();
-
-        var result = await Commit(session, repo, new(), new(), new(),
-            reference: WeightUnitReference(), seed: seed).ExecuteAsync();
-
-        Assert.True(result.IsSuccess);
-        var seeded = Assert.Single(seed.Seeds);
-        Assert.Equal(productId, seeded.ProductId);
-        Assert.Equal(_lbUnitId, seeded.FromUnitId);   // from the receipt weight unit
-        Assert.Equal(_eachUnitId, seeded.ToUnitId);   // to the accepted each unit
-        Assert.Equal(7m / 1.34m, seeded.Factor);      // each per lb, from confirmed count / preserved weight
-    }
-
-    [Fact]
-    public async Task Does_Not_Seed_A_Conversion_When_The_User_Kept_The_Weight_Unit()
-    {
-        var session = ReadySession();
-        var productId = Guid.CreateVersion7();
-        var line = EstimatedEachLine(session, productId);
-        session.MarkReady("Superstore", Clock.UtcNow);
-        // User rejected the each interpretation and committed in lb → no factor to learn.
-        line.Confirm(productId, null, 1.34m, _lbUnitId, _locationId, null, price: 0.79m);
-
-        var repo = new FakeImportSessionRepository();
-        repo.Sessions.Add(session);
-        var seed = new FakeSeedConversionPort();
-
-        var result = await Commit(session, repo, new(), new(), new FakeRecordPricePort(),
-            reference: WeightUnitReference(), seed: seed).ExecuteAsync();
-
-        Assert.True(result.IsSuccess);
-        Assert.Empty(seed.Seeds);
-    }
-
-    [Fact]
-    public async Task Does_Not_Seed_A_Conversion_For_A_Genuinely_Weight_Tracked_Line()
+    public async Task Prices_A_Genuinely_Weight_Tracked_Line()
     {
         // Deli ham: weight-priced but no each-estimate (parser left it null) → never converted.
         var session = ReadySession();
@@ -574,20 +526,18 @@ public sealed class CommitSessionCommandTests
 
         var repo = new FakeImportSessionRepository();
         repo.Sessions.Add(session);
-        var seed = new FakeSeedConversionPort();
         var price = new FakeRecordPricePort();
 
         var result = await Commit(session, repo, new(), new(), price,
-            reference: WeightUnitReference(), seed: seed).ExecuteAsync();
+            reference: WeightUnitReference()).ExecuteAsync();
 
         Assert.True(result.IsSuccess);
-        Assert.Empty(seed.Seeds);
         Assert.Equal(0.35m, Assert.Single(price.Quantities)); // priced in lb as before
         Assert.Equal(_lbUnitId, Assert.Single(price.UnitIds));
     }
 
     [Fact]
-    public async Task Does_Not_Seed_A_Conversion_When_The_User_Committed_A_Different_Weight_Unit()
+    public async Task Preserves_The_Receipt_Weight_When_The_User_Committed_A_Different_Weight_Unit()
     {
         // lb-priced line; the user overrides the pre-filled each-count to 0.6 kg — still a weight unit.
         // A quantity-derived "lb→kg" factor would be garbage (real cross-weight conversion is a fixed
@@ -600,14 +550,12 @@ public sealed class CommitSessionCommandTests
 
         var repo = new FakeImportSessionRepository();
         repo.Sessions.Add(session);
-        var seed = new FakeSeedConversionPort();
         var price = new FakeRecordPricePort();
 
         var result = await Commit(session, repo, new(), new(), price,
-            reference: WeightUnitReference(), seed: seed).ExecuteAsync();
+            reference: WeightUnitReference()).ExecuteAsync();
 
         Assert.True(result.IsSuccess);
-        Assert.Empty(seed.Seeds);                              // no bogus lb→kg conversion seeded
         Assert.Equal(1.34m, Assert.Single(price.Quantities)); // observed in the receipt weight, not 0.6
         Assert.Equal(_lbUnitId, Assert.Single(price.UnitIds)); // $/lb — the receipt's true unit
     }
@@ -632,15 +580,13 @@ public sealed class CommitSessionCommandTests
         repo.Sessions.Add(session);
         var add = new FakeAddStockPort();
         var price = new FakeRecordPricePort();
-        var seed = new FakeSeedConversionPort();
 
         var result = await Commit(session, repo, new(), add, price,
-            reference: WeightUnitReference(), seed: seed).ExecuteAsync();
+            reference: WeightUnitReference()).ExecuteAsync();
 
         Assert.True(result.IsSuccess);
         Assert.Empty(price.Prices);            // no wrong-unit ($/each) observation persisted
         Assert.Single(add.ProductIds);         // stock IS still added
-        Assert.Empty(seed.Seeds);              // no conversion seeded — weight unit never resolved
         Assert.Null(line.PriceObservationId);  // line records no observation ref
         Assert.Equal(LineStatus.Committed, line.Status);
     }
@@ -660,16 +606,14 @@ public sealed class CommitSessionCommandTests
         var repo = new FakeImportSessionRepository();
         repo.Sessions.Add(session);
         var price = new FakeRecordPricePort();
-        var seed = new FakeSeedConversionPort();
 
         var result = await Commit(session, repo, new(), new(), price,
-            reference: WeightUnitReference(), seed: seed).ExecuteAsync();
+            reference: WeightUnitReference()).ExecuteAsync();
 
         Assert.True(result.IsSuccess);
         Assert.Equal(3.50m, Assert.Single(price.Prices));
         Assert.Equal(2m, Assert.Single(price.Quantities));       // committed quantity
         Assert.Equal(_eachUnitId, Assert.Single(price.UnitIds)); // committed unit
-        Assert.Empty(seed.Seeds);                                // no receipt weight → nothing to learn
     }
 
     [Fact]
@@ -703,7 +647,7 @@ public sealed class CommitSessionCommandTests
 
         var cmd = new CommitSessionCommand(
             session.Id, repo, new FakeCreateProductPort(), new FakeAddStockPort(), new FakeRecordPricePort(),
-            new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(), new FakeSeedConversionPort(),
+            new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(),
             Clock, new FakeTenantContext(null), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
         var result = await cmd.ExecuteAsync();
 

@@ -24,7 +24,8 @@ public sealed class ResolveLineCommand(
     decimal? price,
     IImportSessionRepository sessions,
     ITenantContext tenant,
-    ILogger<ResolveLineCommand>? logger = null)
+    ILogger<ResolveLineCommand>? logger = null,
+    bool quantityEntered = false)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -50,7 +51,7 @@ public sealed class ResolveLineCommand(
             return Error.NotFound;
         }
 
-        var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price);
+        var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price, quantityEntered);
         if (resolve.IsFailure)
         {
             logger?.LogWarning("ResolveLine failed for line {LineId} in session {SessionId}: {ErrorCode}.", lineId.Value, sessionId.Value, resolve.Error.Code);

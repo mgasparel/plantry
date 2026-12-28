@@ -35,9 +35,7 @@ public sealed record ConversionSeedRequest(
 ///   against duplicates.</item>
 /// </list>
 /// Best-effort throughout: an unknown product, a null/soft-failed inference, or an equal pair is logged
-/// and skipped, never thrown — a failed seed simply leaves today's unit-gap behaviour in place. Mirrors
-/// the intake <c>IntakeSeedConversionService</c> seam (Catalog accessed directly so Recipes stays off Catalog's
-/// EF context, ADR-010).
+/// and skipped, never thrown — a failed seed simply leaves today's unit-gap behaviour in place.
 /// </summary>
 public sealed class RecipeConversionSeeder(
     IProductRepository products,
@@ -103,9 +101,7 @@ public sealed class RecipeConversionSeeder(
             }
 
             product.AddConversion(fromUnit, toUnit, f, clock, ConversionSource.AiSuggested);
-            // Commit per aggregate (Gate 2 — one aggregate root per transaction), mirroring the intake
-            // IntakeSeedConversionService which saves one product per call. A recipe (or the backfill) with gaps
-            // on several products must not commit them all in one cross-aggregate save.
+            // Save each product independently when a recipe has several gaps.
             await products.SaveChangesAsync(ct);
             seeded++;
             logger.LogInformation(

@@ -11,7 +11,7 @@ namespace Plantry.Web.Intake;
 /// </summary>
 public sealed class CatalogHintProvider(IProductRepository products, IUnitRepository units) : ICatalogHintProvider
 {
-    public async Task<IReadOnlyList<ProductHint>> GetHintsAsync(CancellationToken ct = default)
+    public async Task<CatalogHints> GetHintsAsync(CancellationToken ct = default)
     {
         var active = await products.ListActiveAsync(ct);
         var allUnits = await units.ListAsync(ct);
@@ -22,7 +22,7 @@ public sealed class CatalogHintProvider(IProductRepository products, IUnitReposi
             .Select(u => u.Id)
             .ToHashSet();
 
-        return active
+        var hints = active
             .Where(p => p.CanHoldStock)
             .Select(p => new ProductHint(
                 p.Id.Value,
@@ -30,5 +30,9 @@ public sealed class CatalogHintProvider(IProductRepository products, IUnitReposi
                 p.Skus.Select(s => s.Label).ToList(),
                 TracksEach: countUnitIds.Contains(p.DefaultUnitId)))
             .ToList();
+        var dimensions = new Dictionary<string, ReviewUnitDimension>(StringComparer.OrdinalIgnoreCase);
+        foreach (var unit in allUnits)
+            dimensions[unit.Code] = ReviewReferenceDataProvider.MapDimension(unit.Dimension);
+        return new CatalogHints(hints, dimensions);
     }
 }

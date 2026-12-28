@@ -478,6 +478,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("quantity");
 
+                    b.Property<bool?>("QuantityEntered")
+                        .HasColumnType("boolean")
+                        .HasColumnName("quantity_entered");
+
                     b.Property<string>("RawParse")
                         .HasColumnType("jsonb")
                         .HasColumnName("raw_parse");
@@ -492,6 +496,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasPrecision(12, 3)
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("receipt_weight");
+
+                    b.Property<Guid?>("ReceiptWeightUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_weight_unit_id");
 
                     b.Property<string>("ReceiptWeightUnitLabel")
                         .HasMaxLength(20)
