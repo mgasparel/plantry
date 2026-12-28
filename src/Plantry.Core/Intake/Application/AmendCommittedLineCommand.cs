@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Plantry.Intake.Domain;
+using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
@@ -106,9 +107,12 @@ public sealed class AmendCommittedLineCommand(
             }
         }
 
+        // Use the same posted quantity for Inventory, Pricing and the receipt, including on retry.
+        var postedQuantity = ProductStock.PostedQuantity(correctedQuantity);
+
         // ── Amend stock (Inventory) — ADR-023 A2/A3/A4 ──────────────────────────────────────────────────
         var stockResult = await amendStock.AmendAsync(
-            productId.Value, stockEntryId, correctedQuantity, line.Id.Value, userId, ct);
+            productId.Value, stockEntryId, postedQuantity, line.Id.Value, userId, ct);
         if (stockResult.IsFailure)
         {
             logger.LogWarning(
@@ -122,7 +126,7 @@ public sealed class AmendCommittedLineCommand(
         // observation untouched. The port itself absorbs the A10 retry idempotency (chains off the true
         // live row and no-ops when it already matches) — see IntakeAmendPriceService. ────────────────────────────
         Guid? newPriceObservationId = null;
-        if (LineCommitDecision.DecidePriceAmendment(line, correctedQuantity) is AmendPriceDecision.Amend amend)
+        if (LineCommitDecision.DecidePriceAmendment(line, postedQuantity) is AmendPriceDecision.Amend amend)
         {
             var priceResult = await amendPrice.AmendAsync(livePriceId!.Value, amend.CorrectedQuantity, userId, ct);
             if (priceResult.IsFailure)
@@ -137,7 +141,7 @@ public sealed class AmendCommittedLineCommand(
 
         // ── Stamp the line's own record of the correction (A9) and save. PriceObservationId is advanced to
         // the new live row so a subsequent amendment (or a stale retry) chains off the right one. ──────────
-        var mark = line.MarkAmended(correctedQuantity, clock.UtcNow, newPriceObservationId);
+        var mark = line.MarkAmended(postedQuantity, clock.UtcNow, newPriceObservationId);
         if (mark.IsFailure)
             return mark.Error;
 
@@ -145,7 +149,7 @@ public sealed class AmendCommittedLineCommand(
 
         logger.LogInformation(
             "Line {LineId} amended to {CorrectedQuantity} (stock delta {Delta}).",
-            lineId, correctedQuantity, stockResult.Value);
+            lineId, postedQuantity, stockResult.Value);
 
         return Result.Success();
     }

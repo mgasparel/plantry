@@ -1,3 +1,4 @@
+using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 
@@ -284,6 +285,10 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status == LineStatus.Committed)
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
 
+        quantity = ProductStock.PostedQuantity(quantity);
+        if (quantity <= 0m)
+            return Error.Custom("Intake.InvalidQuantity", "Quantity must be greater than zero.");
+
         if (format?.UnitsPerCase is <= 0)
             return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
 
@@ -351,6 +356,10 @@ public sealed class ImportLine : Entity<ImportLineId>
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
         if (string.IsNullOrWhiteSpace(newProductName))
             return Error.Custom("Intake.MissingProductName", "A new product needs a name.");
+
+        quantity = ProductStock.PostedQuantity(quantity);
+        if (quantity <= 0m)
+            return Error.Custom("Intake.InvalidQuantity", "Quantity must be greater than zero.");
 
         if (format?.UnitsPerCase is <= 0)
             return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");

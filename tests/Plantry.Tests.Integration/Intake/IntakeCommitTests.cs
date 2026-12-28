@@ -131,15 +131,20 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     }
 
     [Theory]
-    [InlineData(1, null)]
-    [InlineData(4, 995000)]
-    public async Task CommitPreservesPurchaseWhenUnitPriceMayExceedStorage(int millionths, int? expectedUnitPrice)
+    [InlineData(10, 1, null)]
+    [InlineData(40, 4, 995000)]
+    [InlineData(36, 4, 995000)]
+    [InlineData(5, 1, null)]
+    public async Task CommitPreservesPurchaseWhenUnitPriceMayExceedStorage(
+        int requestedTenMillionths, int postedMillionths, int? expectedUnitPrice)
     {
-        var quantity = millionths / 1_000_000m;
+        var quantity = postedMillionths / 1_000_000m;
         var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
         var line = session.AddLine(1, "FLOUR", SuggestedConfidence.High, null);
         session.MarkReady("Superstore", Clock.UtcNow);
-        line.Confirm(_productId.Value, null, quantity, _gramsId.Value, _locationId, null, 3.98m);
+        var requested = requestedTenMillionths / 10_000_000m;
+        Assert.True(line.Confirm(_productId.Value, null, requested, _gramsId.Value, _locationId, null, 3.98m).IsSuccess);
+        Assert.Equal(quantity, line.Quantity);
         await using var db = NewIntakeDb();
         db.ImportSessions.Add(session);
         await db.SaveChangesAsync();

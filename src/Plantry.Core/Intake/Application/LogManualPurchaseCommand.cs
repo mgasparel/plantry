@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Plantry.Intake.Domain;
+using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
@@ -212,7 +213,7 @@ public sealed class LogManualPurchaseCommand(
             var line = lines[i];
             var lineNo = i + 1;
 
-            if (line.Quantity <= 0m)
+            if (ProductStock.PostedQuantity(line.Quantity) <= 0m)
                 return Error.Custom("Intake.InvalidQuantity", $"Line {lineNo}: quantity must be greater than zero.");
             if (line.Price is < 0m)
                 return Error.Custom("Intake.InvalidPrice", $"Line {lineNo}: price can't be negative.");

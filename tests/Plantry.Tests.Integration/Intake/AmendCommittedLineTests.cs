@@ -249,16 +249,20 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(1, null)]
-    [InlineData(4, 995000)]
-    public async Task AmendmentPreservesPurchaseWhenUnitPriceMayExceedStorage(int millionths, int? expectedUnitPrice)
+    [InlineData(10, 1, null)]
+    [InlineData(40, 4, 995000)]
+    [InlineData(36, 4, 995000)]
+    public async Task AmendmentPreservesPurchaseWhenUnitPriceMayExceedStorage(
+        int requestedTenMillionths, int postedMillionths, int? expectedUnitPrice)
     {
         var tenant = new TestTenant(_household.Value);
         var (_, lineId, originalId) = await CommitOneLine(
             tenant, "ONIONS YELLOW 1 LB", _onionsId.Value, 1m, _lbUnitId.Value, price: 3.98m);
-        var quantity = millionths / 1_000_000m;
+        var requested = requestedTenMillionths / 10_000_000m;
+        var quantity = postedMillionths / 1_000_000m;
 
-        Assert.True((await RunAmend(tenant, lineId, quantity)).IsSuccess);
+        Assert.True((await RunAmend(tenant, lineId, requested)).IsSuccess);
+        Assert.True((await RunAmend(tenant, lineId, requested)).IsSuccess);
 
         await using var db = NewIntakeDb();
         var stock = await db.ProductStocks.Include(p => p.Entries).Include(p => p.Journal).SingleAsync();
@@ -285,6 +289,24 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(1m, line.Quantity);
         Assert.Equal(quantity, line.AmendedQuantity);
         Assert.Equal(live.Id.Value, line.PriceObservationId);
+    }
+
+    [Fact]
+    public async Task AmendmentRejectsQuantitiesThatCannotPostPositiveStock()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var (_, lineId, originalId) = await CommitOneLine(
+            tenant, "ONIONS YELLOW 1 LB", _onionsId.Value, 1m, _lbUnitId.Value, price: 3.98m);
+
+        foreach (var invalid in new[] { -1m, 0m, 0.0000004m })
+            Assert.Equal("Inventory.InvalidAmendQuantity", (await RunAmend(tenant, lineId, invalid)).Error.Code);
+
+        await using var db = NewIntakeDb();
+        var stock = await db.ProductStocks.Include(p => p.Entries).Include(p => p.Journal).SingleAsync();
+        Assert.Equal(1m, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(StockReason.Purchase, Assert.Single(stock.Journal).Reason);
+        Assert.Equal(originalId, (await db.PriceObservations.SingleAsync()).Id.Value);
+        Assert.Null((await db.ImportLines.SingleAsync()).AmendedQuantity);
     }
 
     [Fact(DisplayName = "Worked example (spec §3): 1 lb -> 3 lb -> 2.5 lb chains Amendment rows and supersedes price each time")]

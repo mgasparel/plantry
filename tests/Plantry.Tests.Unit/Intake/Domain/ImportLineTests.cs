@@ -173,6 +173,23 @@ public sealed class ImportLineTests
         Assert.Null(line.SkuId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConfirmationUsesThePostedQuantityForExistingAndNewProducts(bool isNew)
+    {
+        var line = MakeLine();
+        Result Confirm(decimal quantity) => isNew
+            ? line.ConfirmAsNew("Milk", null, quantity, UnitId, LocationId, null, 3.98m)
+            : line.Confirm(ProductId, null, quantity, UnitId, LocationId, null, 3.98m);
+
+        Assert.Equal("Intake.InvalidQuantity", Confirm(0.0000004m).Error.Code);
+        Assert.Equal(LineStatus.Pending, line.Status);
+        Assert.Null(line.Quantity);
+        Assert.True(Confirm(0.0000036m).IsSuccess);
+        Assert.Equal(0.000004m, line.Quantity);
+    }
+
     [Fact]
     public void Confirm_Fails_When_Line_Is_Dismissed()
     {
