@@ -37,6 +37,8 @@ public sealed record ConsumeOutcome(
     Guid RequestUnitId,
     IReadOnlyList<MarkOpenedOutcome> AutoOpened)
 {
+    /// <summary>Total posted deductions converted back to the request unit.</summary>
+    public decimal AppliedAmount { get; init; }
     public bool HasShortfall => ShortfallAmount > 0m;
     public bool ReplayedDeduction { get; init; }
     public bool ConsumedStock => Deductions.Count != 0 || ReplayedDeduction;

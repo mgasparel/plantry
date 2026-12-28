@@ -195,7 +195,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         decimal amount, Guid unitId, StockReason reason, IQuantityConverter converter,
         Guid userId, IClock clock, Guid? sourceRef = null, StockSourceType? sourceType = null,
         StockEntryId? targetEntry = null, Guid? sourceLineRef = null, Guid? locationId = null,
-        int? dueDaysAfterOpening = null)
+        int? dueDaysAfterOpening = null, bool reconcileCount = false)
     {
         if (amount <= 0m)
             return Error.Custom("Inventory.InvalidConsumeAmount", "Consume amount must be positive.");
@@ -241,6 +241,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
                 return new ConsumeOutcome([], recomputedShortfall, unitId, [])
                 {
                     ReplayedDeduction = priorRows.Any(row => row.Delta < 0m),
+                    AppliedAmount = satisfied,
                 };
             }
         }
@@ -268,7 +269,15 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             if (neededInLot.IsFailure) return neededInLot.Error;
 
             var coversRequest = lot.Quantity >= neededInLot.Value;
-            var takeInLot = coversRequest ? PostedQuantity(neededInLot.Value) : lot.Quantity;
+            var takeInLot = lot.Quantity;
+            if (coversRequest)
+            {
+                // Count reconciliation sets the remaining balance. At a midpoint
+                // rounding the deduction instead would reverse the next count.
+                takeInLot = reconcileCount
+                    ? lot.Quantity - PostedQuantity(lot.Quantity - neededInLot.Value)
+                    : PostedQuantity(neededInLot.Value);
+            }
             if (takeInLot == 0m)
             {
                 remaining = 0m;
@@ -312,7 +321,10 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         if (plan.Count > 0) UpdatedAt = now;
 
         var shortfall = remaining > 0m ? remaining : 0m;
-        return new ConsumeOutcome(deductions, shortfall, unitId, autoOpened);
+        return new ConsumeOutcome(deductions, shortfall, unitId, autoOpened)
+        {
+            AppliedAmount = plan.Sum(item => item.TakeInRequestUnit),
+        };
     }
 
     /// <summary>
@@ -375,23 +387,6 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         lot.SetExpiry(expiryDate, clock);
         UpdatedAt = clock.UtcNow;
         return new SetLotExpiryOutcome(lot.Id, lot.ExpiryDate);
-    }
-
-    /// <summary>
-    /// The DM-11 opening clamp (plantry-1le6 rule 2) shared by <see cref="MarkOpened"/> and
-    /// <see cref="Consume"/>'s auto-open step: opening never <b>extends</b> a printed date — the new
-    /// expiry is <c>min(existingExpiry, today + dueDaysAfterOpening)</c>, deliberately the opposite of
-    /// freezing's replace-outright rule (plantry-6owm), because "use within N days of opening" can
-    /// never push a date later than what's already printed. A null <paramref name="existingExpiry"/>
-    /// takes the candidate outright (nothing to clamp against). A null
-    /// <paramref name="dueDaysAfterOpening"/> (rule 4 — no default configured anywhere) leaves
-    /// <paramref name="existingExpiry"/> untouched.
-    /// </summary>
-    private static DateOnly? ApplyOpeningClamp(DateOnly? existingExpiry, DateOnly today, int? dueDaysAfterOpening)
-    {
-        if (dueDaysAfterOpening is not { } days) return existingExpiry;
-        var candidate = today.AddDays(days);
-        return existingExpiry is { } existing && existing < candidate ? existing : candidate;
     }
 
     /// <summary>

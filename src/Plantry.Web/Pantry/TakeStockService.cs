@@ -123,7 +123,8 @@ public sealed class TakeStockService(
     VoidDeferredUnitGapLines voidDeferredUnitGaps,
     ILogger<TakeStockService> logger,
     ILogger<SaveLotAdjustmentsCommand> saveLotsLogger,
-    ILogger<AddCountedItemCommand> addCountedItemLogger)
+    ILogger<AddCountedItemCommand> addCountedItemLogger,
+    ILogger<RecordCountCommand> countLogger)
 {
     private const string UnresolvableConversionCode = "Catalog.UnresolvableConversion";
 
@@ -281,7 +282,7 @@ public sealed class TakeStockService(
         var anyCountRecorded = false;
         if (validItems.Count > 0)
         {
-            var cmd = new SaveCountsCommand(validItems, userId, stocks, conversions, clock, tenant);
+            var cmd = new SaveCountsCommand(validItems, userId, stocks, conversions, clock, tenant, countLogger);
             var result = await cmd.ExecuteAsync(ct);
 
             if (result.IsFailure)
@@ -531,7 +532,7 @@ public sealed class TakeStockService(
                 defaultLocationId: input.DefaultLocationId,
                 expiryDate: input.ExpiryDate,
                 conversionFactor: input.ConversionFactor,
-                logger: addCountedItemLogger);
+                logger: addCountedItemLogger, countLogger: countLogger);
             result = await cmd.ExecuteAsync(ct);
         }
 
@@ -649,7 +650,8 @@ public sealed class TakeStockService(
                         stocks,
                         conversions,
                         clock,
-                        tenant);
+                        tenant,
+                        logger: countLogger);
 
                     var countResult = await cmd.ExecuteAsync(ct);
                     if (countResult.IsFailure)
@@ -745,7 +747,7 @@ public sealed class TakeStockService(
             var countCmd = new RecordCountCommand(
                 productId, locationId, countedValue, countUnit,
                 StockReason.Correction, userId, stocks, conversions, clock, tenant,
-                expiryDate: expiryDate);
+                expiryDate: expiryDate, logger: countLogger);
 
             var countResult = await countCmd.ExecuteAsync(ct);
             if (countResult.IsFailure)
