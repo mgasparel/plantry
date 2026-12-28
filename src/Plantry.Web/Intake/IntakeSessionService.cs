@@ -25,7 +25,8 @@ public sealed record SessionLineView(
     decimal? AmendedQuantity = null,
     string? AmendedQuantityDisplay = null,
     DateTimeOffset? AmendedAt = null,
-    decimal? Price = null);
+    decimal? Price = null,
+    bool AssociationFlagged = false);
 
 public sealed record IntakeSessionView(
     Guid Id, string SourceType, string? MerchantText, DateOnly ResolvedPurchaseDate, DateTimeOffset ScannedAtLocal,
@@ -46,6 +47,33 @@ public sealed class IntakeSessionService(
 {
     public CommittedSessionDetail Detail { get; private set; } = null!;
     public ImportStatus? Status { get; private set; }
+
+    public async Task<Result> FlagAssociationAsync(Guid id, Guid lineId, CancellationToken ct)
+    {
+        Result Reject(Error error)
+        {
+            logger.LogWarning("Association flag rejected session {SessionId} line {LineId}. Error: {ErrorCode}.",
+                id, lineId, error.Code);
+            return error;
+        }
+
+        if (tenant.HouseholdId is not { } household)
+            return Reject(Error.Unauthorized);
+        var session = await sessions.FindAsync(ImportSessionId.From(id), ct);
+        if (session is null || session.HouseholdId.Value != household)
+            return Reject(Error.NotFound);
+        if (session.Status != ImportStatus.Committed)
+            return Reject(Error.Custom("Intake.SessionNotCommitted", "Only committed purchases can be flagged."));
+        var line = session.Lines.SingleOrDefault(l => l.Id.Value == lineId);
+        if (line is null)
+            return Reject(Error.NotFound);
+        var result = line.FlagAssociation();
+        if (result.IsFailure)
+            return Reject(result.Error);
+        await sessions.SaveChangesAsync(ct);
+        logger.LogInformation("Flagged association for session {SessionId} line {LineId}.", id, lineId);
+        return Result.Success();
+    }
 
     private static string CommitRecency(DateTimeOffset? committed, DateOnly purchase, IClock clock)
     {
@@ -154,7 +182,8 @@ public sealed class IntakeSessionService(
             AmendedQuantityDisplay: line is { AmendedQuantity: { } amended, UnitId: { } uid }
                 ? $"{amended:0.###} {ResolveUnitCode(uid, unitCodesById)}" : null,
             AmendedAt: line.AmendedAt,
-            Price: line.Price);
+            Price: line.Price,
+            AssociationFlagged: line.AssociationFlagged);
     }
 
     private static string ResolveUnitCode(Guid unitId, IReadOnlyDictionary<Guid, string> unitCodesById) =>

@@ -166,6 +166,10 @@ public sealed class IntakeUploadServiceStatsTests
     /// </summary>
     private sealed class SeededSessionRepository(params ImportSession[] sessions) : IImportSessionRepository
     {
+        public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+            HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
         private readonly List<ImportSession> _sessions = [.. sessions];
 
         public Task<List<ImportSession>> ListInMonthWindowAsync(

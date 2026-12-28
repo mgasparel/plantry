@@ -14,7 +14,7 @@ import {
 } from '../deals/dealDeckLogic';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
 import { complete, LineFields, StoreField, type StoreSelection } from './IntakeFields';
-import { draftFor, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
+import { differsFromBaseline, draftFor, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
 type Transition = 'dismiss' | 'restore' | 'reopen';
@@ -102,9 +102,14 @@ function LineSummary({ row, data }: { row: ReviewRow; data: Review }) {
     <span className={styles.summary}>
       <strong>{line.newProductName || prefill.productName || line.receiptText}</strong>
       <span>
+        {row.estimate && !row.quantityEntered && Number(row.estimate.eachCount) === Number(prefill.quantity) && '≈ '}
         {prefill.quantity} {unit?.code} ·{' '}
         {money(line.price ?? line.suggestedPrice, data.currencySymbol)}
       </span>
+      {!row.quantityEntered && row.estimate?.source === 'PurchaseHistory' && (
+        <span>Based on {row.estimate.purchases} {row.estimate.purchases === 1 ? 'purchase' : 'purchases'}</span>
+      )}
+      {!row.quantityEntered && row.estimate?.source === 'ConfirmedConversion' && <span>Confirmed conversion</span>}
       {line.expiryDate && <span>Expires {line.expiryDate}</span>}
       {pct > 0 && (
         <Badge tone={delta < 0 ? 'success' : 'warning'}>
@@ -161,7 +166,8 @@ function ReviewWorkspace({ data }: { data: Review }) {
     mutationFn: async (action: Action) => {
       switch (action.kind) {
         case 'save':
-          await intakeApi.save(id, action.lineId, action.draft);
+          const { estimate, quantityBaseline, ...edit } = action.draft;
+          await intakeApi.save(id, action.lineId, edit);
           break;
         case 'transition':
           await intakeApi.transition(id, action.lineId, action.action);
@@ -228,8 +234,46 @@ function ReviewWorkspace({ data }: { data: Review }) {
   const transition = (lineId: string, action: Transition) =>
     send({ kind: 'transition', lineId, action });
   const draft = (row: ReviewRow) => drafts[row.line.lineId] ?? draftFor(row);
-  const change = (row: ReviewRow, next: Draft) =>
-    setDrafts((prev) => ({ ...prev, [row.line.lineId]: next }));
+  const preview = useMutation({
+    mutationFn: ({ lineId, productId }: { lineId: string; productId: string }) =>
+      intakeApi.countPreview(id, lineId, productId),
+    onSuccess: (result, { lineId, productId }) => {
+      setDrafts((prev) => {
+        const current = prev[lineId];
+        if (!current || current.productId !== productId) return prev;
+        const quantityBaseline = { quantity: result.quantity ?? '', unitId: result.unitId };
+        const next = {
+          ...current,
+          basisToken: result.basisToken,
+          estimate: result.estimate,
+          quantityBaseline,
+          ...(current.quantityEntered ? {} : quantityBaseline),
+        };
+        next.quantityEntered = current.quantityEntered && differsFromBaseline(next);
+        return { ...prev, [lineId]: next };
+      });
+    },
+  });
+  const change = (row: ReviewRow, next: Draft) => {
+    const lineId = row.line.lineId;
+    const previous = draft(row);
+    const changedMatch =
+      previous.productId !== next.productId || previous.stagedProductId !== next.stagedProductId;
+    if (row.measured && changedMatch) {
+      const deliberate = Number(previous.quantity) > 0 &&
+        (previous.quantityEntered || previous.quantityBaseline?.deliberate);
+      next = {
+        ...next,
+        estimate: null,
+        basisToken: null,
+        quantityBaseline: undefined,
+        quantityEntered: deliberate ?? false,
+        ...(deliberate ? {} : { quantity: '', unitId: next.newProductDefaultUnitId ?? '' }),
+      };
+      if (next.productId) preview.mutate({ lineId, productId: next.productId });
+    }
+    setDrafts((prev) => ({ ...prev, [lineId]: next }));
+  };
   const skip = () => setDeck(applySkip(order, stack));
   const back = () => setDeck(applyBack(order, stack));
   const jump = (row: ReviewRow) => {
@@ -301,13 +345,14 @@ function ReviewWorkspace({ data }: { data: Review }) {
 
   function editor(row: ReviewRow, editing: boolean) {
     const current = draft(row);
+    const loadingCount = preview.isPending && preview.variables.lineId === row.line.lineId;
     return (
       <form
         ref={editing ? undefined : form}
         className={styles.stack}
         onSubmit={(e) => {
           e.preventDefault();
-          if (complete(current)) send({ kind: 'save', lineId: row.line.lineId, draft: current });
+          if (!loadingCount && complete(current)) send({ kind: 'save', lineId: row.line.lineId, draft: current });
         }}
       >
         <LineFields
@@ -317,8 +362,9 @@ function ReviewWorkspace({ data }: { data: Review }) {
           draft={current}
           onChange={(next) => change(row, next)}
         />
+        {preview.variables?.lineId === row.line.lineId && <Alert error={preview.error} />}
         <div className={styles.actions}>
-          <button className={primary} disabled={!complete(current) || busy}>
+          <button className={primary} disabled={!complete(current) || busy || loadingCount}>
             {editing ? 'Save changes' : 'Confirm'}
           </button>
           <button

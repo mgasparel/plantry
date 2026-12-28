@@ -464,6 +464,10 @@ internal sealed class MetricsTestTenantContext(Guid? householdId) : ITenantConte
 
 internal sealed class MetricsTestIntakeSessionRepository : IImportSessionRepository
 {
+    public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
     public List<ImportSession> Sessions { get; } = [];
 
     public Task<ImportSession?> FindAsync(ImportSessionId id, CancellationToken ct = default) =>

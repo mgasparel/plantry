@@ -277,7 +277,23 @@ public sealed class ReviewPrefillTests
 
     private static (Guid? ProductId, string? ProductName, decimal? Qty, Guid? UnitId, Guid? LocationId, decimal? Price, DateOnly? Expiry) ComputeEst(ReviewLineView line) =>
         ReviewPrefill.ComputePrefill(line, EstUnitIdByCode, EstProductNameById, EstProductDefaultLocationById,
-            EstProductDefaultUnitById, new Dictionary<Guid, int?> { [BananasId] = null }, Today);
+            EstProductDefaultUnitById, new Dictionary<Guid, int?> { [BananasId] = null }, Today,
+            new HashSet<Guid> { EachId });
+
+    [Fact]
+    public void Mass_default_keeps_the_receipt_weight_when_the_model_also_guesses_a_count()
+    {
+        var kg = Guid.NewGuid();
+        var reference = new ReviewReferenceData(
+            [new ReviewProductOption(BananasId, "Bananas", "kg", kg, FridgeId, [])],
+            [new ReviewUnitOption(kg, "kg", "Kilogram", ReviewUnitDimension.Mass)], [], [], []);
+        var line = Line(LineStatus.Pending, suggestedProductId: BananasId,
+            suggestedQuantity: 1.5m, suggestedUnitLabel: "kg", receiptWeight: 1.5m,
+            receiptWeightUnitLabel: "kg", estimatedEachCount: 8m, estimatedEachConfidence: SuggestedConfidence.High);
+        var shown = ReviewPrefill.ComputePrefill(line, ReviewPrefill.BuildLookups(reference), Today);
+        Assert.Equal(1.5m, shown.Qty);
+        Assert.Equal(kg, shown.UnitId);
+    }
 
     [Fact]
     public void High_confidence_each_estimate_prefills_the_count_in_the_each_unit()

@@ -23,6 +23,7 @@ public sealed class IntakeLineEdit
     public Guid? StagedProductId { get; set; }
     public decimal? Quantity { get; set; }
     public bool QuantityEntered { get; set; }
+    public string? BasisToken { get; set; }
     public Guid? UnitId { get; set; }
     public Guid? LocationId { get; set; }
     public DateOnly? ExpiryDate { get; set; }
@@ -87,6 +88,42 @@ public sealed class IntakeReviewService(
 
         Session = result.Value;
         return Result.Success();
+    }
+
+    public async Task<Result<CountPreview>> PreviewCountAsync(Guid id, Guid lineId, Guid productId, CancellationToken ct)
+    {
+        Result<CountPreview> Reject(Error error)
+        {
+            resolveLogger.LogWarning("Count preview rejected session {SessionId} line {LineId}. Error: {ErrorCode}.",
+                id, lineId, error.Code);
+            return error;
+        }
+
+        var loaded = await LoadAsync(id, ct);
+        if (loaded.IsFailure)
+            return Reject(loaded.Error);
+        if (Session.Status != ImportStatus.Ready)
+            return Reject(Error.Custom("Intake.SessionNotReady", "This session is no longer awaiting review."));
+        var line = Session.Lines.SingleOrDefault(l => l.LineId == lineId);
+        var product = Session.ReferenceData.Products.SingleOrDefault(p => p.Id == productId);
+        if (line is null || product is null || line.Status is not (LineStatus.Pending or LineStatus.Confirmed)
+            || line.ReceiptWeight is not { } mass || line.ReceiptWeightUnitLabel is not { } label)
+            return Reject(Error.NotFound);
+
+        var suggestion = line.CountSuggestion;
+        if (productId != (line.ProductId ?? line.SuggestedProductId))
+        {
+            var sale = new MeasuredSale(lineId, productId, mass, label, null);
+            var suggestions = await sessions.SuggestCountsAsync(HouseholdId.From(tenant.HouseholdId!.Value), [sale], ct);
+            suggestion = suggestions.GetValueOrDefault(lineId);
+        }
+        if (suggestion is not null)
+            return new CountPreview(suggestion.Count, suggestion.UnitId,
+                IntakeReviewHydrationBuilder.EstimateFor(line, suggestion), suggestion.BasisToken(lineId));
+        var units = new ReviewReferenceLookup(Session.ReferenceData);
+        return units.TryResolveWeightUnit(label, out var unitId)
+            ? new CountPreview(mass, unitId, null)
+            : new CountPreview(null, product.DefaultUnitId, null);
     }
 
     public async Task<Result<SessionHydration>> GetAsync(Guid id, CancellationToken ct)
@@ -267,7 +304,8 @@ public sealed class IntakeReviewService(
                 edit.ProductId!.Value, skuId: edit.SkuId,
                 quantity, unitId, locationId,
                 edit.ExpiryDate, edit.Price,
-                sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered).ExecuteAsync(ct);
+                sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered,
+                basisToken: edit.BasisToken).ExecuteAsync(ct);
         }
 
         if (result.IsFailure)

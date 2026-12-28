@@ -25,7 +25,8 @@ public sealed class ResolveLineCommand(
     IImportSessionRepository sessions,
     ITenantContext tenant,
     ILogger<ResolveLineCommand>? logger = null,
-    bool quantityEntered = false)
+    bool quantityEntered = false,
+    string? basisToken = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -51,6 +52,26 @@ public sealed class ResolveLineCommand(
             return Error.NotFound;
         }
 
+        if (line.Status is LineStatus.Pending or LineStatus.Confirmed
+            && line.ReceiptWeight is { } mass && line.ReceiptWeightUnitLabel is { } label
+            && productId != (line.ProductId ?? line.SuggestedProductId))
+        {
+            // Only a product change can refresh this line. Validate an untouched rematch against
+            // the server's proposal rather than accepting a client-supplied source or basis.
+            var sale = new MeasuredSale(line.Id.Value, productId, mass, label, null);
+            var suggestions = await sessions.SuggestCountsAsync(session.HouseholdId, [sale], ct);
+            var suggestion = suggestions.GetValueOrDefault(line.Id.Value);
+            if (suggestion?.BasisToken(line.Id.Value) != basisToken ||
+                !quantityEntered && suggestion is not null
+                    && (suggestion.Count != quantity || suggestion.UnitId != unitId))
+            {
+                var error = Error.Custom("Intake.SuggestionChanged", "The estimate changed. Choose the product again to review it.");
+                logger?.LogWarning("ResolveLine rejected session {SessionId} line {LineId}. Error: {ErrorCode}.",
+                    sessionId.Value, lineId.Value, error.Code);
+                return error;
+            }
+            line.SaveCountSuggestion(suggestion);
+        }
         var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price, quantityEntered);
         if (resolve.IsFailure)
         {

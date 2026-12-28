@@ -46,6 +46,8 @@ public sealed record ReviewLineView(
 {
     public Guid? NewProductDefaultUnitId { get; init; }
     public Guid? NewProductDefaultLocationId { get; init; }
+    public MeasuredCount? CountSuggestion { get; init; }
+    public bool? QuantityEntered { get; init; }
 
     /// <summary>
     /// Projects a domain <see cref="ImportLine"/> onto its read view — the single mapping point shared by
@@ -91,7 +93,9 @@ public sealed record ReviewLineView(
             l.StagedProductId)
         {
             NewProductDefaultUnitId = l.NewProductDefaultUnitId,
-            NewProductDefaultLocationId = l.NewProductDefaultLocationId
+            NewProductDefaultLocationId = l.NewProductDefaultLocationId,
+            CountSuggestion = l.CountSuggestion,
+            QuantityEntered = l.QuantityEntered
         };
     }
 }

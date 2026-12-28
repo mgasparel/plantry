@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { intakeApi, type Review, type ReviewRow } from '../../api/slice6';
 import { IntakeManualPage } from './IntakeManualPage';
+import { IntakeSessionPage } from './IntakeHistory';
 import { IntakeReviewPage } from './IntakeReviewPage';
 import { IntakeUploadPage } from './IntakeUploadPage';
 import { draftFor, selectProduct, selectStaged, section } from './intakeReviewLogic';
@@ -154,6 +155,100 @@ describe('Intake', () => {
     expect(save.mock.calls[0]![2].quantityEntered).not.toBe(true);
   });
 
+  it('shows why a count was suggested and keeps a price-only edit separate', async () => {
+    const measured: ReviewRow = {
+      ...row,
+      measured: true,
+      prefill: { ...row.prefill, quantity: 8 },
+      estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 8, confidence: 'High', source: 'PurchaseHistory', purchases: 3 },
+    };
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({ ...review, lines: [measured] });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    expect(await screen.findByText('Based on 3 purchases')).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]![2]).toMatchObject({ quantity: 8, price: '4' });
+    expect(save.mock.calls[0]![2].quantityEntered).not.toBe(true);
+  });
+
+  it.each([
+    { code: 'pk', unitId: 'packs', source: 'PurchaseHistory' },
+    { code: 'dozen', unitId: 'dozens', source: 'ConfirmedConversion' },
+    { code: 'ea', unitId: 'pieces', source: 'Ai' },
+    { code: 'pk', unitId: undefined, source: undefined },
+  ])('shows the original $code estimate unit after a draft unit change', async ({ code, unitId, source }) => {
+    const stockUnit = unitId ?? 'packs';
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({
+      ...review,
+      products: [{
+        id: 'fruit', name: 'Fruit', skus: [],
+        defaults: { unitId: stockUnit, locationId: 'fridge', expiry: null },
+      }],
+      units: [
+        { id: stockUnit, code, name: 'Stock unit' },
+        { id: 'kg', code: 'kg', name: 'Kilogram' },
+      ],
+      lines: [{
+        ...row,
+        measured: true,
+        requiresIndividualReview: true,
+        prefill: { ...row.prefill, productId: 'fruit', productName: 'Fruit', quantity: 3, unitId: stockUnit },
+        estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 3, confidence: 'High', source, purchases: 2, unitId },
+      }],
+    });
+    display(<IntakeReviewPage />);
+    const hint = await screen.findByText(/1.5 kg ≈ 3/);
+    expect(hint).toHaveTextContent('1.5 kg ≈ 3 ' + code);
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'kg' } });
+    expect(hint).toHaveTextContent('1.5 kg ≈ 3 ' + code);
+    expect(hint).not.toHaveTextContent('3 each');
+  });
+
+  it('marks the history quantity as estimated without adding a second unit', async () => {
+    vi.spyOn(intakeApi, 'detail').mockResolvedValue({
+      id: 'test', sourceType: 'Receipt', merchantText: 'Shop', resolvedPurchaseDate: '2026-08-15',
+      scannedAtLocal: '2026-08-15T12:00:00Z', commitRecencyText: 'committed same day', scannedByName: 'Sam',
+      displayCurrency: 'USD', currencySymbol: '$', itemsAdded: 1, stockedValue: 4,
+      subtotal: null, tax: null, total: 4, receiptNumber: null, paymentDescriptor: null,
+      lines: [{
+        importLineId: 'one', lineNo: 1, receiptText: 'Fruit', productLabel: 'Fruit', productId: 'fruit',
+        productLinkKind: 'pantry', isNewProduct: false, hasEachEstimate: true,
+        quantityDisplay: '3 pk', priceDisplay: '$4.00', isDismissed: false, associationFlagged: false,
+      }],
+    });
+    display(<IntakeSessionPage />);
+    expect(await screen.findByText('Estimated')).toBeVisible();
+    expect(screen.getByText('Estimated').closest('td')).toHaveTextContent('3 pk');
+    expect(screen.queryByText(/≈ each/)).toBeNull();
+  });
+
+  it('requires individual review of an AI fallback and refreshes the estimate on rematch', async () => {
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({
+      ...review,
+      products: [...ref.products, { ...ref.products[0]!, name: 'Pears', id: 'pears' }],
+      lines: [{ ...row, measured: true, requiresIndividualReview: true,
+        estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 1, confidence: 'High', source: 'Ai' } }],
+    });
+    vi.spyOn(intakeApi, 'countPreview').mockResolvedValue({
+      quantity: 7, unitId: 'l', basisToken: 'preview-basis',
+      estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 7, confidence: 'Low', source: 'PurchaseHistory', purchases: 2 },
+    });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    expect(await screen.findByText(/AI estimate/)).toBeVisible();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByText('Change match'));
+    fireEvent.click(screen.getByRole('button', { name: 'Pears' }));
+    expect(await screen.findByText(/Based on 2 purchases/)).toBeVisible();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(7);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('test', 'one',
+      expect.objectContaining({ quantity: 7, basisToken: 'preview-basis' })));
+  });
+
   it('demotes a sure match for editing and uses the single-line route with the changed quantity', async () => {
     vi.spyOn(intakeApi, 'review').mockResolvedValue(review);
     const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Choose another unit'));
@@ -172,6 +267,66 @@ describe('Intake', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Choose another unit');
     expect(screen.getByLabelText('Quantity')).toHaveValue(3);
     expect(screen.getByText('Finish receipt')).toBeDisabled();
+  });
+
+  it.each([
+    { name: 'requires a new count', entered: 8, preview: null, expected: null, deliberate: false },
+    { name: 'uses a new estimate', entered: 8, preview: 6, expected: 6, deliberate: false },
+    { name: 'keeps a real edit', entered: 7, preview: 6, expected: 7, deliberate: true },
+    { name: 'keeps a saved count', entered: 8, preview: null, expected: 8, deliberate: true, saved: true },
+  ])('after a measured rematch, $name', async ({ entered, preview, expected, deliberate, saved }) => {
+    const defaults = { unitId: 'ea', locationId: 'fridge', expiry: null };
+    const estimate = { weight: 1.5, weightUnit: 'kg', eachCount: 8, confidence: 'High', source: 'PurchaseHistory', purchases: 3 };
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({
+      ...review,
+      units: [{ id: 'ea', name: 'Each', code: 'ea' }],
+      products: [
+        { name: 'Bananas', id: 'bananas', defaults, skus: [] },
+        { name: 'Pears', id: 'pears', defaults, skus: [] },
+      ],
+      lines: [{
+        ...row,
+        measured: true,
+        quantityEntered: saved,
+        line: { ...row.line, receiptText: 'Fruit', confidence: 'Low' },
+        prefill: { ...row.prefill, productId: 'bananas', productName: 'Bananas', unitId: 'ea', quantity: 8 },
+        estimate: saved ? null : estimate,
+      }],
+    });
+    vi.spyOn(intakeApi, 'countPreview').mockResolvedValue({
+      quantity: preview, unitId: 'ea', basisToken: 'new-basis',
+      estimate: preview === null ? null : { ...estimate, eachCount: preview },
+    });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    const quantity = await screen.findByLabelText('Quantity');
+    fireEvent.change(quantity, { target: { value: '7' } });
+    if (entered === 8) fireEvent.change(quantity, { target: { value: '8.0' } });
+    fireEvent.click(screen.getByText('Change match'));
+    fireEvent.click(screen.getByRole('button', { name: 'Pears' }));
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    if (expected === null) {
+      await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveValue('ea'));
+      expect(quantity).toHaveValue(null);
+      expect(confirm).toBeDisabled();
+      fireEvent.change(quantity, { target: { value: '8' } });
+      expect(confirm).toBeEnabled();
+    } else {
+      await waitFor(() => expect(confirm).toBeEnabled());
+      expect(quantity).toHaveValue(expected);
+      if (!deliberate) {
+        // The new estimate becomes the baseline for further unsaved changes.
+        fireEvent.change(quantity, { target: { value: '7' } });
+        fireEvent.change(quantity, { target: { value: String(expected) } });
+      }
+    }
+    fireEvent.click(confirm);
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const edit = save.mock.calls[0]![2];
+    expect(edit).toMatchObject({ productId: 'pears', basisToken: 'new-basis' });
+    expect(Number(edit.quantity)).toBe(expected ?? 8);
+    expect(Boolean(edit.quantityEntered)).toBe(expected === null || deliberate);
+    expect(edit).not.toHaveProperty('quantityBaseline');
   });
 
   it.each(['catalog', 'staged'])(

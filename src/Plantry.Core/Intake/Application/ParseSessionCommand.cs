@@ -78,6 +78,18 @@ public sealed class ParseSessionCommand(
                 receiptWeight, receiptWeightUnitLabel, estimatedEachCount, estimatedEachConfidence);
         }
 
+        var sales = session.Lines
+            .Where(line => line.ReceiptWeight.HasValue && line.SuggestedProductId.HasValue)
+            .Select(line => new MeasuredSale(line.Id.Value, line.SuggestedProductId!.Value,
+                line.ReceiptWeight!.Value, line.ReceiptWeightUnitLabel!, line.EstimatedEachCount))
+            .ToList();
+        if (sales.Count > 0)
+        {
+            var suggestions = await sessions.SuggestCountsAsync(household, sales, ct);
+            foreach (var line in session.Lines)
+                line.SaveCountSuggestion(suggestions.GetValueOrDefault(line.Id.Value));
+        }
+
         session.MarkReady(parse.MerchantText, clock.UtcNow, parse.Metadata);
         await sessions.SaveChangesAsync(ct);
         logger?.LogInformation(

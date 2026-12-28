@@ -33,6 +33,12 @@ export const intakeApi = {
   detail: (id: string) => apiFetch<Schema['IntakeSessionView']>(session(id)),
   summary: (id: string) => apiFetch<Schema['IntakeSummary']>(session(id) + '/summary'),
   review: (id: string) => apiFetch<Review>(session(id) + '/review'),
+  countPreview: (id: string, lineId: string, productId: string) =>
+    apiFetch<Schema['CountPreview']>(
+      session(id) + '/lines/' + lineId + '/count-preview?productId=' + encodeURIComponent(productId),
+    ),
+  flagAssociation: (id: string, lineId: string) =>
+    apiFetch<void>(session(id) + '/lines/' + lineId + '/flag-association', { method: 'POST' }),
   header: (id: string, data: Schema['IntakeHeaderEdit']) =>
     apiFetch<Schema['SavedIntakeHeader']>(session(id) + '/header', json('PATCH', data)),
   save: (id: string, lineId: string, data: Schema['IntakeLineEdit']) =>

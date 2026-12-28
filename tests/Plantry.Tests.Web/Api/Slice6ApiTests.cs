@@ -95,6 +95,15 @@ public sealed class Slice6ApiTests
         using var other = factory.CreateClient();
         Authenticate(other, IntakeHistoryFixture.HouseholdBId);
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
+        var flagUrl = $"{url}/lines/{line.Id.Value}/flag-association";
+        other.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, other));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync(flagUrl, null)).StatusCode);
+        Assert.False(line.AssociationFlagged);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(flagUrl, null)).StatusCode);
+        var flagged = await client.GetFromJsonAsync<JsonElement>(url);
+        Assert.True(flagged.GetProperty("lines")[0].GetProperty("associationFlagged").GetBoolean());
+        Assert.Equal(3m, flagged.GetProperty("lines")[0].GetProperty("amendedQuantity").GetDecimal());
     }
 
     [Fact]

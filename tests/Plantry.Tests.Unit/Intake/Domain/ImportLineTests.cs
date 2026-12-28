@@ -48,6 +48,21 @@ public sealed class ImportLineTests
     }
 
     [Fact]
+    public void A_new_staged_identity_rechecks_quantity_provenance_even_for_the_same_number()
+    {
+        var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.NewGuid(), Clock);
+        var line = session.AddLine(1, "Fruit", SuggestedConfidence.High, null,
+            receiptWeight: 1.5m, receiptWeightUnitLabel: "kg");
+        line.ConfirmAsNew("Apples", null, null, 8m, UnitId, UnitId, LocationId, null, 5m, Guid.NewGuid());
+        Assert.False(line.QuantityEntered);
+        var pears = Guid.NewGuid();
+        line.ConfirmAsNew("Pears", null, null, 8m, UnitId, UnitId, LocationId, null, 5m, pears, quantityEntered: true);
+        Assert.True(line.QuantityEntered);
+        line.ConfirmAsNew("Pears", null, null, 8m, UnitId, UnitId, LocationId, null, 6m, pears);
+        Assert.True(line.QuantityEntered);
+    }
+
+    [Fact]
     public void Returning_to_the_same_prefilled_estimate_never_adds_evidence()
     {
         var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.CreateVersion7(), Clock);

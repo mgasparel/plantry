@@ -49,17 +49,33 @@ public sealed class ImportLine : Entity<ImportLineId>
     public Guid? ReceiptWeightUnitId { get; private set; }
 
     /// <summary>
-    /// The LLM's estimated each-count for this weight-priced, each-tracked line (~7 bananas). A derived,
-    /// re-derivable value — never a stored price input. Null unless the model produced an estimate.
+    /// The original AI estimate. A saved household suggestion takes priority during review.
     /// </summary>
     public decimal? EstimatedEachCount { get; private set; }
 
-    /// <summary>The model's confidence in <see cref="EstimatedEachCount"/>. High pre-fills the each-count
-    /// in the review drawer; Low merely suggests it. Null when there is no estimate.</summary>
+    /// <summary>The model's confidence in <see cref="EstimatedEachCount"/>. Null when there is no estimate.</summary>
     public SuggestedConfidence? EstimatedEachConfidence { get; private set; }
 
     /// <summary>True when this line carries a weight→each estimate the drawer should surface.</summary>
     public bool HasEachEstimate => EstimatedEachCount is not null && ReceiptWeight is not null;
+
+    public MeasuredCount? CountSuggestion { get; private set; }
+    public bool AssociationFlagged { get; private set; }
+    public bool CountCorrected { get; private set; }
+
+    internal void SaveCountSuggestion(MeasuredCount? suggestion)
+    {
+        if (ReceiptWeight is not null && Status is LineStatus.Pending or LineStatus.Confirmed)
+            CountSuggestion = suggestion;
+    }
+
+    public Result FlagAssociation()
+    {
+        if (Status != LineStatus.Committed)
+            return Error.Custom("Intake.LineNotCommitted", "Only committed purchases can be flagged.");
+        AssociationFlagged = true;
+        return Result.Success();
+    }
 
     /// <summary>
     /// AI-ranked alternative product candidates for ambiguous lines — stored once at parse time in
@@ -186,9 +202,12 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status == LineStatus.Committed)
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
 
+        var changedMatch = ProductId != productId;
+        if (CountSuggestion?.ProductId != productId)
+            CountSuggestion = null;
         ProductId = productId;
         SkuId = skuId;
-        SetReviewedQuantity(quantity, unitId, quantityEntered);
+        SetReviewedQuantity(quantity, unitId, quantityEntered, changedMatch);
         LocationId = locationId;
         ExpiryDate = expiryDate;
         Price = price;
@@ -223,6 +242,9 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (string.IsNullOrWhiteSpace(newProductName))
             return Error.Custom("Intake.MissingProductName", "A new product needs a name.");
 
+        var changedMatch = !IsNewProduct || StagedProductId != stagedProductId
+            || NewProductName != newProductName.Trim();
+        CountSuggestion = null;
         ProductId = null;
         SkuId = null;
         NewProductName = newProductName.Trim();
@@ -230,7 +252,7 @@ public sealed class ImportLine : Entity<ImportLineId>
         NewProductDefaultUnitId = defaultUnitId;
         NewProductDefaultLocationId = newProductDefaultLocationId;
         StagedProductId = stagedProductId;
-        SetReviewedQuantity(quantity, unitId, quantityEntered);
+        SetReviewedQuantity(quantity, unitId, quantityEntered, changedMatch);
         LocationId = locationId;
         ExpiryDate = expiryDate;
         Price = price;
@@ -238,13 +260,14 @@ public sealed class ImportLine : Entity<ImportLineId>
         return Result.Success();
     }
 
-    private void SetReviewedQuantity(decimal quantity, Guid unitId, bool entered)
+    private void SetReviewedQuantity(decimal quantity, Guid unitId, bool entered, bool changedMatch)
     {
         // Re-saving a location or price must not change how we learned the quantity.
-        if (ReceiptWeight is not null && (Quantity != quantity || UnitId != unitId))
+        if (ReceiptWeight is not null && (changedMatch || Quantity != quantity || UnitId != unitId))
         {
-            var acceptedEstimate = EstimatedEachConfidence == SuggestedConfidence.High
-                && SuggestedProductId is not null && EstimatedEachCount == quantity;
+            var acceptedEstimate = CountSuggestion is { } suggestion
+                ? suggestion.UnitId == unitId && suggestion.Count == quantity
+                : SuggestedProductId == ProductId && SuggestedProductId is not null && EstimatedEachCount == quantity;
             QuantityEntered = entered && !acceptedEstimate;
         }
         Quantity = quantity;
@@ -290,6 +313,8 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status != LineStatus.Confirmed)
             return Error.Custom("Intake.LineNotConfirmed", "Only a confirmed line can be reopened.");
 
+        if (CountSuggestion?.ProductId != SuggestedProductId)
+            CountSuggestion = null;
         ProductId = null;
         SkuId = null;
         Quantity = null;
@@ -340,6 +365,12 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (JournalId is null)
             return Error.Custom("Intake.LineNotFromIntakePurchase", "This line has no linked purchase to amend.");
 
+        if (ReceiptWeight is not null && ReceiptWeightUnitId != UnitId)
+        {
+            if (correctedQuantity == (AmendedQuantity ?? Quantity))
+                return Result.Success();
+            CountCorrected = true;
+        }
         AmendedQuantity = correctedQuantity;
         AmendedAt = amendedAt;
         if (newPriceObservationId is { } newId)

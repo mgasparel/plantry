@@ -18,6 +18,10 @@ namespace Plantry.Tests.Web.Infrastructure;
 public sealed class FakeImportSessionRepository(ITenantContext tenant, ImportSession session)
     : IImportSessionRepository
 {
+    public Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
+        HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, MeasuredCount>>(new Dictionary<Guid, MeasuredCount>());
+
     public Task<ImportSession?> FindAsync(ImportSessionId sessionId, CancellationToken ct = default)
     {
         // Tenant scoping: only visible to the owning household (matches RLS + EF query filter behaviour).

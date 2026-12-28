@@ -253,9 +253,10 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             var line = session.AddLine(1, "ORG BANANAS 1.34 lb", SuggestedConfidence.High, """{"x":1}""",
                 suggestedProductId: _bananasId.Value, suggestedQuantity: 1.34m, suggestedUnitLabel: "lb", suggestedPrice: 0.79m,
                 receiptWeight: 1.34m, receiptWeightUnitLabel: "lb",
-                estimatedEachCount: 7m, estimatedEachConfidence: SuggestedConfidence.High);
+                estimatedEachCount: 8m, estimatedEachConfidence: SuggestedConfidence.High);
             session.MarkReady("Superstore", Clock.UtcNow);
-            line.Confirm(_bananasId.Value, skuId: null, 7m, _eachUnitId.Value, _locationId, expiryDate: null, price: 0.79m);
+            line.Confirm(_bananasId.Value, skuId: null, 8m, _eachUnitId.Value, _locationId, expiryDate: null, price: 0.79m);
+            line.Confirm(_bananasId.Value, skuId: null, 8m, _eachUnitId.Value, _locationId, expiryDate: null, price: 0.85m);
             await intakeDb.ImportSessions.AddAsync(session);
             await intakeDb.SaveChangesAsync();
             sessionId = session.Id.Value;
@@ -279,16 +280,24 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             Assert.Equal(_lbUnitId.Value, obs.UnitId);
         }
 
-        // Amend the each-count 7 -> 9 (the committed, correctable quantity).
-        var amendResult = await RunAmend(tenant, lineId, 9m);
+        var sale = new MeasuredSale(Guid.NewGuid(), _bananasId.Value, 1.34m, "lb", null);
+        await using (var before = NewIntakeDb())
+        {
+            var suggestions = await new ImportSessionRepository(before).SuggestCountsAsync(_household, [sale], default);
+            Assert.Equal(CountSource.Required, suggestions[sale.LineId].Source);
+        }
+
+        // Correcting the accepted estimate supplies one observation, even on retry.
+        var amendResult = await RunAmend(tenant, lineId, 7m);
         Assert.True(amendResult.IsSuccess);
+        Assert.True((await RunAmend(tenant, lineId, 7m)).IsSuccess);
 
         await using (var verifyInventory = NewInventoryDb())
         {
             var stock = await verifyInventory.ProductStocks
                 .Include(p => p.Journal).Include(p => p.Entries)
                 .SingleAsync(p => p.ProductId == _bananasId.Value);
-            Assert.Equal(9m, Assert.Single(stock.Entries).Quantity); // stock DOES amend the each-count
+            Assert.Equal(7m, Assert.Single(stock.Entries).Quantity); // stock DOES amend the each-count
             Assert.Single(stock.Journal, j => j.Reason == StockReason.Amendment);
         }
 
@@ -299,14 +308,17 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             Assert.Null(obs.SupersededById);
             Assert.Equal(1.34m, obs.Quantity);
             Assert.Equal(_lbUnitId.Value, obs.UnitId);
-            Assert.Equal(0.79m, obs.Price);
+            Assert.Equal(0.85m, obs.Price);
         }
 
         await using (var verifyIntake = NewIntakeDb())
         {
             var line = await verifyIntake.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(lineId));
-            Assert.Equal(9m, line.AmendedQuantity);
+            Assert.Equal(7m, line.AmendedQuantity);
             Assert.Equal(priceObservationId, line.PriceObservationId); // untouched (A8)
+            var suggestions = await new ImportSessionRepository(verifyIntake).SuggestCountsAsync(_household, [sale], default);
+            Assert.Equal(new MeasuredCount(_bananasId.Value, _eachUnitId.Value, CountSource.PurchaseHistory,
+                7m, 1.34m, 7m, 1), suggestions[sale.LineId]);
         }
     }
 

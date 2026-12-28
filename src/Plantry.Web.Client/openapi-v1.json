@@ -5446,6 +5446,126 @@
         }
       }
     },
+    "/api/v1/intake/sessions/{id}/lines/{lineId}/count-preview": {
+      "get": {
+        "tags": [
+          "Intake"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lineId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/intake/sessions/{id}/lines/{lineId}/flag-association": {
+      "post": {
+        "tags": [
+          "Intake"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lineId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/intake/sessions/{id}/header": {
       "patch": {
         "tags": [
@@ -9509,6 +9629,45 @@
           }
         }
       },
+      "CountPreview": {
+        "required": [
+          "quantity",
+          "unitId",
+          "estimate"
+        ],
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "estimate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EstimateHydration"
+              }
+            ]
+          },
+          "basisToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CreateCategoryRequest": {
         "required": [
           "name",
@@ -10665,6 +10824,27 @@
           },
           "confidence": {
             "type": "string"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purchases": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unitId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11511,6 +11691,12 @@
           "quantityEntered": {
             "type": "boolean"
           },
+          "basisToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "type": [
               "null",
@@ -12081,6 +12267,24 @@
               {
                 "$ref": "#/components/schemas/EstimateHydration"
               }
+            ]
+          },
+          "requiresIndividualReview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "measured": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "quantityEntered": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }
@@ -16423,6 +16627,10 @@
               "string"
             ],
             "format": "double"
+          },
+          "associationFlagged": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

@@ -5,7 +5,17 @@ export type Draft = PurchaseLine & {
   stagedProductId: string | null;
   createNew: boolean;
   quantityEntered?: boolean;
+  quantityBaseline?: Pick<PurchaseLine, 'quantity' | 'unitId'> & { deliberate?: boolean };
+  basisToken?: string | null;
+  estimate?: ReviewRow['estimate'];
 };
+
+export function differsFromBaseline(draft: Draft) {
+  const baseline = draft.quantityBaseline;
+  return !baseline ||
+    Number(draft.quantity) !== Number(baseline.quantity) ||
+    draft.unitId !== baseline.unitId;
+}
 
 export function draftFor(row?: ReviewRow): Draft {
   const line = row?.line;
@@ -20,6 +30,12 @@ export function draftFor(row?: ReviewRow): Draft {
     stagedProductId: line?.stagedProductId ?? null,
     skuId: prefill?.skuId ?? null,
     quantity: prefill?.quantity ?? (line ? '' : 1),
+    quantityBaseline: prefill && {
+      quantity: prefill.quantity ?? '',
+      unitId: prefill.unitId ?? '',
+      deliberate: row?.quantityEntered === true,
+    },
+    estimate: row?.estimate,
     unitId: prefill?.unitId ?? '',
     locationId: prefill?.locationId ?? '',
     expiryDate: prefill?.expiry ?? null,
@@ -79,6 +95,7 @@ export function section(row: ReviewRow, demoted: boolean) {
   if (line.status === 'Confirmed' || line.status === 'Committed') return 'confirmed';
   return !demoted &&
     line.confidence === 'High' &&
+    !row.requiresIndividualReview &&
     prefill.productId &&
     Number(prefill.quantity) > 0 &&
     prefill.unitId &&

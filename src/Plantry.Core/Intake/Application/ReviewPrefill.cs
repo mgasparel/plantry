@@ -12,14 +12,15 @@ namespace Plantry.Intake.Application;
 /// </summary>
 public static class ReviewPrefill
 {
-    /// <summary>The five reference-data lookups <see cref="ComputePrefill"/> needs, built once from the
+    /// <summary>The reference-data lookups <see cref="ComputePrefill"/> needs, built once from the
     /// household's <see cref="ReviewReferenceData"/> and reused across every line.</summary>
     public sealed record Lookups(
         IReadOnlyDictionary<string, Guid> UnitIdByCode,
         IReadOnlyDictionary<Guid, string> ProductNameById,
         IReadOnlyDictionary<Guid, Guid?> ProductDefaultLocationById,
         IReadOnlyDictionary<Guid, Guid> ProductDefaultUnitById,
-        IReadOnlyDictionary<Guid, int?> ProductDefaultDueDaysById);
+        IReadOnlyDictionary<Guid, int?> ProductDefaultDueDaysById,
+        IReadOnlySet<Guid> CountUnitIds);
 
     /// <summary>Builds the <see cref="Lookups"/> from reference data — the single construction point shared
     /// by the hydration builder and the <see cref="ConfirmLinesCommand"/> bulk-confirm predicate.</summary>
@@ -30,13 +31,20 @@ public static class ReviewPrefill
             reference.Products.ToDictionary(p => p.Id, p => p.Name),
             reference.Products.ToDictionary(p => p.Id, p => p.DefaultLocationId),
             reference.Products.ToDictionary(p => p.Id, p => p.DefaultUnitId),
-            reference.Products.ToDictionary(p => p.Id, p => p.DefaultDueDays));
+            reference.Products.ToDictionary(p => p.Id, p => p.DefaultDueDays),
+            reference.Units.Where(u => u.Dimension == ReviewUnitDimension.Count).Select(u => u.Id).ToHashSet());
+
+    public static bool NeedsIndividualReview(ReviewLineView line, Guid? unitId, ReviewReferenceData reference) =>
+        line.ReceiptWeight.HasValue &&
+        (line.CountSuggestion is { Source: CountSource.Ai or CountSource.Required }
+            || line.CountSuggestion is null && !reference.Units.Any(u =>
+                u.Id == unitId && u.Dimension == ReviewUnitDimension.Mass));
 
     /// <summary>Convenience overload over a prebuilt <see cref="Lookups"/> — the shape both non-test callers use.</summary>
     public static (Guid? ProductId, string? ProductName, decimal? Qty, Guid? UnitId, Guid? LocationId, decimal? Price, DateOnly? Expiry) ComputePrefill(
         ReviewLineView line, Lookups lookups, DateOnly today) =>
         ComputePrefill(line, lookups.UnitIdByCode, lookups.ProductNameById, lookups.ProductDefaultLocationById,
-            lookups.ProductDefaultUnitById, lookups.ProductDefaultDueDaysById, today);
+            lookups.ProductDefaultUnitById, lookups.ProductDefaultDueDaysById, today, lookups.CountUnitIds);
 
     /// <summary>
     /// Pure prefill computation — no URL or HTTP context needed. Applies the priority chain:
@@ -54,7 +62,8 @@ public static class ReviewPrefill
         IReadOnlyDictionary<Guid, Guid?> productDefaultLocationById,
         IReadOnlyDictionary<Guid, Guid>? productDefaultUnitById = null,
         IReadOnlyDictionary<Guid, int?>? productDefaultDueDaysById = null,
-        DateOnly? today = null)
+        DateOnly? today = null,
+        IReadOnlySet<Guid>? countUnitIds = null)
     {
         var isPending = line.Status == LineStatus.Pending;
 
@@ -68,22 +77,23 @@ public static class ReviewPrefill
                 ? ppname
                 : (isPending ? line.SuggestedProductName : null);
 
-        // Weight→each high-confidence override (plantry-1mu): for a pending, not-yet-resolved line whose
-        // matched product is tracked by each, a High-confidence LLM estimate pre-fills the each-count in
-        // the each unit (the product's default). Low-confidence estimates fall through to the weight below
-        // — the drawer merely suggests the count. The receipt weight is preserved separately regardless.
-        var eachOverride = isPending
+        // A saved estimate (including an explicit need for input) takes precedence over raw AI fields.
+        var saved = isPending && line.CountSuggestion?.ProductId == prefillProductId
+            ? line.CountSuggestion : null;
+        var eachOverride = saved?.UnitId ?? (isPending
             && line.UnitId is null
             && line.EstimatedEachCount is { } && line.EstimatedEachConfidence == SuggestedConfidence.High
             && prefillProductId is { } eachPid
             && productDefaultUnitById is not null
             && productDefaultUnitById.TryGetValue(eachPid, out var eachUnitId)
+            && countUnitIds?.Contains(eachUnitId) == true
             ? (Guid?)eachUnitId
-            : null;
+            : null);
 
         var prefillQty = line.Quantity
-            ?? (eachOverride is not null ? line.EstimatedEachCount : null)
-            ?? (isPending ? line.SuggestedQuantity : null);
+            ?? (saved is not null ? saved.Count
+                : eachOverride is not null ? line.EstimatedEachCount
+                : isPending ? line.SuggestedQuantity : null);
 
         var hasReceiptUnit = isPending && line.SuggestedUnitLabel is not null;
 

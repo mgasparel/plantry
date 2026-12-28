@@ -533,6 +533,20 @@ public sealed class ReviewCommandsTests
         new(session.Id, lineIds, repo, reference, Clock, new FakeTenantContext(household));
 
     [Fact]
+    public async Task Bulk_confirmation_preserves_mass_despite_a_high_confidence_piece_estimate()
+    {
+        var session = ImportSession.Start(HouseholdId.From(_household), ImportSourceType.Receipt, _userId, Clock);
+        var line = session.AddLine(1, "Flour", SuggestedConfidence.High, null, suggestedProductId: _productId,
+            suggestedQuantity: 1.5m, suggestedUnitLabel: "kg", receiptWeight: 1.5m,
+            receiptWeightUnitLabel: "kg", estimatedEachCount: 8m, estimatedEachConfidence: SuggestedConfidence.High);
+        session.MarkReady("Superstore", Clock.UtcNow);
+        var result = await ConfirmLines(session, [line.Id], RepoWith(session), MatchedReference(), _household).ExecuteAsync();
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1.5m, line.Quantity);
+        Assert.Equal(_unitId, line.UnitId);
+    }
+
+    [Fact]
     public async Task ConfirmLines_Confirms_A_Set_Of_Qualifying_Lines_Atomically_From_Prefill()
     {
         var session = ImportSession.Start(HouseholdId.From(_household), ImportSourceType.Receipt, _userId, Clock);
