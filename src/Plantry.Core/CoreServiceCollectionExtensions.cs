@@ -54,7 +54,6 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<IAddStockPort, IntakeAddStockService>();
         services.AddScoped<IRecordPricePort, IntakeRecordPriceService>();
         services.AddScoped<IEnsurePurchaseStorePort, IntakeEnsurePurchaseStoreService>();
-        services.AddScoped<ISeedConversionPort, IntakeSeedConversionService>();
         services.AddScoped<IAmendStockPort, IntakeAmendStockService>();
         services.AddScoped<IAmendPricePort, IntakeAmendPriceService>();
         services.AddScoped<StockProvenanceReader>();

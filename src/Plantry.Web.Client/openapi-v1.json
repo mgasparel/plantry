@@ -11508,6 +11508,9 @@
             ],
             "format": "double"
           },
+          "quantityEntered": {
+            "type": "boolean"
+          },
           "unitId": {
             "type": [
               "null",

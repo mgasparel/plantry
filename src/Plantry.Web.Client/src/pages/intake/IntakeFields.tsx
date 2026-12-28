@@ -95,7 +95,14 @@ export function LineFields({
 }) {
   const quantityId = useId();
   const [search, setSearch] = useState('');
-  const update = (change: Partial<Draft>) => onChange({ ...draft, ...change });
+  const update = (change: Partial<Draft>) =>
+    onChange({
+      ...draft,
+      ...change,
+      ...(row && change.quantity !== undefined
+        ? { quantityEntered: true }
+        : {}),
+    });
   const product = options.products.find((p) => p.id === draft.productId);
   const newProduct = () =>
     onChange({

@@ -29,6 +29,36 @@ public sealed class ImportLineTests
     }
 
     [Fact]
+    public void Measured_staged_quantity_keeps_provenance_across_price_edits_and_resets_on_reopen()
+    {
+        var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.CreateVersion7(), Clock);
+        var line = session.AddLine(1, "Pears", SuggestedConfidence.Low, null,
+            receiptWeight: 2m, receiptWeightUnitLabel: "kg", estimatedEachCount: 8m,
+            estimatedEachConfidence: SuggestedConfidence.Low);
+        var stagedId = Guid.CreateVersion7();
+        line.ConfirmAsNew("Pears", null, null, 8m, UnitId, UnitId, LocationId, null, 5m, stagedId,
+            quantityEntered: true);
+        Assert.True(line.QuantityEntered);
+        line.ConfirmAsNew("Pears", null, null, 8m, UnitId, UnitId, LocationId, null, 6m, stagedId);
+        Assert.True(line.QuantityEntered);
+        line.Reopen();
+        Assert.Null(line.QuantityEntered);
+        line.Confirm(ProductId, null, 2m, UnitId, LocationId, null, 6m);
+        Assert.False(line.QuantityEntered);
+    }
+
+    [Fact]
+    public void Returning_to_the_same_prefilled_estimate_never_adds_evidence()
+    {
+        var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.CreateVersion7(), Clock);
+        var line = session.AddLine(1, "Bananas", SuggestedConfidence.High, null,
+            suggestedProductId: ProductId, receiptWeight: 1.5m, receiptWeightUnitLabel: "kg",
+            estimatedEachCount: 8m, estimatedEachConfidence: SuggestedConfidence.High);
+        line.Confirm(ProductId, null, 8m, UnitId, LocationId, null, 4m, quantityEntered: true);
+        Assert.False(line.QuantityEntered);
+    }
+
+    [Fact]
     public void Weight_Each_Ground_Truth_Is_Set_At_Parse_And_Survives_Confirm()
     {
         var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.CreateVersion7(), Clock);

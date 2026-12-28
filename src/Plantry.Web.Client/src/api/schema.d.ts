@@ -4868,6 +4868,7 @@ export interface components {
             stagedProductId?: null | string;
             /** Format: double */
             quantity?: null | number | string;
+            quantityEntered?: boolean;
             /** Format: uuid */
             unitId?: null | string;
             /** Format: uuid */

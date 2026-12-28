@@ -44,7 +44,7 @@ public sealed class ParseSessionCommand(
         await sessions.SaveChangesAsync(ct);
 
         var catalogHints = await hints.GetHintsAsync(ct);
-        var parse = await parser.ParseAsync(imageBytes, contentType, catalogHints, ct);
+        var parse = await parser.ParseAsync(imageBytes, contentType, catalogHints.Products, ct);
 
         if (parse.HasError)
         {
@@ -62,12 +62,13 @@ public sealed class ParseSessionCommand(
                 .Select(a => new AlternativeCandidate(a.ProductId, a.ProductName, a.Confidence))
                 .ToList();
 
-            // Weight→each ground truth (plantry-1mu): an estimate is only carried when the model produced
-            // a positive each-count AND the line was weight-priced (a weight + weight-unit label present),
-            // so the receipt weight is preserved distinctly from the generic Suggested* fields.
-            var hasEachEstimate = line is { EstimatedEachCount: > 0m, Quantity: not null, UnitLabel: not null };
-            var receiptWeight = hasEachEstimate ? line.Quantity : null;
-            var receiptWeightUnitLabel = hasEachEstimate ? line.UnitLabel : null;
+            // The receipt can establish a mass even before the household picks a product.
+            var unit = line.UnitLabel?.Trim();
+            var weighed = line.Quantity is > 0m && !string.IsNullOrEmpty(unit)
+                && catalogHints.IsMeasuredSale(unit, line.EstimatedEachCount is > 0m);
+            var receiptWeight = weighed ? line.Quantity : null;
+            var receiptWeightUnitLabel = weighed ? unit : null;
+            var hasEachEstimate = weighed && line.EstimatedEachCount is > 0m;
             var estimatedEachCount = hasEachEstimate ? line.EstimatedEachCount : null;
             var estimatedEachConfidence = hasEachEstimate ? MapConfidence(line.EstimatedEachConfidence) : (SuggestedConfidence?)null;
 

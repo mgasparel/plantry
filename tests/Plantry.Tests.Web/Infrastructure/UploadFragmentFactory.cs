@@ -97,6 +97,6 @@ public sealed class UploadFragmentFactory : WebApplicationFactory<Program>
 /// <summary>No-op catalog hint provider — an admitted upload's parse path resolves hints without a DB.</summary>
 internal sealed class FakeCatalogHintProvider : ICatalogHintProvider
 {
-    public Task<IReadOnlyList<ProductHint>> GetHintsAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<ProductHint>>([]);
+    public Task<CatalogHints> GetHintsAsync(CancellationToken ct = default) =>
+        Task.FromResult(new CatalogHints([], new Dictionary<string, ReviewUnitDimension>()));
 }

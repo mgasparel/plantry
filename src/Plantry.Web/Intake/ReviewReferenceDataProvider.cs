@@ -70,7 +70,7 @@ public sealed class ReviewReferenceDataProvider(
 
     /// <summary>Maps Catalog's <see cref="Dimension"/> onto Intake's local <see cref="ReviewUnitDimension"/>
     /// so Plantry.Intake never references the Catalog enum. Exhaustive — a new Catalog dimension throws.</summary>
-    private static ReviewUnitDimension MapDimension(Dimension dimension) => dimension switch
+    internal static ReviewUnitDimension MapDimension(Dimension dimension) => dimension switch
     {
         Dimension.Mass => ReviewUnitDimension.Mass,
         Dimension.Volume => ReviewUnitDimension.Volume,

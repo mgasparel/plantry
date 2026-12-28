@@ -16,7 +16,6 @@ public sealed class IntakeManualService(
     IAddStockPort addStock,
     IRecordPricePort recordPrice,
     IEnsurePurchaseStorePort ensureStore,
-    ISeedConversionPort seedConversion,
     IClock clock,
     ITenantContext tenant,
     DisplayCurrencyAccessor displayCurrency,
@@ -41,6 +40,6 @@ public sealed class IntakeManualService(
     public Task<Result<ImportSessionId>> LogAsync(Guid userId, string? merchantText, Guid? selectedStoreId,
         DateOnly purchaseDate, IReadOnlyList<ManualPurchaseLineInput> lines, CancellationToken ct) =>
         new LogManualPurchaseCommand(userId, merchantText, selectedStoreId, purchaseDate, lines,
-            sessions, createProduct, addStock, recordPrice, ensureStore, referenceData, seedConversion,
+            sessions, createProduct, addStock, recordPrice, ensureStore, referenceData,
             clock, tenant, transaction, commitLogger, logger).ExecuteAsync(ct);
 }

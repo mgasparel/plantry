@@ -34,12 +34,11 @@ public sealed class LogManualPurchaseCommandTests
         FakeRecordPricePort? price = null,
         FakeEnsurePurchaseStorePort? store = null,
         FakeReviewReferenceDataProvider? reference = null,
-        FakeSeedConversionPort? seed = null,
         string? merchantText = null,
         Guid? selectedStoreId = null) =>
         new(_userId, merchantText, selectedStoreId, PurchaseDate, lines,
             repo, create ?? new(), add ?? new(), price ?? new(), store ?? new(),
-            reference ?? new FakeReviewReferenceDataProvider(), seed ?? new(), Clock,
+            reference ?? new FakeReviewReferenceDataProvider(), Clock,
             new FakeTenantContext(_household), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance,
             NullLogger<LogManualPurchaseCommand>.Instance);
 
@@ -357,7 +356,7 @@ public sealed class LogManualPurchaseCommandTests
             _userId, "Corner Store", null, purchaseDate: default, lines, repo,
             new FakeCreateProductPort(), new FakeAddStockPort(), new FakeRecordPricePort(),
             new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(reference),
-            new FakeSeedConversionPort(), Clock, new FakeTenantContext(_household),
+            Clock, new FakeTenantContext(_household),
             new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, NullLogger<LogManualPurchaseCommand>.Instance);
 
         var result = await cmd.ExecuteAsync();
@@ -376,7 +375,7 @@ public sealed class LogManualPurchaseCommandTests
         var cmd = new LogManualPurchaseCommand(
             _userId, null, null, PurchaseDate, lines, repo, new FakeCreateProductPort(), new FakeAddStockPort(),
             new FakeRecordPricePort(), new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(),
-            new FakeSeedConversionPort(), Clock, new FakeTenantContext(null),
+            Clock, new FakeTenantContext(null),
             new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, NullLogger<LogManualPurchaseCommand>.Instance);
 
         var result = await cmd.ExecuteAsync();

@@ -4,6 +4,7 @@ export type Draft = PurchaseLine & {
   skuId: string | null;
   stagedProductId: string | null;
   createNew: boolean;
+  quantityEntered?: boolean;
 };
 
 export function draftFor(row?: ReviewRow): Draft {

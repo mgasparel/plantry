@@ -27,7 +27,8 @@ public sealed class ConfirmLineAsNewCommand(
     IImportSessionRepository sessions,
     ITenantContext tenant,
     ILogger<ConfirmLineAsNewCommand>? logger = null,
-    Guid? stagedProductId = null)
+    Guid? stagedProductId = null,
+    bool quantityEntered = false)
 {
     public ConfirmLineAsNewCommand(
         ImportSessionId sessionId,
@@ -42,9 +43,10 @@ public sealed class ConfirmLineAsNewCommand(
         IImportSessionRepository sessions,
         ITenantContext tenant,
         ILogger<ConfirmLineAsNewCommand>? logger = null,
-        Guid? stagedProductId = null)
+        Guid? stagedProductId = null,
+        bool quantityEntered = false)
         : this(sessionId, lineId, newProductName, newProductCategoryId, unitId, null, quantity, unitId, locationId,
-            expiryDate, price, sessions, tenant, logger, stagedProductId)
+            expiryDate, price, sessions, tenant, logger, stagedProductId, quantityEntered)
     {
     }
 
@@ -87,7 +89,7 @@ public sealed class ConfirmLineAsNewCommand(
 
         var confirm = line.ConfirmAsNew(
             newProductName, newProductCategoryId, newProductDefaultLocationId, quantity, defaultUnitId, unitId, locationId, expiryDate, price,
-            staged.Value.Id);
+            staged.Value.Id, quantityEntered);
         if (confirm.IsFailure)
         {
             logger?.LogWarning("ConfirmLineAsNew failed for line {LineId} in session {SessionId}: {ErrorCode}.", lineId.Value, sessionId.Value, confirm.Error.Code);
@@ -115,7 +117,7 @@ public sealed class ConfirmLineAsNewCommand(
 
             var retry = ConfirmLine(
                 reloaded, lineId, newProductName, newProductCategoryId, defaultUnitId, newProductDefaultLocationId, quantity, unitId, locationId,
-                expiryDate, price, stagedProductId);
+                expiryDate, price, stagedProductId, quantityEntered);
             if (retry.IsFailure)
                 return retry.Error;
 
@@ -153,7 +155,8 @@ public sealed class ConfirmLineAsNewCommand(
         Guid locationId,
         DateOnly? expiryDate,
         decimal? price,
-        Guid? stagedProductId)
+        Guid? stagedProductId,
+        bool quantityEntered)
     {
         var line = session.Lines.SingleOrDefault(l => l.Id == lineId);
         if (line is null)
@@ -167,6 +170,6 @@ public sealed class ConfirmLineAsNewCommand(
 
         return line.ConfirmAsNew(
             newProductName, newProductCategoryId, newProductDefaultLocationId, quantity, defaultUnitId, unitId, locationId, expiryDate, price,
-            staged.Value.Id);
+            staged.Value.Id, quantityEntered);
     }
 }

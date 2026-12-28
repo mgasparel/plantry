@@ -144,6 +144,16 @@ describe('Intake', () => {
     expect(screen.getByRole('combobox')).toHaveValue('Elm Street');
   });
 
+  it('does not report a quantity edit when confirming a prefilled line individually', async () => {
+    vi.spyOn(intakeApi, 'review').mockResolvedValue(review);
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]![2].quantityEntered).not.toBe(true);
+  });
+
   it('demotes a sure match for editing and uses the single-line route with the changed quantity', async () => {
     vi.spyOn(intakeApi, 'review').mockResolvedValue(review);
     const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Choose another unit'));
@@ -156,7 +166,7 @@ describe('Intake', () => {
       expect(save).toHaveBeenCalledWith(
         'test',
         'one',
-        expect.objectContaining({ quantity: '3', productId: 'milk' }),
+        expect.objectContaining({ quantity: '3', quantityEntered: true, productId: 'milk' }),
       ),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent('Choose another unit');

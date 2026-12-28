@@ -357,11 +357,10 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             NullLogger<RecordObservationCommand>.Instance);
         var ensureStore = new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock);
         var referenceData = new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb));
-        var seedConversion = new IntakeSeedConversionService(products, Clock, NullLogger<IntakeSeedConversionService>.Instance);
 
         var command = new CommitSessionCommand(
             ImportSessionId.From(sessionId), new ImportSessionRepository(intakeDb), createProduct, addStock,
-            recordPrice, ensureStore, referenceData, seedConversion, Clock, tenant,
+            recordPrice, ensureStore, referenceData, Clock, tenant,
             intakeDb, NullLogger<CommitSessionCommand>.Instance);
 
         var result = await command.ExecuteAsync();

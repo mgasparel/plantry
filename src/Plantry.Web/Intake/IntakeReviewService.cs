@@ -22,6 +22,7 @@ public sealed class IntakeLineEdit
     public Guid? NewProductDefaultLocationId { get; set; }
     public Guid? StagedProductId { get; set; }
     public decimal? Quantity { get; set; }
+    public bool QuantityEntered { get; set; }
     public Guid? UnitId { get; set; }
     public Guid? LocationId { get; set; }
     public DateOnly? ExpiryDate { get; set; }
@@ -57,7 +58,6 @@ public sealed class IntakeReviewService(
     IAddStockPort addStock,
     IRecordPricePort recordPrice,
     IEnsurePurchaseStorePort ensureStore,
-    ISeedConversionPort seedConversion,
     IPriceObservationRepository priceRepository,
     IUnitPriceCalculator priceCalculator,
     IClock clock,
@@ -146,10 +146,16 @@ public sealed class IntakeReviewService(
 
         if (confirmed.Count > 1) await priceCalculator.PrepareAsync(ct);
         var currentUnitPriceByLineId = new Dictionary<Guid, decimal>();
+        var units = new ReviewReferenceLookup(Session.ReferenceData);
         foreach (var line in confirmed)
         {
+            Guid? weightUnit = line.ReceiptWeightUnitLabel is { } label && units.TryResolveWeightUnit(label, out var id)
+                ? id : null;
+            if (LineCommitDecision.PriceBasis(line.Quantity!.Value, line.UnitId!.Value,
+                line.ReceiptWeight, weightUnit) is not { } basis)
+                continue;
             var normalized = await priceCalculator.TryNormalizeAsync(
-                line.Price!.Value, line.Quantity!.Value, line.UnitId!.Value, ct);
+                line.Price!.Value, basis.Quantity, basis.UnitId, ct);
             if (normalized is { } price && price > 0m)
                 currentUnitPriceByLineId[line.LineId] = price;
         }
@@ -249,7 +255,7 @@ public sealed class IntakeReviewService(
                 quantity, unitId, locationId,
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, confirmAsNewLogger,
-                stagedProductId: edit.StagedProductId).ExecuteAsync(ct);
+                stagedProductId: edit.StagedProductId, quantityEntered: edit.QuantityEntered).ExecuteAsync(ct);
         }
         else
         {
@@ -261,7 +267,7 @@ public sealed class IntakeReviewService(
                 edit.ProductId!.Value, skuId: edit.SkuId,
                 quantity, unitId, locationId,
                 edit.ExpiryDate, edit.Price,
-                sessions, tenant, resolveLogger).ExecuteAsync(ct);
+                sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered).ExecuteAsync(ct);
         }
 
         if (result.IsFailure)
@@ -366,7 +372,7 @@ public sealed class IntakeReviewService(
 
     public Task<Result> CommitAsync(Guid id, CancellationToken ct) =>
         new CommitSessionCommand(ImportSessionId.From(id), sessions, createProduct, addStock, recordPrice,
-            ensureStore, referenceData, seedConversion, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
+            ensureStore, referenceData, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
 
     public Task<Result> DiscardAsync(Guid id, CancellationToken ct) =>
         new DiscardSessionCommand(ImportSessionId.From(id), sessions, tenant, discardLogger).ExecuteAsync(ct);
