@@ -17,7 +17,8 @@ public sealed class ReopenLineCommand(
     ImportLineId lineId,
     IImportSessionRepository sessions,
     ITenantContext tenant,
-    ILogger<ReopenLineCommand>? logger = null)
+    ILogger<ReopenLineCommand>? logger = null,
+    Guid? reviewToken = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -29,6 +30,11 @@ public sealed class ReopenLineCommand(
         {
             logger?.LogWarning("ReopenLine failed — session {SessionId} not found.", sessionId.Value);
             return Error.NotFound;
+        }
+        if (session.CheckReview(reviewToken) is { } stale)
+        {
+            logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
+            return stale;
         }
         if (session.Status != ImportStatus.Ready)
         {
@@ -43,6 +49,7 @@ public sealed class ReopenLineCommand(
             return Error.NotFound;
         }
 
+        var changedProduct = line.ProductId != line.ProposedProductId;
         var reopen = line.Reopen();
         if (reopen.IsFailure)
         {
@@ -50,7 +57,30 @@ public sealed class ReopenLineCommand(
             return reopen.Error;
         }
 
-        await sessions.SaveChangesAsync(ct);
+        // Reopening a rematch restores the original proposal for this receipt. Only its
+        // dependent estimate needs refreshing, and only when the selected product changed.
+        if (changedProduct && line.ProposedProductId is { } productId)
+        {
+            if (line.ReceiptWeight is { } weight && line.ReceiptWeightUnitLabel is { } label)
+            {
+                var sale = new MeasuredSale(line.Id.Value, productId, weight, label,
+                    productId == line.SuggestedProductId ? line.EstimatedEachCount : null);
+                var count = await ReceiptReview.PreviewCountAsync(sessions, session.HouseholdId,
+                    sale, sessionId, logger, ct);
+                line.SaveCountSuggestion(count);
+            }
+            else if (line.ObservedCases is not null && line.Match is { } match)
+            {
+                var pack = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId,
+                    productId, ct, sessionId, logger);
+                line.SaveMatch(match with { Pack = pack });
+            }
+        }
+
+        session.AdvanceReview();
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ReopenLineCommand), logger, ct);
+        if (saved.IsFailure)
+            return saved.Error;
         logger?.LogInformation("Import line {LineId} reopened for session {SessionId}.", lineId.Value, sessionId.Value);
         return Result.Success();
     }

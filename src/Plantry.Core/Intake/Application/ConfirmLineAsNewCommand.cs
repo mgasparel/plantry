@@ -29,7 +29,8 @@ public sealed class ConfirmLineAsNewCommand(
     ILogger<ConfirmLineAsNewCommand>? logger = null,
     Guid? stagedProductId = null,
     bool quantityEntered = false,
-    CaseFormat? format = null)
+    CaseFormat? format = null,
+    Guid? reviewToken = null)
 {
     public ConfirmLineAsNewCommand(
         ImportSessionId sessionId,
@@ -62,6 +63,11 @@ public sealed class ConfirmLineAsNewCommand(
         {
             logger?.LogWarning("ConfirmLineAsNew failed — session {SessionId} not found.", sessionId.Value);
             return Error.NotFound;
+        }
+        if (session.CheckReview(reviewToken) is { } stale)
+        {
+            logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
+            return stale;
         }
         if (session.Status != ImportStatus.Ready)
         {
@@ -107,7 +113,10 @@ public sealed class ConfirmLineAsNewCommand(
 
         try
         {
-            await sessions.SaveChangesAsync(ct);
+            session.AdvanceReview();
+            var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ConfirmLineAsNewCommand), logger, ct);
+            if (saved.IsFailure)
+                return saved.Error;
         }
         catch (StagedProductNameConflictException ex)
         {
@@ -124,6 +133,8 @@ public sealed class ConfirmLineAsNewCommand(
             if (reloaded is null)
                 return Error.NotFound;
 
+            if (reloaded.CheckReview(reviewToken) is { } staleReview)
+                return staleReview;
             var retry = ConfirmLine(
                 reloaded, lineId, newProductName, newProductCategoryId, defaultUnitId, newProductDefaultLocationId, quantity, unitId, locationId,
                 expiryDate, price, stagedProductId, quantityEntered, format);
@@ -132,7 +143,10 @@ public sealed class ConfirmLineAsNewCommand(
 
             try
             {
-                await sessions.SaveChangesAsync(ct);
+                reloaded.AdvanceReview();
+                var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ConfirmLineAsNewCommand), logger, ct);
+                if (saved.IsFailure)
+                    return saved.Error;
             }
             catch (StagedProductNameConflictException concurrentEx)
             {

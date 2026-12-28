@@ -71,8 +71,14 @@ public sealed class Slice6ApiTests
         (await client.PutAsJsonAsync(item, withFormat)).EnsureSuccessStatusCode();
         var saved = await client.GetFromJsonAsync<JsonElement>(url + "/review");
         Assert.Equal(12, saved.GetProperty("lines")[1].GetProperty("approvedPerCase").GetInt32());
-
-        (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
+        var token = saved.GetProperty("reviewToken").GetGuid();
+        (await client.PutAsJsonAsync(item, new
+        {
+            edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, reviewToken = token
+        })).EnsureSuccessStatusCode();
+        await AssertProblem(await client.PostAsync(item + "/dismiss?reviewToken=" + token, null),
+            HttpStatusCode.Conflict, "stale_review");
+        Assert.Equal(LineStatus.Confirmed, second.Status);
         Assert.Equal(12, second.ApprovedPerCase);
         var cleared = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, format = new { unitsPerCase = (int?)null } };
         (await client.PutAsJsonAsync(item, cleared)).EnsureSuccessStatusCode();
@@ -87,6 +93,50 @@ public sealed class Slice6ApiTests
         var review = await client.GetFromJsonAsync<JsonElement>(url + "/review");
         Assert.False(review.TryGetProperty("commitUrl", out _));
         Assert.Equal("Confirmed", review.GetProperty("lines")[0].GetProperty("line").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Prepared_review_rejects_omitted_and_superseded_tokens_after_store_change()
+    {
+        using var factory = new ReviewFragmentFactory();
+        using var client = factory.CreateClient();
+        Authenticate(client, ReviewSessionFixture.HouseholdAId);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
+        var url = $"{Root}/sessions/{factory.SessionAId}";
+        var pending = factory.SessionA.Lines.Single(l => l.LineNo == 2);
+        var line = $"{url}/lines/{pending.Id.Value}";
+        var before = factory.SessionA.ReviewToken;
+        (await client.PatchAsJsonAsync(url + "/header", new
+        {
+            merchantText = "Fresh Mart", selectedStoreId = ReviewSessionFixture.FreshMartStoreId, reviewToken = before
+        })).EnsureSuccessStatusCode();
+        var current = factory.SessionA.ReviewToken;
+        Assert.NotEqual(before, current);
+        Assert.NotNull(pending.Match);
+        foreach (var token in new[] { null, before })
+        {
+            var query = token is null ? "" : "?reviewToken=" + token;
+            await AssertProblem(await client.PutAsJsonAsync(line, new
+            {
+                productId = ReviewSessionFixture.EggsProductId, unitId = ReviewSessionFixture.EachUnitId,
+                locationId = ReviewSessionFixture.FridgeLocationId, quantity = 3, reviewToken = token
+            }), HttpStatusCode.Conflict, "stale_review");
+            await AssertProblem(await client.PatchAsJsonAsync(url + "/header", new { merchantText = "Other", reviewToken = token }),
+                HttpStatusCode.Conflict, "stale_review");
+            await AssertProblem(await client.PostAsJsonAsync(url + "/lines/confirm-bulk",
+                new { lineIds = new[] { pending.Id.Value }, reviewToken = token }), HttpStatusCode.Conflict, "stale_review");
+            foreach (var action in new[] { "dismiss", "restore", "reopen" })
+                await AssertProblem(await client.PostAsync(line + "/" + action + query, null),
+                    HttpStatusCode.Conflict, "stale_review");
+            foreach (var action in new[] { "discard", "commit" })
+                await AssertProblem(await client.PostAsync(url + "/" + action + query, null),
+                    HttpStatusCode.Conflict, "stale_review");
+        }
+        Assert.Equal(current, factory.SessionA.ReviewToken);
+        Assert.Equal(ImportStatus.Ready, factory.SessionA.Status);
+        Assert.Equal(LineStatus.Pending, pending.Status);
+        Assert.Null(pending.Quantity);
+        Assert.Equal("Fresh Mart", factory.SessionA.MerchantText);
     }
 
     [Fact]

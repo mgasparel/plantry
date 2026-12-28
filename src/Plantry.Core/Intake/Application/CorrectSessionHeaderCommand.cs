@@ -30,7 +30,8 @@ public sealed class CorrectSessionHeaderCommand(
     IReviewReferenceDataProvider referenceData,
     IClock clock,
     ITenantContext tenant,
-    ILogger<CorrectSessionHeaderCommand>? logger = null)
+    ILogger<CorrectSessionHeaderCommand>? logger = null,
+    Guid? reviewToken = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -42,6 +43,11 @@ public sealed class CorrectSessionHeaderCommand(
         {
             logger?.LogWarning("CorrectHeader failed — session {SessionId} not found.", sessionId.Value);
             return Error.NotFound;
+        }
+        if (session.CheckReview(reviewToken) is { } stale)
+        {
+            logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
+            return stale;
         }
         if (session.Status != ImportStatus.Ready)
         {
@@ -73,7 +79,12 @@ public sealed class CorrectSessionHeaderCommand(
             return correct.Error;
         }
 
-        await sessions.SaveChangesAsync(ct);
+        if (changed)
+            await ReceiptReview.PrepareAsync(session, sessions, next, ct, logger);
+        session.AdvanceReview();
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(CorrectSessionHeaderCommand), logger, ct);
+        if (saved.IsFailure)
+            return saved.Error;
         logger?.LogInformation(
             "Import session {SessionId} header corrected (store picked: {StorePicked}, date set: {DateSet}).",
             sessionId.Value, selectedStoreId is not null, purchaseDate is not null);

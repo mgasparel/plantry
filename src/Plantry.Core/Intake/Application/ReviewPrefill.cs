@@ -6,8 +6,8 @@ namespace Plantry.Intake.Application;
 /// The server-side prefill priority chain for the intake review form (ADR-020 §3, Boundary judgment
 /// call 1: this is domain, it stays server-side and is never re-derived in the island). Lives in the
 /// Application layer so both callers reach it: the review page's hydration builder (<c>ReviewModel</c>)
-/// and <see cref="ConfirmLinesCommand"/>'s bulk-confirm of high-confidence "sure things" (plantry-kr9h) —
-/// the latter re-derives the AI-suggested values from the stored line rather than trusting anything the
+/// and <see cref="ConfirmLinesCommand"/>'s bulk-confirm of household-backed "sure things" (plantry-kr9h) —
+/// the latter uses saved line suggestions rather than trusting anything the
 /// client echoes back.
 /// </summary>
 public static class ReviewPrefill
@@ -34,8 +34,17 @@ public static class ReviewPrefill
             reference.Products.ToDictionary(p => p.Id, p => p.DefaultDueDays),
             reference.Units.Where(u => u.Dimension == ReviewUnitDimension.Count).Select(u => u.Id).ToHashSet());
 
+    // A household-derived measured count retains the existing produce review path.
+    public static bool EligibleMatch(ReviewLineView line) =>
+        line.Match is { Approved: true } match && (line.ProductId is null || line.ProductId == match.ProductId) ||
+        (line.Match is null || line.Match.Source == ItemSource.Unfamiliar &&
+            line.CountSuggestion?.Source is CountSource.PurchaseHistory or CountSource.ConfirmedConversion)
+        && line.SuggestedConfidence == SuggestedConfidence.High;
+
     public static bool NeedsIndividualReview(ReviewLineView line, Guid? unitId, ReviewReferenceData reference) =>
-        line.ReceiptWeight.HasValue &&
+        line.Match is not null && !EligibleMatch(line)
+        || line.ObservedCases.HasValue && line.Match?.Pack?.CanUse(line.PrintedPerCase) != true
+        || line.ReceiptWeight.HasValue &&
         (line.CountSuggestion is { Source: CountSource.Ai or CountSource.Required }
             || line.CountSuggestion is null && !reference.Units.Any(u =>
                 u.Id == unitId && u.Dimension == ReviewUnitDimension.Mass));
@@ -69,19 +78,20 @@ public static class ReviewPrefill
 
         Guid? prefillProductId = line.IsNewProduct ? null
             : line.ProductId
-              ?? (isPending && line.SuggestedProductId is { } sugPid && productNameById.ContainsKey(sugPid)
+              ?? (isPending && line.ProposedProductId is { } sugPid && productNameById.ContainsKey(sugPid)
                   ? sugPid : (Guid?)null);
 
         string? prefillProductName = line.IsNewProduct ? null
             : prefillProductId is { } ppid && productNameById.TryGetValue(ppid, out var ppname)
                 ? ppname
-                : (isPending ? line.SuggestedProductName : null);
+                : (isPending && line.Match?.ProductId is null ? line.SuggestedProductName : null);
 
         // A saved estimate (including an explicit need for input) takes precedence over raw AI fields.
         var saved = isPending && line.CountSuggestion?.ProductId == prefillProductId
             ? line.CountSuggestion : null;
         var eachOverride = saved?.UnitId ?? (isPending
             && line.UnitId is null
+            && line.Match?.ProductId is null
             && line.EstimatedEachCount is { } && line.EstimatedEachConfidence == SuggestedConfidence.High
             && prefillProductId is { } eachPid
             && productDefaultUnitById is not null
@@ -95,9 +105,15 @@ public static class ReviewPrefill
                 : eachOverride is not null ? line.EstimatedEachCount
                 : isPending ? line.SuggestedQuantity : null);
 
+        var pack = isPending && line.Match?.Pack is { } proposal && proposal.ProductId == prefillProductId
+            ? proposal : null;
+        if (pack is not null && line.ObservedCases is { } cases && line.ApprovedPerCase is null)
+            prefillQty = pack.CanUse(line.PrintedPerCase) ? (decimal)cases * pack.UnitsPerCase : null;
+
         var hasReceiptUnit = isPending && line.SuggestedUnitLabel is not null;
 
         Guid? prefillUnitId = line.UnitId
+            ?? pack?.UnitId
             ?? eachOverride
             ?? (isPending && line.SuggestedUnitLabel is { } lbl && unitIdByCode.TryGetValue(lbl, out var sugUid)
                 ? sugUid
@@ -108,14 +124,14 @@ public static class ReviewPrefill
                     : (Guid?)null));
 
         Guid? prefillLocationId = line.LocationId
-            ?? (isPending && prefillProductId is { } locPid && productDefaultLocationById.TryGetValue(locPid, out var defLoc)
+            ?? (isPending && pack?.Cleared != true && prefillProductId is { } locPid && productDefaultLocationById.TryGetValue(locPid, out var defLoc)
                 ? defLoc
                 : (Guid?)null);
 
-        var prefillPrice = line.Price ?? (isPending ? line.SuggestedPrice : null);
+        var prefillPrice = line.Price ?? (isPending && pack?.Cleared != true ? line.SuggestedPrice : null);
 
         DateOnly? prefillExpiry = line.ExpiryDate
-            ?? (isPending && prefillProductId is { } expPid
+            ?? (isPending && pack?.Cleared != true && prefillProductId is { } expPid
                 && productDefaultDueDaysById is not null
                 && productDefaultDueDaysById.TryGetValue(expPid, out var dueDays)
                 && dueDays is { } n

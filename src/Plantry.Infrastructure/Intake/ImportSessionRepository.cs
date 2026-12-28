@@ -1,5 +1,6 @@
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Plantry.Intake.Domain;
 using Plantry.Pantry.Domain;
@@ -7,8 +8,62 @@ using Plantry.SharedKernel;
 
 namespace Plantry.Intake.Infrastructure;
 
-public sealed class ImportSessionRepository(PlantryDbContext db) : IImportSessionRepository
+public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportSessionRepository>? logger = null) : IImportSessionRepository
 {
+    public async Task<Guid?> MatchStoreAsync(HouseholdId household, string? merchant, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(merchant) || household.Value != db.CurrentHouseholdId)
+            return null;
+        var store = await db.Stores.AsNoTracking()
+            .Where(s => s.HouseholdId == household && s.ArchivedAt == null && s.Name == merchant)
+            .SingleOrDefaultAsync(ct);
+        return store?.Id.Value;
+    }
+
+    public async Task<IReadOnlyList<StoreItemEvidence>> StoreItemsAsync(HouseholdId household, Guid storeId,
+        string[] descriptions, string[] identifiers, CancellationToken ct)
+    {
+        if (household.Value != db.CurrentHouseholdId || descriptions.Length + identifiers.Length == 0)
+            return [];
+        return await db.Database.SqlQuery<StoreItemEvidence>($"""
+            SELECT DISTINCT l.observed_description AS "Description", l.item_identifier AS "Identifier",
+                   p.id AS "ProductId", l.association_flagged AS "Flagged"
+            FROM intake.import_line l
+            JOIN intake.import_session s ON s.household_id = l.household_id AND s.session_id = l.session_id
+            JOIN catalog.products p ON p.household_id = l.household_id
+                AND p.id = COALESCE(l.product_id, l.created_product_id)
+            WHERE l.household_id = {household.Value} AND s.effective_store_id = {storeId}
+              AND s.source_type = 'Receipt' AND s.status = 'Committed' AND l.status = 'Committed'
+              AND l.journal_id IS NOT NULL AND l.observed_description IS NOT NULL
+              AND (l.association_flagged OR (l.store_item_approved AND p.archived_at IS NULL AND NOT p.has_variants))
+              AND (l.observed_description = ANY({descriptions}) OR l.item_identifier = ANY({identifiers}))
+            """).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<PackEvidence>> PacksAsync(HouseholdId household, Guid[] products, CancellationToken ct)
+    {
+        if (household.Value != db.CurrentHouseholdId || products.Length == 0)
+            return [];
+        return await db.Database.SqlQuery<PackEvidence>($"""
+            SELECT DISTINCT p.id AS "ProductId", p.default_unit_id AS "UnitId", facts.size AS "UnitsPerCase"
+            FROM catalog.products p
+            JOIN catalog.units u ON u.household_id = p.household_id AND u.id = p.default_unit_id
+            LEFT JOIN (
+                SELECT l.household_id, COALESCE(l.product_id, l.created_product_id) AS product_id,
+                       l.unit_id, l.approved_per_case AS size
+                FROM intake.import_line l
+                JOIN intake.import_session s ON s.household_id = l.household_id AND s.session_id = l.session_id
+                WHERE l.household_id = {household.Value} AND s.source_type = 'Receipt'
+                  AND s.status = 'Committed' AND l.status = 'Committed' AND l.journal_id IS NOT NULL
+                  AND NOT l.association_flagged AND l.approved_per_case > 0
+                  AND COALESCE(l.product_id, l.created_product_id) = ANY({products})
+            ) facts ON facts.household_id = p.household_id AND facts.product_id = p.id
+                AND facts.unit_id = p.default_unit_id
+            WHERE p.household_id = {household.Value} AND p.id = ANY({products})
+              AND p.archived_at IS NULL AND NOT p.has_variants AND u.dimension = 'count'
+            """).ToListAsync(ct);
+    }
+
     private sealed record CountProduct(Guid ProductId, Guid UnitId);
     private sealed record PurchaseCount(Guid ProductId, decimal Mass, decimal Count);
 
@@ -140,6 +195,23 @@ public sealed class ImportSessionRepository(PlantryDbContext db) : IImportSessio
     // Receipt is kept off the hot path — load only on demand.
     public Task<ImportReceipt?> FindReceiptAsync(ImportSessionId sessionId, CancellationToken ct = default) =>
         db.ImportReceipts.FirstOrDefaultAsync(r => r.Id == sessionId, ct);
+
+    public async Task<Result> SaveReviewAsync(CancellationToken ct)
+    {
+        try
+        {
+            await SaveChangesAsync(ct);
+            return Result.Success();
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            var sessionId = ex.Entries.Select(e => e.Entity).OfType<ImportSession>().FirstOrDefault()?.Id.Value;
+            logger?.LogWarning(ex, "Review save rejected for session {SessionId}. Error: {ErrorCode}.",
+                sessionId, ImportSession.StaleReview.Code);
+            // The session token or Ready status changed after validation. EF rolled back the graph.
+            return ImportSession.StaleReview;
+        }
+    }
 
     public async Task SaveChangesAsync(CancellationToken ct = default)
     {

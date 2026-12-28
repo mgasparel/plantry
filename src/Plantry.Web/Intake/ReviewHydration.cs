@@ -2,7 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace Plantry.Web.Intake;
 
-public sealed record CountPreview(decimal? Quantity, Guid UnitId, EstimateHydration? Estimate, string? BasisToken = null);
+public sealed record CountPreview(decimal? Quantity, Guid UnitId, EstimateHydration? Estimate, string? BasisToken = null,
+    PackHydration? Pack = null);
+public sealed record PackHydration(Guid ProductId, Guid UnitId, int? UnitsPerCase, bool Ambiguous, bool RequiresChoice, bool Cleared = false);
 
 public sealed record SessionHydration(
     string MerchantText,
@@ -47,7 +49,8 @@ public sealed record SessionHydration(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<StagedProductHydration>? StagedProducts = null,
     string? OriginalMerchantText = null,
-    Guid? EffectiveStoreId = null);
+    Guid? EffectiveStoreId = null,
+    Guid? ReviewToken = null);
 
 /// <summary>A catalog product the drawer can resolve a line to, with the defaults the
 /// client applies on (re-)selection.</summary>
@@ -112,7 +115,9 @@ public sealed record LineHydration(
     int? ObservedCases = null,
     int? PrintedPerCase = null,
     bool? StoreItemApproved = null,
-    int? ApprovedPerCase = null);
+    int? ApprovedPerCase = null,
+    string? ItemSource = null,
+    PackHydration? Pack = null);
 
 /// <summary>Measured sale, approximate count and the reason for the suggestion.</summary>
 public sealed record EstimateHydration(

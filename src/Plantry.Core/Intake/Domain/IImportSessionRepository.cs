@@ -23,6 +23,16 @@ public sealed record ImportLineProvenanceRow(
 
 public interface IImportSessionRepository
 {
+    Task<Guid?> MatchStoreAsync(HouseholdId household, string? merchant, CancellationToken ct) =>
+        Task.FromResult<Guid?>(null);
+
+    Task<IReadOnlyList<StoreItemEvidence>> StoreItemsAsync(HouseholdId household, Guid storeId,
+        string[] descriptions, string[] identifiers, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StoreItemEvidence>>([]);
+
+    Task<IReadOnlyList<PackEvidence>> PacksAsync(HouseholdId household, Guid[] products, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PackEvidence>>([]);
+
     Task<IReadOnlyDictionary<Guid, MeasuredCount>> SuggestCountsAsync(
         HouseholdId household, IReadOnlyCollection<MeasuredSale> sales, CancellationToken ct);
 
@@ -35,6 +45,11 @@ public interface IImportSessionRepository
     Task<ImportSession?> FindAsync(ImportSessionId sessionId, CancellationToken ct = default);
     Task<ImportReceipt?> FindReceiptAsync(ImportSessionId sessionId, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
+    async Task<Result> SaveReviewAsync(CancellationToken ct)
+    {
+        await SaveChangesAsync(ct);
+        return Result.Success();
+    }
     Task<List<ImportSession>> ListPendingAsync(HouseholdId householdId, CancellationToken ct = default);
 
     /// <summary>

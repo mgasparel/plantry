@@ -17,6 +17,19 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
     public string? OriginalMerchantText { get; private set; }
     public string? MerchantText { get; private set; }
     public Guid? EffectiveStoreId { get; private set; }
+    public Guid? ReviewToken { get; private set; }
+
+    internal void AdvanceReview() => ReviewToken = Guid.NewGuid();
+
+    public static Error StaleReview => Error.Custom("Intake.StaleReview", "The receipt changed. Reload it and review your changes.");
+
+    internal Error? CheckReview(Guid? token)
+    {
+        // Older receipts and manual purchase commands predate saved review evidence.
+        if (token is null && (SourceType != ImportSourceType.Receipt || _lines.All(l => l.Match is null)))
+            return null;
+        return token != ReviewToken ? StaleReview : null;
+    }
 
     /// <summary>
     /// The Catalog <c>store_id</c> the user explicitly picked in review (plantry-yobz), held as a bare
@@ -246,6 +259,7 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
         }
         ParsedAt = parsedAt;
         Status = ImportStatus.Ready;
+        AdvanceReview();
         UpdatedAt = parsedAt;
         return Result.Success();
     }

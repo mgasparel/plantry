@@ -8,17 +8,17 @@ namespace Plantry.Intake.Application;
 
 /// <summary>
 /// Bulk-confirms a set of still-Pending <see cref="ImportLine"/>s from their server-side prefill values —
-/// the server enabler for the deck-flow review checklist (plantry-kr9h). The client sends ONLY line ids;
-/// the AI-suggested values never round-trip through the browser (Gate 5). Every id must qualify: the line
-/// exists in the session, is <see cref="LineStatus.Pending"/>, was <see cref="SuggestedConfidence.High"/>,
-/// and its re-derived <see cref="ReviewPrefill"/> chain is COMPLETE — an existing product, quantity &gt; 0,
+/// the server enabler for the deck-flow review checklist (plantry-kr9h). The client sends line ids and the review token;
+/// the saved values never round-trip through the browser (Gate 5). Every id must qualify: the line
+/// exists in the session, is <see cref="LineStatus.Pending"/>, has an approved match,
+/// and its saved <see cref="ReviewPrefill"/> chain is COMPLETE — an existing product, quantity &gt; 0,
 /// and both a unit and a location. This command holds the SINGLE AUTHORITATIVE qualification predicate for a
 /// bulk-confirmable "sure thing"; the island's client-side "sure" sectioning (<c>isSurePending</c>) mirrors
 /// it. (The old <see cref="CommitSessionCommand"/> commit-time auto-confirm pre-pass that once duplicated
 /// this predicate was removed with the deals-deck rewrite, plantry-gpdb.)
 ///
 /// <para><b>Atomic.</b> Every id is validated BEFORE any line is mutated, so a single non-qualifying id
-/// (Low/None confidence, incomplete prefill, already-Confirmed/Dismissed/Committed, or an id from another
+/// (unapproved match, incomplete prefill, already-Confirmed/Dismissed/Committed, or an id from another
 /// session/household) fails the whole command with a descriptive error naming the offending line and
 /// confirms nothing — never a partial confirm. Tenancy + session-Ready guards match
 /// <see cref="RestoreLineCommand"/> / <see cref="ReopenLineCommand"/>.</para>
@@ -30,7 +30,8 @@ public sealed class ConfirmLinesCommand(
     IReviewReferenceDataProvider referenceData,
     IClock clock,
     ITenantContext tenant,
-    ILogger<ConfirmLinesCommand>? logger = null)
+    ILogger<ConfirmLinesCommand>? logger = null,
+    Guid? reviewToken = null)
 {
     public async Task<Result<IReadOnlyList<Guid>>> ExecuteAsync(CancellationToken ct = default)
     {
@@ -46,6 +47,11 @@ public sealed class ConfirmLinesCommand(
             logger?.LogWarning("ConfirmLines failed — session {SessionId} not found.", sessionId.Value);
             return Error.NotFound;
         }
+        if (session.CheckReview(reviewToken) is { } stale)
+        {
+            logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
+            return stale;
+        }
         if (session.Status != ImportStatus.Ready)
         {
             logger?.LogWarning("ConfirmLines failed — session {SessionId} is not Ready (status: {Status}).", sessionId.Value, session.Status);
@@ -56,6 +62,7 @@ public sealed class ConfirmLinesCommand(
         // reference data → the shared prefill lookups, plus today's date for any due-date-derived expiry.
         var reference = await referenceData.GetAsync(ct);
         var lookups = ReviewPrefill.BuildLookups(reference);
+        var storeId = reference.MatchStore(session.MerchantText, session.SelectedStoreId);
         var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
 
         // ── Pass 1: validate EVERY id qualifies before mutating a single line (atomicity). ──
@@ -74,10 +81,10 @@ public sealed class ConfirmLinesCommand(
             var view = ReviewLineView.FromDomain(line);
             var prefill = ReviewPrefill.ComputePrefill(view, lookups, today);
 
-            // The single authoritative qualification predicate for a bulk-confirmable "sure thing": a
-            // still-Pending line the AI was High-confident about, whose server-side prefill is complete.
+            // A prepared receipt needs an approved association. Older reviews retain their original predicate.
             var qualifies = line.Status == LineStatus.Pending
-                && line.SuggestedConfidence == SuggestedConfidence.High
+                && (line.Match is not { Approved: true } || line.Match.StoreId == storeId)
+                && ReviewPrefill.EligibleMatch(view)
                 && !ReviewPrefill.NeedsIndividualReview(view, prefill.UnitId, reference)
                 && prefill.ProductId is not null
                 && prefill.Qty is > 0m
@@ -103,7 +110,7 @@ public sealed class ConfirmLinesCommand(
         {
             var confirm = line.Confirm(
                 prefill.ProductId!.Value, line.SkuId, prefill.Qty!.Value, prefill.UnitId!.Value,
-                prefill.LocationId!.Value, prefill.Expiry, prefill.Price);
+                prefill.LocationId!.Value, prefill.Expiry, prefill.Price, approveStoreItem: line.Match?.Approved);
             if (confirm.IsFailure)
             {
                 logger?.LogWarning(
@@ -114,7 +121,10 @@ public sealed class ConfirmLinesCommand(
             confirmedIds.Add(line.Id.Value);
         }
 
-        await sessions.SaveChangesAsync(ct);
+        session.AdvanceReview();
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ConfirmLinesCommand), logger, ct);
+        if (saved.IsFailure)
+            return saved.Error;
         logger?.LogInformation(
             "Import session {SessionId}: bulk-confirmed {Count} line(s) from their prefill values.",
             sessionId.Value, confirmedIds.Count);

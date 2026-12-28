@@ -5478,6 +5478,33 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "unitsPerCase",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "reviewToken",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "clearFormat",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -5612,6 +5639,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5682,6 +5719,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -5732,6 +5779,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -5764,6 +5821,14 @@
             "name": "lineId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reviewToken",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -5827,6 +5892,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "reviewToken",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -5886,6 +5959,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "reviewToken",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -5936,6 +6017,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "reviewToken",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -5945,6 +6034,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IntakeSummary"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5972,6 +6071,14 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reviewToken",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -9682,6 +9789,16 @@
               "null",
               "string"
             ]
+          },
+          "pack": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PackHydration"
+              }
+            ]
           }
         }
       },
@@ -11519,6 +11636,13 @@
       "IntakeBulkEdit": {
         "type": "object",
         "properties": {
+          "reviewToken": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "lineIds": {
             "type": "array",
             "items": {
@@ -11531,6 +11655,13 @@
       "IntakeHeaderEdit": {
         "type": "object",
         "properties": {
+          "reviewToken": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "merchantText": {
             "type": [
               "null",
@@ -11641,9 +11772,22 @@
       "IntakeLineEdit": {
         "type": "object",
         "properties": {
+          "reviewToken": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "lineId": {
             "type": "string",
             "format": "uuid"
+          },
+          "approveStoreItem": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "createNew": {
             "type": "boolean"
@@ -12079,6 +12223,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "reviewToken": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -12373,6 +12524,22 @@
               "string"
             ],
             "format": "int32"
+          },
+          "itemSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pack": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PackHydration"
+              }
+            ]
           }
         }
       },
@@ -13074,6 +13241,45 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "PackHydration": {
+        "required": [
+          "productId",
+          "unitId",
+          "unitsPerCase",
+          "ambiguous",
+          "requiresChoice"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitsPerCase": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "ambiguous": {
+            "type": "boolean"
+          },
+          "requiresChoice": {
+            "type": "boolean"
+          },
+          "cleared": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

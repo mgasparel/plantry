@@ -30,8 +30,10 @@ internal static class IntakeEndpoints
         session.MapGet("/summary", SummaryAsync).Produces<IntakeSummary>().ProducesProblem(404);
         session.MapGet("/review", ReviewAsync).Produces<IntakeReviewResponse>().ProducesProblem(404).ProducesProblem(409);
         session.MapGet("/lines/{lineId:guid}/count-preview",
-            async (Guid id, Guid lineId, Guid productId, IntakeReviewService review, CancellationToken ct) =>
-                ToResponse(await review.PreviewCountAsync(id, lineId, productId, ct)))
+            async (Guid id, Guid lineId, Guid productId, IntakeReviewService review, CancellationToken ct,
+                int? unitsPerCase, Guid? reviewToken, bool? clearFormat) =>
+                ToResponse(await review.PreviewCountAsync(id, lineId, productId, ct, unitsPerCase, reviewToken,
+                    clearFormat == true)))
             .Produces<CountPreview>().ProducesProblem(404).ProducesProblem(409);
         session.MapPost("/lines/{lineId:guid}/flag-association",
             async (Guid id, Guid lineId, IntakeSessionService service, CancellationToken ct) =>
@@ -40,24 +42,24 @@ internal static class IntakeEndpoints
                 return result.IsSuccess ? TypedResults.NoContent() : Problem(result.Error);
             }).Produces(204).ProducesProblem(404).ProducesProblem(409);
         session.MapPatch("/header", async (Guid id, IntakeHeaderEdit edit, IntakeReviewService review, CancellationToken ct) =>
-            ToResponse(await review.CorrectHeaderAsync(id, edit, ct))).Produces<SavedIntakeHeader>().ProducesProblem(400);
+            ToResponse(await review.CorrectHeaderAsync(id, edit, ct))).Produces<SavedIntakeHeader>().ProducesProblem(400).ProducesProblem(409);
         session.MapPut("/lines/{lineId:guid}", SaveLineAsync).Produces<SavedIntakeLine>()
-            .ProducesProblem(400).ProducesProblem(404).ProducesProblem(422);
+            .ProducesProblem(400).ProducesProblem(404).ProducesProblem(409).ProducesProblem(422);
         session.MapPost("/lines/confirm-bulk", async (Guid id, IntakeBulkEdit edit, IntakeReviewService review, CancellationToken ct) =>
-            ToResponse(await review.ConfirmAsync(id, edit, ct))).Produces<BulkConfirmation>().ProducesProblem(422);
+            ToResponse(await review.ConfirmAsync(id, edit, ct))).Produces<BulkConfirmation>().ProducesProblem(409).ProducesProblem(422);
         session.MapPost("/lines/{lineId:guid}/dismiss",
-            async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct) =>
-                LineStatusResponse(await review.DismissAsync(id, lineId, ct), lineId, LineStatus.Dismissed))
+            async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct, Guid? reviewToken) =>
+                LineStatusResponse(await review.DismissAsync(id, lineId, ct, reviewToken), lineId, LineStatus.Dismissed))
             .Produces<IntakeLineStatus>().ProducesProblem(404).ProducesProblem(409);
         session.MapPost("/lines/{lineId:guid}/restore",
-            async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct) =>
-                LineStatusResponse(await review.RestoreAsync(id, lineId, ct), lineId, LineStatus.Pending))
+            async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct, Guid? reviewToken) =>
+                LineStatusResponse(await review.RestoreAsync(id, lineId, ct, reviewToken), lineId, LineStatus.Pending))
             .Produces<IntakeLineStatus>().ProducesProblem(404).ProducesProblem(409);
         session.MapPost("/lines/{lineId:guid}/reopen",
-            async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct) =>
-                LineStatusResponse(await review.ReopenAsync(id, lineId, ct), lineId, LineStatus.Pending))
+            async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct, Guid? reviewToken) =>
+                LineStatusResponse(await review.ReopenAsync(id, lineId, ct, reviewToken), lineId, LineStatus.Pending))
             .Produces<IntakeLineStatus>().ProducesProblem(404).ProducesProblem(409);
-        session.MapPost("/commit", CommitAsync).Produces<IntakeSummary>().ProducesProblem(422);
+        session.MapPost("/commit", CommitAsync).Produces<IntakeSummary>().ProducesProblem(409).ProducesProblem(422);
         session.MapPost("/discard", DiscardAsync).Produces(204).ProducesProblem(409);
     }
 
@@ -157,8 +159,9 @@ internal static class IntakeEndpoints
     }
 
     private static bool ValidOptions(ReviewReferenceData reference, Guid? unit, Guid? location,
-        Guid? defaultUnit, Guid? defaultLocation, Guid? category) =>
-        reference.Units.Any(u => u.Id == unit) && reference.Locations.Any(l => l.Id == location)
+        Guid? defaultUnit, Guid? defaultLocation, Guid? category, bool allowMissingLocation = false) =>
+        reference.Units.Any(u => u.Id == unit)
+        && (allowMissingLocation && location is null || reference.Locations.Any(l => l.Id == location))
         && (defaultUnit is null || reference.Units.Any(u => u.Id == defaultUnit))
         && (defaultLocation is null || reference.Locations.Any(l => l.Id == defaultLocation))
         && (category is null || reference.Categories.Any(c => c.Id == category));
@@ -171,7 +174,7 @@ internal static class IntakeEndpoints
     {
         var reference = await provider.GetAsync(ct);
         if (!ValidOptions(reference, edit.UnitId, edit.LocationId, edit.NewProductDefaultUnitId,
-                edit.NewProductDefaultLocationId, edit.NewProductCategoryId))
+                edit.NewProductDefaultLocationId, edit.NewProductCategoryId, allowMissingLocation: edit.Quantity is null))
             return InvalidOptions();
         if (!edit.CreateNew && !reference.Products.Any(p => p.Id == edit.ProductId
                 && (edit.SkuId == null || p.Skus.Any(s => s.Id == edit.SkuId))))
@@ -201,15 +204,15 @@ internal static class IntakeEndpoints
     private static async Task<IResult> SummaryAsync(Guid id, IntakeHistoryService history, CancellationToken ct) =>
         ToResponse(await history.SummaryAsync(id, ct));
 
-    private static async Task<IResult> CommitAsync(Guid id, IntakeReviewService review, IntakeHistoryService history, CancellationToken ct)
+    private static async Task<IResult> CommitAsync(Guid id, IntakeReviewService review, IntakeHistoryService history, CancellationToken ct, Guid? reviewToken)
     {
-        var result = await review.CommitAsync(id, ct);
+        var result = await review.CommitAsync(id, ct, reviewToken);
         return result.IsFailure ? Problem(result.Error) : await SummaryAsync(id, history, ct);
     }
 
-    private static async Task<IResult> DiscardAsync(Guid id, IntakeReviewService review, CancellationToken ct)
+    private static async Task<IResult> DiscardAsync(Guid id, IntakeReviewService review, CancellationToken ct, Guid? reviewToken)
     {
-        var result = await review.DiscardAsync(id, ct);
+        var result = await review.DiscardAsync(id, ct, reviewToken);
         return result.IsFailure ? Problem(result.Error) : TypedResults.NoContent();
     }
 
@@ -250,7 +253,8 @@ internal static class IntakeEndpoints
             h.CurrencySymbol,
             h.StagedProducts,
             h.OriginalMerchantText,
-            h.EffectiveStoreId));
+            h.EffectiveStoreId,
+            h.ReviewToken));
     }
 
     private static IResult ToResponse<T>(Result<T> result) =>
@@ -264,7 +268,7 @@ internal static class IntakeEndpoints
             "not_found" => 404,
             "unauthorized" => 403,
             "file_too_large" => 413,
-            "session_not_ready" or "session_not_committed" or "invalid_transition" or
+            "stale_review" or "session_not_ready" or "session_not_committed" or "invalid_transition" or
                 "line_already_committed" or "line_already_dismissed" or "line_not_dismissed" or "line_not_confirmed" => 409,
             "empty_image" or "unsupported_content_type" or "invalid_image_signature" or "undecodable_image"
                 or "validation_failed" or "invalid_purchase_date" or "invalid_purchase_time" or "no_lines_to_confirm" => 400,
@@ -318,4 +322,5 @@ public sealed record IntakeReviewResponse(Guid SessionId,
     string CurrencySymbol,
     IReadOnlyList<StagedProductHydration>? StagedProducts,
     string? OriginalMerchantText,
-    Guid? EffectiveStoreId);
+    Guid? EffectiveStoreId,
+    Guid? ReviewToken = null);

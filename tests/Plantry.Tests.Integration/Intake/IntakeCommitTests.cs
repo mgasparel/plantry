@@ -348,18 +348,27 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             await setup.SaveChangesAsync();
         }
 
-        foreach (var printedSize in new int?[] { 12, null, 8 })
+        foreach (var (printedSize, source) in new (int?, ItemSource)[]
+        {
+            (12, ItemSource.Unfamiliar), (null, ItemSource.Identifier),
+            (12, ItemSource.ApprovedPair), (8, ItemSource.Identifier)
+        })
         {
             var size = printedSize ?? 12;
+            var first = source == ItemSource.Unfamiliar;
+            var exact = source == ItemSource.ApprovedPair;
+            var teachSize = first || size == 8;
             var text = printedSize is null ? "BUBLY LIME" : $"BUBLY LIME {size}PK";
-            var parsedLine = new ParsedLine(1, text, null, null, 2m, "case", 12m, "none",
+            var parsedLine = new ParsedLine(1, text, exact ? "Flour" : null, exact ? _productId.Value : null,
+                2m, "case", 12m, exact ? "high" : "none",
                 $$"""{"receipt_text":"{{text}}","item_id":"0017","cases":2,"per_case":{{printedSize?.ToString() ?? "null"}}}""",
                 ItemIdentifier: "0017", Cases: 2, PrintedPerCase: printedSize);
             ImportSessionId id;
             await using (var parse = NewIntakeDb())
             {
                 id = (await new ParseSessionCommand([1], "image/jpeg", _userId,
-                    new ImportSessionRepository(parse), new MeasuredReceipt(parsedLine),
+                    new ImportSessionRepository(parse), new FixedReceipt(new ReceiptParseResult(
+                        exact ? "Corner  store" : "Corner store", [parsedLine])),
                     new CatalogHintProvider(new ProductRepository(parse), new UnitRepository(parse)),
                     Clock, tenant).ExecuteAsync()).Value;
             }
@@ -375,29 +384,59 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                     ReviewDate, Clock.UtcNow, TimeZoneInfo.Utc, "$").Lines);
                 Assert.Equal((await review.Stores.SingleAsync()).Id.Value, view.EffectiveStoreId);
                 Assert.Null(view.SelectedStoreId);
-                Assert.Equal("Corner store", view.OriginalMerchantText);
+                Assert.Equal(exact ? "Corner  store" : "Corner store", view.OriginalMerchantText);
                 Assert.Equal(text, shown.ObservedDescription);
                 Assert.Equal("0017", shown.ItemIdentifier);
                 Assert.Equal(2, shown.ObservedCases);
                 Assert.Equal(printedSize, shown.PrintedPerCase);
                 Assert.Null(shown.ApprovedPerCase);
-                Assert.Null(shown.Prefill.ProductId);
+                Assert.Equal(source.ToString(), shown.ItemSource);
+                Assert.Equal(first ? null : bubly.Id.ToString(), shown.Prefill.ProductId);
                 Assert.Null(shown.Prefill.LocationId);
-                Assert.Null(shown.Prefill.UnitId);
-                Assert.Equal(2m, shown.Prefill.Quantity);
+                Assert.Equal(first ? null : each.Id.ToString(), shown.Prefill.UnitId);
+                Assert.Equal(first ? 2m : size == 8 ? null : 24m, shown.Prefill.Quantity);
                 Assert.Equal(12m, shown.Prefill.Price);
-                Assert.True((await new ResolveLineCommand(id, ImportLineId.From(Guid.Parse(shown.Line.LineId)), bubly.Id.Value,
+                Assert.Equal(!exact, shown.RequiresIndividualReview);
+                Assert.Equal(first ? null : 12, shown.Pack?.UnitsPerCase);
+                Assert.Equal(size == 8, shown.Pack?.RequiresChoice ?? false);
+                Assert.NotNull(view.ReviewToken);
+                var lineId = ImportLineId.From(Guid.Parse(shown.Line.LineId));
+                Task<Result> Save(bool approve, CaseFormat? format) => new ResolveLineCommand(id, lineId, bubly.Id.Value,
                     null, 2 * size, each.Id.Value, _locationId, null, 12m, sessions, tenant,
-                    quantityEntered: true, format: new CaseFormat(size)).ExecuteAsync()).IsSuccess);
+                    format: format, reviewToken: view.ReviewToken, approveStoreItem: approve).ExecuteAsync();
+                timer.Stop();
+                if (size == 8)
+                {
+                    Assert.Equal("Intake.InvalidFormat", (await Save(true, null)).Error.Code);
+                    foreach (var (qty, unit, format) in new (int, Guid, CaseFormat?)[]
+                    {
+                        (24, _gramsId.Value, null), (16, _gramsId.Value, new(8)), (24, each.Id.Value, new(8))
+                    })
+                    {
+                        var result = await new ResolveLineCommand(id, lineId, bubly.Id.Value, null, qty, unit,
+                            _locationId, null, 12m, sessions, tenant, reviewToken: view.ReviewToken,
+                            approveStoreItem: true, format: format).ExecuteAsync();
+                        Assert.Equal("Intake.InvalidFormat", result.Error.Code);
+                    }
+                }
+                if (source == ItemSource.Identifier)
+                    Assert.Equal("Intake.UnapprovedItem", (await Save(false, teachSize ? new(size) : null)).Error.Code);
+                Assert.Equal(first ? 0 : exact ? 2 : size == 8 ? 3 : 1, await review.StockEntries.CountAsync());
+                timer.Start();
+                Assert.True((await Save(true, teachSize ? new(size) : null)).IsSuccess);
+                timer.Stop();
+                Assert.Equal("Intake.StaleReview", (await Save(true, new(size))).Error.Code);
             }
 
+            timer.Start();
             await using (var reload = NewIntakeDb())
             {
                 var confirmed = await reload.ImportLines.SingleAsync(l => l.SessionId == id);
                 Assert.Equal(LineStatus.Confirmed, confirmed.Status);
                 Assert.Equal(2 * size, confirmed.Quantity);
                 Assert.True(confirmed.StoreItemApproved);
-                Assert.Equal(size, confirmed.ApprovedPerCase);
+                Assert.Equal(teachSize ? size : null, confirmed.ApprovedPerCase);
+                Assert.Equal(first ? null : 12, confirmed.Match?.Pack?.UnitsPerCase);
                 Assert.Equal(printedSize, confirmed.PrintedPerCase);
             }
             timer.Stop();
@@ -410,7 +449,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             Assert.Equal("0017", line.ItemIdentifier);
             Assert.Equal(2, line.ObservedCases);
             Assert.Equal(printedSize, line.PrintedPerCase);
-            Assert.Equal(size, line.ApprovedPerCase);
+            Assert.Equal(teachSize ? size : null, line.ApprovedPerCase);
             Assert.True(line.StoreItemApproved);
             var session = await verify.ImportSessions.SingleAsync(s => s.Id == id);
             Assert.Null(session.SelectedStoreId);
@@ -419,8 +458,269 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             var observation = await verify.PriceObservations.SingleAsync(p => p.Id == observationId);
             Assert.Equal(session.EffectiveStoreId, observation.StoreId);
             Assert.Equal(12m, observation.Price);
-            output.WriteLine($"Bubly {text} review {timer.Elapsed.TotalMilliseconds:F2} ms; committed {line.Quantity} ea");
+            var edits = first ? "product, size, location" : exact ? "location" :
+                size == 8 ? "approve wording, size, location" : "approve wording, location";
+            output.WriteLine($"Bubly {text} {source} review {timer.Elapsed.TotalMilliseconds:F2} ms; {edits}; committed {line.Quantity} ea");
         }
+    }
+
+    [Fact]
+    public async Task Reopening_a_rematch_restores_only_the_original_product_pack_and_measured_basis()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var unit = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var original = Product.Create(_household, "Lime", unit.Id, Clock);
+        var replacement = Product.Create(_household, "Cherry", unit.Id, Clock);
+        var store = Store.Create(_household, "Corner store", Clock);
+        ImportSessionId id;
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Units.Add(unit);
+            setup.Products.AddRange(original, replacement);
+            setup.Stores.Add(store);
+            foreach (var (product, size, count) in new[] { (original, 12, 8), (replacement, 6, 3) })
+            {
+                var receipt = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+                var cases = receipt.AddLine(1, product.Name + " CASE", SuggestedConfidence.None, null,
+                    itemIdentifier: product.Id == original.Id ? "0017" : "0020", cases: 2);
+                var measured = receipt.AddLine(2, product.Name + " WEIGHT", SuggestedConfidence.None, null,
+                    receiptWeight: 1000m, receiptWeightUnitLabel: "g");
+                receipt.MarkReady(store.Name, Clock.UtcNow);
+                cases.Confirm(product.Id.Value, null, 2 * size, unit.Id.Value, _locationId, null, null,
+                    format: new CaseFormat(size));
+                measured.Confirm(product.Id.Value, null, count, unit.Id.Value, _locationId, null, null,
+                    quantityEntered: true);
+                cases.MarkCommitted(Guid.NewGuid(), null);
+                measured.MarkCommitted(Guid.NewGuid(), null, receiptWeightUnitId: _gramsId.Value);
+                receipt.MarkCommitted(Clock.UtcNow, store.Id.Value);
+                setup.ImportSessions.Add(receipt);
+            }
+            await setup.SaveChangesAsync();
+            var parsed = new ReceiptParseResult(store.Name,
+            [
+                new ParsedLine(1, "Lime CASE", null, null, 2m, "case", 12m, "none", "{}", ItemIdentifier: "0017", Cases: 2),
+                new ParsedLine(2, "Lime WEIGHT", null, null, 1000m, "g", 4m, "none", "{}"),
+                new ParsedLine(3, "Cherry CASE", null, null, 2m, "case", 10m, "none", "{}", Cases: 2)
+            ]);
+            id = (await new ParseSessionCommand([1], "image/jpeg", _userId, new ImportSessionRepository(setup),
+                new FixedReceipt(parsed), new CatalogHintProvider(new ProductRepository(setup), new UnitRepository(setup)),
+                Clock, tenant).ExecuteAsync()).Value;
+        }
+
+        await using (var review = NewIntakeDb())
+        {
+            var sessions = new ImportSessionRepository(review);
+            var session = (await sessions.FindAsync(id))!;
+            var cases = session.Lines.Single(l => l.LineNo == 1);
+            var measured = session.Lines.Single(l => l.LineNo == 2);
+            var other = session.Lines.Single(l => l.LineNo == 3);
+            Assert.Equal(12, cases.Match!.Pack!.UnitsPerCase);
+            Assert.Equal(8, measured.CountSuggestion!.Count);
+            var unchanged = other.Match;
+            Task<Result> Rematch(ImportLine line, decimal quantity, string? basis = null) =>
+                new ResolveLineCommand(id, line.Id, replacement.Id.Value, null, quantity, unit.Id.Value,
+                    _locationId, null, line.SuggestedPrice, sessions, tenant,
+                    basisToken: basis, reviewToken: session.ReviewToken).ExecuteAsync();
+            Assert.True((await Rematch(cases, 12)).IsSuccess);
+            var sale = new MeasuredSale(measured.Id.Value, replacement.Id.Value, 1000m, "g", null);
+            var preview = (await sessions.SuggestCountsAsync(_household, [sale], default))[measured.Id.Value];
+            Assert.True((await Rematch(measured, 3, preview.BasisToken(measured.Id.Value))).IsSuccess);
+            Assert.Equal(6, cases.Match!.Pack!.UnitsPerCase);
+            Assert.Equal(3, measured.CountSuggestion!.Count);
+            foreach (var line in new[] { cases, measured })
+                Assert.True((await new ReopenLineCommand(id, line.Id, sessions, tenant,
+                    reviewToken: session.ReviewToken).ExecuteAsync()).IsSuccess);
+            Assert.Equal(unchanged, other.Match);
+        }
+
+        await using var reload = NewIntakeDb();
+        var reference = new ReviewReferenceDataProvider(new ProductRepository(reload), new UnitRepository(reload),
+            new LocationRepository(reload), new CategoryRepository(reload), new StoreRepository(reload));
+        var view = (await new GetSessionForReviewQuery(id, new ImportSessionRepository(reload), reference, tenant)
+            .ExecuteAsync()).Value;
+        var rows = new IntakeReviewHydrationBuilder().Build(view, ReviewDate, Clock.UtcNow, TimeZoneInfo.Utc, "$").Lines;
+        Assert.Equal(original.Id.ToString(), rows[0].Prefill.ProductId);
+        Assert.Equal(unit.Id.ToString(), rows[0].Prefill.UnitId);
+        Assert.Equal(24m, rows[0].Prefill.Quantity);
+        Assert.Equal(12, rows[0].Pack!.UnitsPerCase);
+        Assert.Equal("ApprovedPair", rows[0].ItemSource);
+        Assert.Equal(original.Id.ToString(), rows[1].Prefill.ProductId);
+        Assert.Equal(8m, rows[1].Prefill.Quantity);
+        Assert.Equal("PurchaseHistory", rows[1].Estimate!.Source);
+        Assert.Equal(1, rows[1].Estimate!.Purchases);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal("Pending", row.Line.Status);
+            Assert.Null(row.ApprovedPerCase);
+            Assert.Null(row.QuantityEntered);
+            Assert.Null(row.StoreItemApproved);
+        });
+        Assert.Empty(await reload.StockEntries.ToListAsync());
+        Assert.Empty(await reload.PriceObservations.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Receipt_recognition_uses_committed_pairs_and_independent_formats_and_refreshes_only_changed_inputs()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var unit = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var lime = Product.Create(_household, "Bubly Lime", unit.Id, Clock);
+        var cherry = Product.Create(_household, "Bubly Cherry", unit.Id, Clock);
+        lime.SetDefaultLocation(LocationId.From(_locationId), Clock);
+        var store = Store.Create(_household, "Corner store", Clock);
+        var other = Store.Create(_household, "Other store", Clock);
+        Guid flagged;
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Units.Add(unit);
+            setup.Products.AddRange(lime, cherry);
+            setup.Stores.AddRange(store, other);
+
+            Guid Teach(Store merchant, string description, string? identifier, Product product,
+                int? format = null, bool flag = false, bool manual = false)
+            {
+                var receipt = ImportSession.Start(_household, manual ? ImportSourceType.Manual : ImportSourceType.Receipt,
+                    _userId, Clock);
+                var line = receipt.AddLine(1, description, SuggestedConfidence.None, null,
+                    itemIdentifier: identifier, cases: 2);
+                receipt.MarkReady(merchant.Name, Clock.UtcNow);
+                line.Confirm(product.Id.Value, null, 2 * (format ?? 12), unit.Id.Value, _locationId, null, null,
+                    format: format is { } size ? new(size) : null);
+                line.MarkCommitted(Guid.NewGuid(), null);
+                if (flag)
+                    line.FlagAssociation();
+                receipt.MarkCommitted(Clock.UtcNow, merchant.Id.Value);
+                setup.ImportSessions.Add(receipt);
+                return line.Id.Value;
+            }
+
+            Teach(store, "LIME", "0017", lime, 12);
+            Teach(store, "LIME MRJ", "0018", lime);
+            Teach(store, "CHERRY", "0020", cherry);
+            Teach(store, "MIX", "0001", lime);
+            Teach(store, "MIX", "0002", cherry);
+            Teach(store, "OLD", "0003", lime);
+            flagged = Teach(store, "OLD", "0003", lime, 8, flag: true);
+            Teach(store, "MANUAL", "0004", cherry, 8, manual: true);
+            Teach(other, "LIME", "0017", cherry);
+            await setup.SaveChangesAsync();
+        }
+
+        var parsed = new (string Text, string? Identifier)[]
+        {
+            ("LIME", "0017"), ("LIME", null), ("LIME", "0018"), ("LIME MRJ", "0017"),
+            ("LIME", "0099"), ("MIX", null), ("OLD", "0003"), ("MANUAL", "0004"),
+            ("CHERRY", "0020"), ("LIME MRJ", "0018")
+        };
+        var lines = parsed.Select((pair, index) => new ParsedLine(index + 1, pair.Text, null, null,
+            2, "case", null, "none", "{}", ItemIdentifier: pair.Identifier, Cases: 2)).ToList();
+        ImportSessionId id;
+        var counter = new QueryCountingInterceptor();
+        await using (var parse = new PlantryDbContext(new DbContextOptionsBuilder<PlantryDbContext>()
+            .UseNpgsql(db.ConnectionString).AddInterceptors(counter).Options))
+        {
+            parse.SetHouseholdId(_household.Value);
+            var repository = new ImportSessionRepository(parse);
+            id = (await new ParseSessionCommand([1], "image/jpeg", _userId,
+                repository, new FixedReceipt(new ReceiptParseResult("Corner store", lines)),
+                new CatalogHintProvider(new ProductRepository(parse), new UnitRepository(parse)),
+                Clock, tenant).ExecuteAsync()).Value;
+            Assert.Equal(1, counter.CountMatching("l.observed_description = ANY"));
+            Assert.Equal(1, counter.CountMatching("l.approved_per_case > 0"));
+            Assert.Empty(await repository.StoreItemsAsync(HouseholdId.New(), store.Id.Value, ["LIME"], ["0017"], default));
+            Assert.Empty(await repository.PacksAsync(HouseholdId.New(), [lime.Id.Value], default));
+            Assert.Empty(await parse.StockEntries.ToListAsync());
+        }
+
+        await using (var changedHistory = NewIntakeDb())
+        {
+            var previous = await changedHistory.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(flagged));
+            Assert.True(previous.AssociationFlagged);
+            var original = await changedHistory.ImportLines.SingleAsync(l => l.ObservedDescription == "LIME"
+                && l.ProductId == lime.Id.Value && l.Status == LineStatus.Committed);
+            original.FlagAssociation();
+            await changedHistory.SaveChangesAsync();
+        }
+
+        await using var review = NewIntakeDb();
+        var sessions = new ImportSessionRepository(review);
+        var reference = new ReviewReferenceDataProvider(new ProductRepository(review), new UnitRepository(review),
+            new LocationRepository(review), new CategoryRepository(review), new StoreRepository(review));
+        var view = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
+        Assert.Equal(new[]
+        {
+            ItemSource.ApprovedPair, ItemSource.ApprovedDescription, ItemSource.Description, ItemSource.Description,
+            ItemSource.Description, ItemSource.Ambiguous, ItemSource.Flagged, ItemSource.Unfamiliar,
+            ItemSource.ApprovedPair, ItemSource.ApprovedPair
+        }, view.Lines.Select(l => l.Match!.Source));
+        Assert.Equal(12, view.Lines[0].Match!.Pack!.UnitsPerCase);
+        Assert.Null(view.Lines[8].Match!.Pack!.UnitsPerCase);
+        Assert.Null(view.Lines[6].Match!.ProductId);
+        Assert.Null(view.Lines[7].Match!.ProductId);
+        var confirm = new ConfirmLinesCommand(id, [ImportLineId.From(view.Lines[2].LineId)], sessions,
+            reference, Clock, tenant, reviewToken: view.ReviewToken);
+        Assert.Equal("Intake.LineNotConfirmable", (await confirm.ExecuteAsync()).Error.Code);
+
+        var approved = new ConfirmLinesCommand(id, [ImportLineId.From(view.Lines[1].LineId)], sessions,
+            reference, Clock, tenant, reviewToken: view.ReviewToken);
+        Assert.True((await approved.ExecuteAsync()).IsSuccess);
+        var confirmed = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
+        Assert.Equal(24, confirmed.Lines[1].Quantity);
+        Assert.Null(confirmed.Lines[1].ApprovedPerCase);
+        var clearedId = ImportLineId.From(confirmed.Lines[0].LineId);
+        var clear = new ResolveLineCommand(id, clearedId, lime.Id.Value, null, null, unit.Id.Value,
+            _locationId, null, 12m, sessions, tenant, reviewToken: confirmed.ReviewToken, format: new(null));
+        Assert.True((await clear.ExecuteAsync()).IsSuccess);
+        await using (var reload = NewIntakeDb())
+        {
+            var saved = await reload.ImportLines.SingleAsync(l => l.Id == clearedId);
+            Assert.Equal(LineStatus.Pending, saved.Status);
+            Assert.True(saved.Match!.Pack!.Cleared);
+            Assert.Null(saved.ApprovedPerCase);
+            Assert.Null(saved.Quantity);
+            var prefill = ReviewPrefill.ComputePrefill(ReviewLineView.FromDomain(saved),
+                ReviewPrefill.BuildLookups(view.ReferenceData), ReviewDate);
+            Assert.Null(prefill.Qty);
+            Assert.Equal(12m, prefill.Price);
+        }
+        var clearedToken = (await sessions.FindAsync(id))!.ReviewToken;
+        var bypass = new ResolveLineCommand(id, clearedId, lime.Id.Value, null, 24, unit.Id.Value,
+            _locationId, null, 13m, sessions, tenant, reviewToken: clearedToken);
+        Assert.Equal("Intake.InvalidFormat", (await bypass.ExecuteAsync()).Error.Code);
+        var priceOnly = new ResolveLineCommand(id, clearedId, lime.Id.Value, null, null, unit.Id.Value,
+            _locationId, null, 13m, sessions, tenant, reviewToken: clearedToken);
+        Assert.True((await priceOnly.ExecuteAsync()).IsSuccess);
+        var afterPrice = (await sessions.FindAsync(id))!;
+        var cleared = afterPrice.Lines.Single(l => l.Id == clearedId);
+        Assert.True(cleared.Match!.Pack!.Cleared);
+        Assert.Null(cleared.ApprovedPerCase);
+        Assert.Equal(13m, cleared.Price);
+        var dismissed = ImportLineId.From(confirmed.Lines[9].LineId);
+        Assert.True((await new DismissLineCommand(id, dismissed, sessions, tenant,
+            reviewToken: afterPrice.ReviewToken).ExecuteAsync()).IsSuccess);
+        var afterDismiss = (await sessions.FindAsync(id))!.ReviewToken;
+        var edit = new CorrectSessionHeaderCommand(id, other.Name, other.Id.Value, null, null,
+            sessions, reference, Clock, tenant, reviewToken: afterDismiss);
+        Assert.True((await edit.ExecuteAsync()).IsSuccess);
+        Assert.Equal("Intake.StaleReview", (await edit.ExecuteAsync()).Error.Code);
+        var afterSwitch = (await sessions.FindAsync(id))!.ReviewToken;
+        Assert.True((await new RestoreLineCommand(id, dismissed, sessions, tenant,
+            reviewToken: afterSwitch).ExecuteAsync()).IsSuccess);
+        var switched = (await new GetSessionForReviewQuery(id, sessions, reference, tenant).ExecuteAsync()).Value;
+        var staleBulk = new ConfirmLinesCommand(id, [dismissed], sessions, reference, Clock, tenant,
+            reviewToken: switched.ReviewToken);
+        Assert.Equal("Intake.LineNotConfirmable", (await staleBulk.ExecuteAsync()).Error.Code);
+        Assert.Equal(cherry.Id.Value, switched.Lines[0].Match!.ProductId);
+        Assert.Equal(lime.Id.Value, switched.Lines[0].ProductId);
+        Assert.True(switched.Lines[0].Match!.Pack!.Cleared);
+        Assert.Equal(13m, switched.Lines[0].Price);
+        Assert.Null(switched.Lines[0].Quantity);
+        Assert.False(switched.Lines[1].StoreItemApproved);
+        Assert.Equal(24, switched.Lines[1].Quantity);
+        Assert.Equal(ItemSource.Unfamiliar, switched.Lines[9].Match!.Source);
+        Assert.Null(switched.Lines[9].Match!.Pack);
+        Assert.Empty(await review.StockEntries.ToListAsync());
+        Assert.Empty(await review.PriceObservations.ToListAsync());
     }
 
     [Fact]
@@ -459,7 +759,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             {
                 var format = row.LineNo == 1 ? new CaseFormat(12) : null;
                 Assert.True((await new ResolveLineCommand(id, ImportLineId.From(row.LineId), _productId.Value,
-                    null, 24, _gramsId.Value, _locationId, null, null, sessions, tenant, format: format)
+                    null, 24, _gramsId.Value, _locationId, null, null, sessions, tenant, format: format,
+                    reviewToken: (await sessions.FindAsync(id))!.ReviewToken)
                     .ExecuteAsync()).IsSuccess);
             }
         }
@@ -665,7 +966,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                 [new MeasuredSale(row.LineId, bananas.Id.Value, 1.5m, "kg", null)], default);
             var result = await new ResolveLineCommand(sessionId, ImportLineId.From(row.LineId), bananas.Id.Value,
                 null, count, each.Id.Value, _locationId, null, 3m, sessions, tenant,
-                quantityEntered: shown.Qty != count, basisToken: preview[row.LineId].BasisToken(row.LineId)).ExecuteAsync();
+                quantityEntered: shown.Qty != count, basisToken: preview[row.LineId].BasisToken(row.LineId),
+                reviewToken: view.ReviewToken).ExecuteAsync();
             Assert.True(result.IsSuccess);
         }
 
@@ -743,9 +1045,10 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         await using (var review = NewIntakeDb())
         {
             var sessions = new ImportSessionRepository(review);
-            var row = Assert.Single((await sessions.FindAsync(later))!.Lines);
+            var receipt = (await sessions.FindAsync(later))!;
+            var row = Assert.Single(receipt.Lines);
             var resolve = new ResolveLineCommand(later, row.Id, bananas.Id.Value, null, 4m, each.Id.Value,
-                _locationId, null, 3m, sessions, tenant, quantityEntered: true);
+                _locationId, null, 3m, sessions, tenant, quantityEntered: true, reviewToken: receipt.ReviewToken);
             Assert.True((await resolve.ExecuteAsync()).IsSuccess);
         }
         Assert.True((await ExecuteCommitWithRealAdaptersAsync(later, null)).IsSuccess);
@@ -761,7 +1064,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
             Assert.Equal(12m, line.EstimatedEachCount);
             var shown = ReviewPrefill.ComputePrefill(line, ReviewPrefill.BuildLookups(view.ReferenceData), DateOnly.FromDateTime(Clock.UtcNow.UtcDateTime));
             Assert.Equal(8m, shown.Qty);
-            var bulk = new ConfirmLinesCommand(open, [ImportLineId.From(line.LineId)], sessions, reference, Clock, tenant);
+            var bulk = new ConfirmLinesCommand(open, [ImportLineId.From(line.LineId)], sessions, reference, Clock, tenant,
+                reviewToken: view.ReviewToken);
             Assert.True((await bulk.ExecuteAsync()).IsSuccess);
         }
         Assert.True((await ExecuteCommitWithRealAdaptersAsync(open, null)).IsSuccess);
@@ -1032,11 +1336,12 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     private async Task<Result> ExecuteCommitWithRealAdaptersAsync(ImportSessionId sessionId, int? failAddStockOnCall)
     {
         await using var intakeDb = NewIntakeDb();
-        return await BuildCommand(intakeDb, sessionId, failAddStockOnCall).ExecuteAsync();
+        var token = await intakeDb.ImportSessions.Where(s => s.Id == sessionId).Select(s => s.ReviewToken).SingleAsync();
+        return await BuildCommand(intakeDb, sessionId, failAddStockOnCall, token).ExecuteAsync();
     }
 
     private CommitSessionCommand BuildCommand(PlantryDbContext intakeDb, ImportSessionId sessionId,
-        int? failAddStockOnCall = null)
+        int? failAddStockOnCall = null, Guid? reviewToken = null)
     {
         var tenant = new TestTenant(_household.Value);
         var products = new ProductRepository(intakeDb);
@@ -1062,7 +1367,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                 _priceLog),
             new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb)),
-            Clock, tenant, intakeDb, NullLogger<CommitSessionCommand>.Instance);
+            Clock, tenant, intakeDb, NullLogger<CommitSessionCommand>.Instance, reviewToken);
     }
 
     private PlantryDbContext NewIntakeDb() => NewIntakeDbFor(_household);
