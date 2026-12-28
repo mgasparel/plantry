@@ -53,6 +53,20 @@ public sealed class LineCommitDecisionTests
     }
 
     [Fact]
+    public void Case_variants_resolve_consistently_for_review_and_pricing()
+    {
+        var units = new ReviewUnitOption[]
+        {
+            new(Guid.CreateVersion7(), "KG", "Kilograms", ReviewUnitDimension.Mass),
+            new(_kgUnitId, "kg", "Kilogram", ReviewUnitDimension.Mass)
+        };
+        var data = new ReviewReferenceData([], units, [], [], []);
+        Assert.Equal(_kgUnitId, ReviewPrefill.BuildLookups(data).UnitIdByCode["KG"]);
+        Assert.True(new ReviewReferenceLookup(data).TryResolveWeightUnit("kg", out var id));
+        Assert.Equal(_kgUnitId, id);
+    }
+
+    [Fact]
     public void Lookup_Rejects_Count_Units_As_Weight()
     {
         Assert.False(Lookup().TryResolveWeightUnit("each", out _));

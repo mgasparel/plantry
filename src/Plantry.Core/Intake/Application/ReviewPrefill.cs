@@ -25,7 +25,8 @@ public static class ReviewPrefill
     /// by the hydration builder and the <see cref="ConfirmLinesCommand"/> bulk-confirm predicate.</summary>
     public static Lookups BuildLookups(ReviewReferenceData reference) =>
         new(
-            reference.Units.ToDictionary(u => u.Code, u => u.Id, StringComparer.OrdinalIgnoreCase),
+            reference.Units.GroupBy(u => u.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Last().Id, StringComparer.OrdinalIgnoreCase),
             reference.Products.ToDictionary(p => p.Id, p => p.Name),
             reference.Products.ToDictionary(p => p.Id, p => p.DefaultLocationId),
             reference.Products.ToDictionary(p => p.Id, p => p.DefaultUnitId),

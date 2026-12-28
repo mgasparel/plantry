@@ -7,9 +7,14 @@ public sealed class ReviewReferenceLookup
 {
     private readonly IReadOnlyDictionary<string, Guid> _massUnits;
 
-    public ReviewReferenceLookup(ReviewReferenceData reference) =>
-        _massUnits = reference.Units.Where(u => u.Dimension == ReviewUnitDimension.Mass)
-            .ToDictionary(u => u.Code, u => u.Id, StringComparer.OrdinalIgnoreCase);
+    public ReviewReferenceLookup(ReviewReferenceData reference)
+    {
+        var units = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        foreach (var unit in reference.Units)
+            if (unit.Dimension == ReviewUnitDimension.Mass)
+                units[unit.Code] = unit.Id;
+        _massUnits = units;
+    }
 
     public bool TryResolveWeightUnit(string label, out Guid unitId) =>
         _massUnits.TryGetValue(label, out unitId);

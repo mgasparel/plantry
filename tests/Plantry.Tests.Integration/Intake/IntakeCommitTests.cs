@@ -381,6 +381,9 @@ public sealed class IntakeCommitTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(LineStatus.Committed, line.Status);
         Assert.Equal((decimal?)estimate, line.EstimatedEachCount);
         Assert.Equal(estimate != count, line.QuantityEntered);
+        var session = await verify.ImportSessions.Include(s => s.Lines).SingleAsync();
+        var detail = await new GetCommittedSessionDetailQuery(session, tenant).ExecuteAsync();
+        Assert.Equal(estimate == count, Assert.Single(detail.Value.Lines).HasEachEstimate);
         Assert.Equal(1.5m, line.ReceiptWeight);
         Assert.Equal(kg.Id.Value, line.ReceiptWeightUnitId);
         var lot = await verify.StockEntries.SingleAsync();

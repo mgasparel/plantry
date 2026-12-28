@@ -30,8 +30,9 @@ public sealed class CatalogHintProvider(IProductRepository products, IUnitReposi
                 p.Skus.Select(s => s.Label).ToList(),
                 TracksEach: countUnitIds.Contains(p.DefaultUnitId)))
             .ToList();
-        var dimensions = allUnits.ToDictionary(u => u.Code, u => ReviewReferenceDataProvider.MapDimension(u.Dimension),
-            StringComparer.OrdinalIgnoreCase);
+        var dimensions = new Dictionary<string, ReviewUnitDimension>(StringComparer.OrdinalIgnoreCase);
+        foreach (var unit in allUnits)
+            dimensions[unit.Code] = ReviewReferenceDataProvider.MapDimension(unit.Dimension);
         return new CatalogHints(hints, dimensions);
     }
 }
