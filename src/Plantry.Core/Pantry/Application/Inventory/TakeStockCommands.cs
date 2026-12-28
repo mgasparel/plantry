@@ -411,36 +411,15 @@ public sealed class RecordCountCommand(
         }
 
         // Keep a converted count at full precision until it reaches the lot unit.
-        var target = lots.All(lot => lot.UnitId == countedUnitId)
-            ? ProductStock.PostedQuantity(countedValue)
-            : countedValue;
+        var convertedLot = lots.FirstOrDefault(lot => lot.UnitId != countedUnitId);
+        var target = convertedLot is null ? ProductStock.PostedQuantity(countedValue) : countedValue;
         var delta = target - recorded;
         if (delta > 0m)
         {
-            // A rounded reduction can leave the count slightly above the posted
-            // balance. A retry must not create a new lot for that residual.
-            var posted = ProductStock.PostedQuantity(delta);
-            var first = lots.FirstOrDefault();
-            if (first is not null && first.UnitId != countedUnitId)
-            {
-                var projected = converter.Convert(delta, countedUnitId, first.UnitId);
-                if (projected.IsFailure)
-                    return projected.Error;
-                if (ProductStock.PostedQuantity(first.Quantity + projected.Value) == first.Quantity)
-                    return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
-
-                // An addition in a coarser unit can overshoot by a quantity the
-                // first lot could deduct. Post only the whole counted-unit steps.
-                if (posted > delta)
-                {
-                    var excess = converter.Convert(posted - delta, countedUnitId, first.UnitId);
-                    if (excess.IsFailure)
-                        return excess.Error;
-                    if (ProductStock.PostedQuantity(first.Quantity - excess.Value) < first.Quantity)
-                        posted = decimal.Round(delta, 6, MidpointRounding.ToZero);
-                }
-            }
-            delta = posted;
+            var addition = ResolveAddition(delta, convertedLot, converter);
+            if (addition.IsFailure)
+                return addition.Error;
+            delta = addition.Value;
         }
 
         if (delta == 0m)
@@ -468,7 +447,7 @@ public sealed class RecordCountCommand(
 
             var outcome = stock.Consume(
                 consumeAmount, countedUnitId, consumeReason, converter, userId, clock,
-                sourceType: StockSourceType.Manual, locationId: locationId, reconcileCount: true);
+                sourceType: StockSourceType.Manual, locationId: locationId, countTarget: target);
 
             if (outcome.IsFailure)
                 return outcome.Error;
@@ -476,23 +455,54 @@ public sealed class RecordCountCommand(
             if (!outcome.Value.ConsumedStock && !outcome.Value.HasShortfall)
                 return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
 
-            // The last lot can round to zero even though a positive remainder
-            // is representable in the counted unit. Keep it in this transaction.
+            // When the final deduction depletes its lot, the next FEFO lot may
+            // have a different precision. Resolve the remainder as a retry would.
             var applied = outcome.Value.AppliedAmount;
-            if (target > 0m && !lots.Any(lot => lot.IsActive))
+            var residual = target - (recorded - applied);
+            if (residual > 0m)
             {
-                var remainder = ProductStock.PostedQuantity(target);
-                if (remainder > 0m)
+                var nextConverted = lots.FirstOrDefault(lot => lot.IsActive && lot.UnitId != countedUnitId);
+                var remainder = ResolveAddition(residual, nextConverted, converter);
+                if (remainder.IsFailure)
+                    return remainder.Error;
+                if (remainder.Value > 0m)
                 {
-                    stock.AddStock(remainder, countedUnitId, locationId, userId, clock,
+                    stock.AddStock(remainder.Value, countedUnitId, locationId, userId, clock,
                         sourceType: StockSourceType.Manual, reason: StockReason.Correction);
-                    applied -= remainder;
+                    applied -= remainder.Value;
                 }
             }
 
             await stocks.SaveChangesAsync(ct);
             return new RecordCountOutcome(CountDirection.Down, applied, outcome.Value.ShortfallAmount);
         }
+    }
+
+    private Result<decimal> ResolveAddition(decimal delta, StockEntry? convertedLot, IQuantityConverter converter)
+    {
+        var posted = ProductStock.PostedQuantity(delta);
+        if (posted == 0m || convertedLot is null)
+            return posted;
+
+        // A new counted-unit lot can lead FEFO on retry. Keep the same
+        // conversion boundary even when the counted unit comes first.
+        var projected = converter.Convert(delta, countedUnitId, convertedLot.UnitId);
+        if (projected.IsFailure)
+            return projected.Error;
+        if (ProductStock.PostedQuantity(convertedLot.Quantity + projected.Value) == convertedLot.Quantity)
+            return 0m;
+
+        // Avoid an overshoot that the first converted lot could deduct.
+        if (posted > delta)
+        {
+            var excess = converter.Convert(posted - delta, countedUnitId, convertedLot.UnitId);
+            if (excess.IsFailure)
+                return excess.Error;
+            if (ProductStock.PostedQuantity(convertedLot.Quantity - excess.Value) < convertedLot.Quantity)
+                return decimal.Round(delta, 6, MidpointRounding.ToZero);
+        }
+
+        return posted;
     }
 }
 

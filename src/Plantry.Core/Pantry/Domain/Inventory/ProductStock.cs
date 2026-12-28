@@ -195,7 +195,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         decimal amount, Guid unitId, StockReason reason, IQuantityConverter converter,
         Guid userId, IClock clock, Guid? sourceRef = null, StockSourceType? sourceType = null,
         StockEntryId? targetEntry = null, Guid? sourceLineRef = null, Guid? locationId = null,
-        int? dueDaysAfterOpening = null, bool reconcileCount = false)
+        int? dueDaysAfterOpening = null, decimal? countTarget = null)
     {
         if (amount <= 0m)
             return Error.Custom("Inventory.InvalidConsumeAmount", "Consume amount must be positive.");
@@ -261,9 +261,9 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // Planning pass — resolve conversions and decide the per-lot split without mutating anything.
         var plan = new List<(StockEntry Lot, decimal TakeInLotUnit, decimal TakeInRequestUnit)>();
         var remaining = amount; // in the requested unit
-        foreach (var lot in candidates)
+        for (var index = 0; index < candidates.Count && remaining > 0m; index++)
         {
-            if (remaining <= 0m) break;
+            var lot = candidates[index];
 
             var neededInLot = converter.Convert(remaining, unitId, lot.UnitId);
             if (neededInLot.IsFailure) return neededInLot.Error;
@@ -272,11 +272,22 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             var takeInLot = lot.Quantity;
             if (coversRequest)
             {
-                // Count reconciliation sets the remaining balance. At a midpoint
-                // rounding the deduction instead would reverse the next count.
-                takeInLot = reconcileCount
-                    ? lot.Quantity - PostedQuantity(lot.Quantity - neededInLot.Value)
-                    : PostedQuantity(neededInLot.Value);
+                takeInLot = PostedQuantity(neededInLot.Value);
+                if (countTarget is { } balance)
+                {
+                    // Convert the absolute target for this lot. Subtracting a converted
+                    // deduction from its balance can move a repeating ratio across a midpoint.
+                    for (var next = index + 1; next < candidates.Count; next++)
+                    {
+                        var survivor = candidates[next];
+                        var converted = converter.Convert(survivor.Quantity, survivor.UnitId, unitId);
+                        if (converted.IsFailure) return converted.Error;
+                        balance -= converted.Value;
+                    }
+                    var lotTarget = converter.Convert(Math.Max(0m, balance), unitId, lot.UnitId);
+                    if (lotTarget.IsFailure) return lotTarget.Error;
+                    takeInLot = lot.Quantity - Math.Min(lot.Quantity, PostedQuantity(lotTarget.Value));
+                }
             }
             if (takeInLot == 0m)
             {
