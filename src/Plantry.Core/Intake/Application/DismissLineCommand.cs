@@ -55,7 +55,7 @@ public sealed class DismissLineCommand(
         }
 
         session.AdvanceReview();
-        var saved = await sessions.SaveReviewAsync(ct);
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(DismissLineCommand), logger, ct);
         if (saved.IsFailure)
             return saved.Error;
         logger?.LogInformation("Import line {LineId} dismissed for session {SessionId}.", lineId.Value, sessionId.Value);

@@ -57,7 +57,7 @@ public sealed class ReopenLineCommand(
         }
 
         session.AdvanceReview();
-        var saved = await sessions.SaveReviewAsync(ct);
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ReopenLineCommand), logger, ct);
         if (saved.IsFailure)
             return saved.Error;
         logger?.LogInformation("Import line {LineId} reopened for session {SessionId}.", lineId.Value, sessionId.Value);

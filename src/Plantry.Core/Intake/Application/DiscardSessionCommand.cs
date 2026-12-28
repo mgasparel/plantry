@@ -40,7 +40,7 @@ public sealed class DiscardSessionCommand(
             return discard.Error;
         }
 
-        var saved = await sessions.SaveReviewAsync(ct);
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(DiscardSessionCommand), logger, ct);
         if (saved.IsFailure)
             return saved.Error;
         logger?.LogInformation("Import session {SessionId} discarded.", sessionId.Value);

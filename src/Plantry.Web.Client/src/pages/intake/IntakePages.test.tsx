@@ -289,6 +289,85 @@ describe('Intake', () => {
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
   });
 
+  it.each(['size', 'measured'])('reissues a pending %s preview after a date-only header edit', async (kind) => {
+    const pack = { productId: 'milk', unitId: 'l', unitsPerCase: 12, ambiguous: false,
+      requiresChoice: false, cleared: false };
+    const first: ReviewRow = { ...row, itemSource: 'ApprovedPair', requiresIndividualReview: true,
+      ...(kind === 'size' ? { observedCases: 2, pack } : { measured: true }),
+      prefill: { ...row.prefill, quantity: 24 } };
+    const otherProduct = { ...ref.products[0]!, id: 'second', name: 'Second milk' };
+    const second = { ...row, requiresIndividualReview: true, line: { ...row.line, lineId: 'two', receiptText: 'NEXT' } };
+    const original = { ...review, reviewToken: 'first', products: [...ref.products, otherProduct],
+      lines: [first, second] };
+    vi.spyOn(intakeApi, 'review').mockResolvedValueOnce(original)
+      .mockResolvedValue({ ...original, reviewToken: 'second', purchaseDateRaw: '2026-08-16' });
+    vi.spyOn(intakeApi, 'header').mockResolvedValue({} as Awaited<ReturnType<typeof intakeApi.header>>);
+    let finish!: (result: Awaited<ReturnType<typeof intakeApi.countPreview>>) => void;
+    const preview = vi.spyOn(intakeApi, 'countPreview')
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValue({ quantity: 20, unitId: 'l', estimate: null,
+        pack: kind === 'size' ? pack : null, basisToken: kind === 'measured' ? 'fresh' : null });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));
+    display(<IntakeReviewPage />);
+    if (kind === 'size') {
+      fireEvent.change(await screen.findByLabelText(/Units per case/), { target: { value: '10' } });
+    } else {
+      fireEvent.click(await screen.findByText('Change match'));
+      fireEvent.click(screen.getByRole('button', { name: 'Second milk' }));
+    }
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '5' } });
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit receipt' }));
+    fireEvent.change(screen.getByLabelText('Purchase date'), { target: { value: '2026-08-16' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save header' }));
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    expect(preview.mock.calls[1]).toEqual(['test', 'one', kind === 'size' ? 'milk' : 'second',
+      kind === 'size' ? 10 : undefined, 'second']);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo skip' }));
+    await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue(20));
+    await act(async () => finish({ quantity: 99, unitId: 'l', estimate: null, basisToken: 'stale' }));
+    expect(screen.getByLabelText('Quantity')).toHaveValue(20);
+    expect(screen.getByLabelText('Price')).toHaveValue(5);
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]![2]).toMatchObject({ reviewToken: 'second', quantity: 20, price: '5',
+      ...(kind === 'size' ? { format: { unitsPerCase: 10 } } : { basisToken: 'fresh' }) });
+  });
+
+  it.each([false, true])('keeps the new product defaults or explicit clears on a header reload: %s',
+    async (clear) => {
+      const nextProduct = { ...ref.products[0]!, id: 'second', name: 'Second milk',
+        defaults: { unitId: 'l', locationId: 'pantry', expiry: '2026-09-10' } };
+      const initial = { ...review, reviewToken: 'first', products: [...ref.products, nextProduct],
+        locations: [...ref.locations, { id: 'pantry', name: 'Pantry' }],
+        lines: [{ ...row, requiresIndividualReview: true }] };
+      vi.spyOn(intakeApi, 'review').mockResolvedValueOnce(initial).mockResolvedValue({
+        ...initial, reviewToken: 'second', purchaseDateRaw: '2026-08-16',
+      });
+      vi.spyOn(intakeApi, 'header').mockResolvedValue({} as Awaited<ReturnType<typeof intakeApi.header>>);
+      display(<IntakeReviewPage />);
+      if (clear) {
+        fireEvent.change(await screen.findByLabelText('Expiry'), { target: { value: '' } });
+        fireEvent.change(screen.getByLabelText('Location'), { target: { value: '' } });
+      }
+      fireEvent.click(await screen.findByText('Change match'));
+      fireEvent.click(screen.getByRole('button', { name: 'Second milk' }));
+      fireEvent.change(screen.getByLabelText('Price'), { target: { value: '5' } });
+      expect(screen.getByLabelText('Location')).toHaveValue(clear ? '' : 'pantry');
+      expect(screen.getByLabelText('Expiry')).toHaveValue(clear ? '' : '2026-09-10');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit receipt' }));
+      fireEvent.change(screen.getByLabelText('Purchase date'), { target: { value: '2026-08-16' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save header' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByLabelText('Location')).toHaveValue(clear ? '' : 'pantry');
+      expect(screen.getByLabelText('Expiry')).toHaveValue(clear ? '' : '2026-09-10');
+      expect(screen.getByLabelText('Price')).toHaveValue(5);
+    },
+  );
+
   it('keeps printed contents separate from the household format and stocking quantity', async () => {
     const packed: ReviewRow = {
       ...row,
@@ -545,6 +624,7 @@ describe('Intake', () => {
       fireEvent.click(screen.getByText('Change match'));
       const name = choice === 'staged' ? 'Beans New in this review' : 'Beans';
       fireEvent.click(screen.getByRole('button', { name }));
+      if (choice === 'staged') fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'fridge' } });
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
       await waitFor(() =>
         expect(save).toHaveBeenCalledWith(
@@ -554,8 +634,8 @@ describe('Intake', () => {
             productId: choice === 'staged' ? null : 'beans',
             stagedProductId: choice === 'staged' ? 'staged-beans' : null,
             unitId: 'l',
-            locationId: 'fridge',
-            expiryDate: '2026-08-21',
+            locationId: choice === 'catalog' ? 'cupboard' : 'fridge',
+            expiryDate: choice === 'catalog' ? '2027-10-01' : null,
           }),
         ),
       );
@@ -568,6 +648,7 @@ describe('Intake', () => {
       unitId: 'ml',
       locationId: 'freezer',
       expiryDate: '2026-10-01',
+      edited: { locationId: true as const, expiryDate: true as const },
     };
     expect(selectProduct(draftFor(), ref.products[0])).toMatchObject({
       unitId: 'l',

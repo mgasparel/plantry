@@ -66,6 +66,36 @@ public static class ReceiptReview
             line.SaveCountSuggestion(counts.GetValueOrDefault(line.Id.Value));
     }
 
+    internal static async Task<Result> SaveAsync(IImportSessionRepository sessions, ImportSessionId sessionId,
+        string operation, ILogger? logger, CancellationToken ct)
+    {
+        try
+        {
+            return await sessions.SaveReviewAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not StagedProductNameConflictException)
+        {
+            logger?.LogError(ex, "Review save failed for session {SessionId}. Operation: {Operation}.",
+                sessionId.Value, operation);
+            throw;
+        }
+    }
+
+    public static async Task<MeasuredCount?> PreviewCountAsync(IImportSessionRepository sessions, HouseholdId household,
+        MeasuredSale sale, ImportSessionId sessionId, ILogger? logger, CancellationToken ct)
+    {
+        try
+        {
+            var suggestions = await sessions.SuggestCountsAsync(household, [sale], ct);
+            return suggestions.GetValueOrDefault(sale.LineId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Measured rematch failed for session {SessionId}.", sessionId.Value);
+            throw;
+        }
+    }
+
     public static async Task<PackSuggestion?> PreviewPackAsync(IImportSessionRepository sessions, HouseholdId household,
         Guid productId, CancellationToken ct, ImportSessionId sessionId, ILogger? logger)
     {

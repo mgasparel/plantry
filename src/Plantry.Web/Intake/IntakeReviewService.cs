@@ -139,8 +139,8 @@ public sealed class IntakeReviewService(
         if (productId != (line.ProductId ?? line.ProposedProductId))
         {
             var sale = new MeasuredSale(lineId, productId, mass, label, null);
-            var suggestions = await sessions.SuggestCountsAsync(household, [sale], ct);
-            suggestion = suggestions.GetValueOrDefault(lineId);
+            suggestion = await ReceiptReview.PreviewCountAsync(sessions, household, sale,
+                ImportSessionId.From(id), resolveLogger, ct);
         }
         if (suggestion is not null)
             return new CountPreview(suggestion.Count, suggestion.UnitId,

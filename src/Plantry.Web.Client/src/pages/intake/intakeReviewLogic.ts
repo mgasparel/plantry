@@ -13,6 +13,8 @@ export type Draft = PurchaseLine & {
   approveStoreItem?: boolean;
   needsReview?: boolean;
   priorEdits?: string[];
+  previewPending?: boolean;
+  previewError?: Error;
   edited?: Partial<Record<keyof PurchaseLine | 'skuId', true>>;
 };
 
@@ -52,7 +54,8 @@ export function draftFor(row?: ReviewRow): Draft {
 
 // Rebase only explicit edits after a saved review change. Never copy an untouched estimate
 // onto a different product. Keep conflicting edits visible until the reviewer checks them.
-export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, changedStore = false): Draft {
+export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, changedStore = false,
+  products: IntakeOptions['products'] = []): Draft {
   const before = draftFor(previous);
   const fresh = draftFor(next);
   const productEdited = draft.productId !== before.productId || draft.createNew !== before.createNew ||
@@ -70,8 +73,11 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
   }
   if (!changedStore && !changedBasis) result.approveStoreItem = draft.approveStoreItem;
   if (productEdited) {
+    const product = products.find((p) => p.id === draft.productId);
     Object.assign(result, {
       productId: draft.productId, createNew: draft.createNew, stagedProductId: draft.stagedProductId,
+      locationId: edited('locationId') || !product ? draft.locationId : product.defaults.locationId ?? '',
+      expiryDate: edited('expiryDate') || !product ? draft.expiryDate : product.defaults.expiry,
       unitId: draft.unitId, estimate: draft.estimate, pack: draft.pack,
       quantity: draft.quantity, quantityBaseline: draft.quantityBaseline, basisToken: draft.basisToken,
     });
@@ -85,6 +91,8 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
     if (edited('skuId')) priorEdits.push('Changed pack selection');
     if (draft.quantityEntered) priorEdits.push('Quantity ' + draft.quantity);
   } else {
+    result.previewPending = draft.previewPending;
+    result.previewError = draft.previewError;
     if (edited('skuId')) result.skuId = draft.skuId;
     if (edited('unitId')) result.unitId = draft.unitId;
     if (draft.format) {
@@ -106,6 +114,7 @@ export function selectProduct(draft: Draft, product?: IntakeOptions['products'][
   return {
     ...draft,
     productId: product?.id ?? null,
+    edited: draft.edited ?? {},
     createNew: false,
     newProductName: null,
     newProductCategoryId: null,
@@ -114,8 +123,8 @@ export function selectProduct(draft: Draft, product?: IntakeOptions['products'][
     skuId: null,
     stagedProductId: null,
     unitId: draft.unitId || product?.defaults.unitId || '',
-    locationId: draft.locationId || product?.defaults.locationId || '',
-    expiryDate: draft.expiryDate ?? product?.defaults.expiry ?? null,
+    locationId: draft.edited?.locationId ? draft.locationId : product?.defaults.locationId ?? '',
+    expiryDate: draft.edited?.expiryDate ? draft.expiryDate : product?.defaults.expiry ?? null,
   };
 }
 

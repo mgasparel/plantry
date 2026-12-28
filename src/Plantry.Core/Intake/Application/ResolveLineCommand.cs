@@ -82,8 +82,8 @@ public sealed class ResolveLineCommand(
             // Only a product change can refresh this line. Validate an untouched rematch against
             // the server's proposal rather than accepting a client-supplied source or basis.
             var sale = new MeasuredSale(line.Id.Value, productId, mass, label, null);
-            var suggestions = await sessions.SuggestCountsAsync(session.HouseholdId, [sale], ct);
-            var suggestion = suggestions.GetValueOrDefault(line.Id.Value);
+            var suggestion = await ReceiptReview.PreviewCountAsync(sessions, session.HouseholdId,
+                sale, sessionId, logger, ct);
             if (suggestion?.BasisToken(line.Id.Value) != basisToken ||
                 !quantityEntered && suggestion is not null
                     && (suggestion.Count != quantity || suggestion.UnitId != unitId))
@@ -117,7 +117,7 @@ public sealed class ResolveLineCommand(
         }
 
         session.AdvanceReview();
-        var saved = await sessions.SaveReviewAsync(ct);
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ResolveLineCommand), logger, ct);
         if (saved.IsFailure)
             return saved.Error;
         logger?.LogInformation("Import line {LineId} saved for session {SessionId}. Status: {Status}.",

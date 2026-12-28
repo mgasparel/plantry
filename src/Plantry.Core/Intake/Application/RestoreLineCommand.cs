@@ -56,7 +56,7 @@ public sealed class RestoreLineCommand(
         }
 
         session.AdvanceReview();
-        var saved = await sessions.SaveReviewAsync(ct);
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(RestoreLineCommand), logger, ct);
         if (saved.IsFailure)
             return saved.Error;
         logger?.LogInformation("Import line {LineId} restored for session {SessionId}.", lineId.Value, sessionId.Value);

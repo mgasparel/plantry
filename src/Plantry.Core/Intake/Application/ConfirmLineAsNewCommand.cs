@@ -114,7 +114,7 @@ public sealed class ConfirmLineAsNewCommand(
         try
         {
             session.AdvanceReview();
-            var saved = await sessions.SaveReviewAsync(ct);
+            var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ConfirmLineAsNewCommand), logger, ct);
             if (saved.IsFailure)
                 return saved.Error;
         }
@@ -144,7 +144,7 @@ public sealed class ConfirmLineAsNewCommand(
             try
             {
                 reloaded.AdvanceReview();
-                var saved = await sessions.SaveReviewAsync(ct);
+                var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(ConfirmLineAsNewCommand), logger, ct);
                 if (saved.IsFailure)
                     return saved.Error;
             }

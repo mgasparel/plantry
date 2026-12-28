@@ -82,7 +82,7 @@ public sealed class CorrectSessionHeaderCommand(
         if (changed)
             await ReceiptReview.PrepareAsync(session, sessions, next, ct, logger);
         session.AdvanceReview();
-        var saved = await sessions.SaveReviewAsync(ct);
+        var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(CorrectSessionHeaderCommand), logger, ct);
         if (saved.IsFailure)
             return saved.Error;
         logger?.LogInformation(

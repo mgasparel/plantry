@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -627,7 +628,7 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         public DateTimeOffset UtcNow { get; } = now;
     }
 
-    private PlantryDbContext NewIntakeDb(ISaveChangesInterceptor? interceptor = null)
+    private PlantryDbContext NewIntakeDb(IInterceptor? interceptor = null)
     {
         var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString);
         if (interceptor is not null)
@@ -649,6 +650,49 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
     private sealed class TestTenant(Guid household) : ITenantContext
     {
         public Guid? HouseholdId { get; } = household;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unexpected_review_failures_log_session_and_exception_without_receipt_text(bool measured)
+    {
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        var line = session.AddLine(1, "PRIVATE RECEIPT TEXT", SuggestedConfidence.None, null,
+            receiptWeight: measured ? 1000m : null, receiptWeightUnitLabel: measured ? "g" : null);
+        session.MarkReady("PRIVATE MERCHANT", Clock.UtcNow);
+        await using (var setup = NewIntakeDb())
+        {
+            setup.ImportSessions.Add(session);
+            await setup.SaveChangesAsync();
+        }
+
+        var error = new InvalidOperationException("Synthetic read or write failure");
+        var failure = new FailingReviewCommand(measured ? "FROM catalog.products" : "UPDATE intake.import_session", error);
+        await using var review = NewIntakeDb(failure);
+        var logger = new RecordingLogger<ResolveLineCommand>();
+        var command = new ResolveLineCommand(session.Id, line.Id, Guid.NewGuid(), null, 2m, Guid.NewGuid(),
+            Guid.NewGuid(), null, 3m, new ImportSessionRepository(review), new TestTenant(_household.Value),
+            logger, reviewToken: session.ReviewToken);
+        var thrown = await Record.ExceptionAsync(() => command.ExecuteAsync());
+        Assert.Same(error, measured ? thrown : Assert.IsType<DbUpdateException>(thrown).InnerException);
+        var logged = Assert.Single(logger.Errors);
+        Assert.Same(thrown, logged.Exception);
+        Assert.Contains(session.Id.Value.ToString(), logged.Message);
+        Assert.Contains(measured ? "Measured rematch" : nameof(ResolveLineCommand), logged.Message);
+        Assert.DoesNotContain("PRIVATE", logged.Message);
+    }
+
+    private sealed class FailingReviewCommand(string sql, Exception failure) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(sql, StringComparison.OrdinalIgnoreCase))
+                throw failure;
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class FirstSaveBarrierInterceptor(Barrier barrier) : SaveChangesInterceptor

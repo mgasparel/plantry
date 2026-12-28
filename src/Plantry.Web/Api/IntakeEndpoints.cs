@@ -42,11 +42,11 @@ internal static class IntakeEndpoints
                 return result.IsSuccess ? TypedResults.NoContent() : Problem(result.Error);
             }).Produces(204).ProducesProblem(404).ProducesProblem(409);
         session.MapPatch("/header", async (Guid id, IntakeHeaderEdit edit, IntakeReviewService review, CancellationToken ct) =>
-            ToResponse(await review.CorrectHeaderAsync(id, edit, ct))).Produces<SavedIntakeHeader>().ProducesProblem(400);
+            ToResponse(await review.CorrectHeaderAsync(id, edit, ct))).Produces<SavedIntakeHeader>().ProducesProblem(400).ProducesProblem(409);
         session.MapPut("/lines/{lineId:guid}", SaveLineAsync).Produces<SavedIntakeLine>()
-            .ProducesProblem(400).ProducesProblem(404).ProducesProblem(422);
+            .ProducesProblem(400).ProducesProblem(404).ProducesProblem(409).ProducesProblem(422);
         session.MapPost("/lines/confirm-bulk", async (Guid id, IntakeBulkEdit edit, IntakeReviewService review, CancellationToken ct) =>
-            ToResponse(await review.ConfirmAsync(id, edit, ct))).Produces<BulkConfirmation>().ProducesProblem(422);
+            ToResponse(await review.ConfirmAsync(id, edit, ct))).Produces<BulkConfirmation>().ProducesProblem(409).ProducesProblem(422);
         session.MapPost("/lines/{lineId:guid}/dismiss",
             async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct, Guid? reviewToken) =>
                 LineStatusResponse(await review.DismissAsync(id, lineId, ct, reviewToken), lineId, LineStatus.Dismissed))
@@ -59,7 +59,7 @@ internal static class IntakeEndpoints
             async (Guid id, Guid lineId, IntakeReviewService review, CancellationToken ct, Guid? reviewToken) =>
                 LineStatusResponse(await review.ReopenAsync(id, lineId, ct, reviewToken), lineId, LineStatus.Pending))
             .Produces<IntakeLineStatus>().ProducesProblem(404).ProducesProblem(409);
-        session.MapPost("/commit", CommitAsync).Produces<IntakeSummary>().ProducesProblem(422);
+        session.MapPost("/commit", CommitAsync).Produces<IntakeSummary>().ProducesProblem(409).ProducesProblem(422);
         session.MapPost("/discard", DiscardAsync).Produces(204).ProducesProblem(409);
     }
 
