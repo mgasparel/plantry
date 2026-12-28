@@ -23,7 +23,7 @@ public sealed class MigrationTargetsConventionTests
         Assert.Equal(new[] { "catalog", "deals", "housekeeping", "identity", "intake", "inventory",
             "meal_planning", "pricing", "recipes", "shopping" }, target.Schemas.Order(StringComparer.Ordinal));
         Assert.Equal(target.Schemas.Order(StringComparer.Ordinal),
-            db.Model.GetEntityTypes().Select(e => e.GetSchema()).Distinct().Order(StringComparer.Ordinal));
+            db.Model.GetRelationalModel().Tables.Select(table => table.Schema).Distinct().Order(StringComparer.Ordinal));
         Assert.NotEmpty(db.Database.GetMigrations());
         Assert.False(db.Database.HasPendingModelChanges());
     }
