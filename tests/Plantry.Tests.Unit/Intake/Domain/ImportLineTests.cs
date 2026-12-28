@@ -29,6 +29,26 @@ public sealed class ImportLineTests
     }
 
     [Fact]
+    public void Format_survives_price_and_location_edits_but_requires_a_new_choice_after_rematching()
+    {
+        var line = MakeLine();
+        line.Confirm(ProductId, null, 24, UnitId, LocationId, null, 12, format: new CaseFormat(12));
+        line.Confirm(ProductId, null, 24, UnitId, Guid.CreateVersion7(), null, 10);
+        Assert.Equal(12, line.ApprovedPerCase);
+
+        var replacement = Guid.CreateVersion7();
+        line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10);
+        Assert.True(line.StoreItemApproved);
+        Assert.Null(line.ApprovedPerCase);
+        Assert.True(line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10, format: new CaseFormat(0)).IsFailure);
+        Assert.Null(line.ApprovedPerCase);
+
+        line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10, format: new CaseFormat(12));
+        line.Confirm(replacement, null, 24, UnitId, LocationId, null, 10, format: new CaseFormat(null));
+        Assert.Null(line.ApprovedPerCase);
+    }
+
+    [Fact]
     public void Measured_staged_quantity_keeps_provenance_across_price_edits_and_resets_on_reopen()
     {
         var session = ImportSession.Start(Household, ImportSourceType.Receipt, Guid.CreateVersion7(), Clock);

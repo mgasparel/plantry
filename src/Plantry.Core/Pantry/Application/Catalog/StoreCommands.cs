@@ -142,7 +142,7 @@ public sealed class EnsureStoreByNameCommand(
         if (existing is not null)
         {
             logger?.LogInformation(
-                "EnsureStoreByName matched store {StoreId} on name {StoreName}.", existing.Id.Value, normalizedName);
+                "EnsureStoreByName matched store {StoreId} by name.", existing.Id.Value);
             return existing.Id;
         }
 
@@ -151,7 +151,7 @@ public sealed class EnsureStoreByNameCommand(
         await stores.AddAsync(store, ct);
         await stores.SaveChangesAsync(ct);
         logger?.LogInformation(
-            "EnsureStoreByName created manual store {StoreId} for merchant {StoreName}.", store.Id.Value, normalizedName);
+            "EnsureStoreByName created manual store {StoreId}.", store.Id.Value);
         return store.Id;
     }
 

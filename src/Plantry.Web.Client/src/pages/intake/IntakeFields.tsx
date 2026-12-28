@@ -258,6 +258,26 @@ export function LineFields({
           ))}
         </div>
       )}
+      {row?.itemIdentifier && <p className={ui.hint}>Item {row.itemIdentifier}</p>}
+      {row && (row.observedCases != null || row.printedPerCase != null || row.approvedPerCase != null) && (
+        <label className={ui.field}>
+          Units per case
+          <input
+            className={ui.input}
+            type="number"
+            min="1"
+            step="1"
+            value={draft.format?.unitsPerCase ?? ''}
+            onChange={(e) => update({
+              format: { unitsPerCase: e.target.value ? Number(e.target.value) : null },
+            })}
+          />
+          <span className={ui.hint}>
+            {row.observedCases != null && <span>Purchased cases {row.observedCases} </span>}
+            {row.printedPerCase != null && <span>Printed units per case {row.printedPerCase}</span>}
+          </span>
+        </label>
+      )}
       {draft.estimate && (
         <p className={ui.hint}>
           {draft.estimate.weight} {draft.estimate.weightUnit} ≈ {draft.estimate.eachCount}

@@ -23,6 +23,7 @@ public sealed class IntakeLineEdit
     public Guid? StagedProductId { get; set; }
     public decimal? Quantity { get; set; }
     public bool QuantityEntered { get; set; }
+    public CaseFormat? Format { get; set; }
     public string? BasisToken { get; set; }
     public Guid? UnitId { get; set; }
     public Guid? LocationId { get; set; }
@@ -220,21 +221,7 @@ public sealed class IntakeReviewService(
         IReadOnlyDictionary<Guid, decimal> currentUnitPriceByLineId,
         CancellationToken ct)
     {
-        // Store resolution mirrors commit's, read-only: an explicit CorrectHeader store pick wins, else the
-        // AI-parsed merchant text is matched against the household's stores using the same
-        // whitespace-normalize + ordinal compare EnsureStoreByNameCommand applies at commit
-        // (StoreCommands.NormalizeName) — so a receipt whose merchant text names a known store previews its
-        // deal hits without the user ever opening the header editor. Deliberately NOT the find-or-CREATE
-        // commit path: a GET must never mint a Store row, so an unknown merchant simply previews no hits
-        // (commit will still stamp them after it creates the store).
-        var storeId = Session.SelectedStoreId
-            ?? (string.IsNullOrWhiteSpace(Session.MerchantText)
-                ? null
-                : Session.ReferenceData.Stores
-                    .FirstOrDefault(s => string.Equals(
-                        System.Text.RegularExpressions.Regex.Replace(s.Name.Trim(), @"\s+", " "),
-                        System.Text.RegularExpressions.Regex.Replace(Session.MerchantText!.Trim(), @"\s+", " "),
-                        StringComparison.Ordinal))?.Id);
+        var storeId = Session.EffectiveStoreId;
         if (storeId is not { } resolvedStoreId || Session.PurchaseDate is not { } purchaseDate)
             return EmptyDealHitLineIds;
 
@@ -292,7 +279,8 @@ public sealed class IntakeReviewService(
                 quantity, unitId, locationId,
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, confirmAsNewLogger,
-                stagedProductId: edit.StagedProductId, quantityEntered: edit.QuantityEntered).ExecuteAsync(ct);
+                stagedProductId: edit.StagedProductId, quantityEntered: edit.QuantityEntered,
+                format: edit.Format).ExecuteAsync(ct);
         }
         else
         {
@@ -305,7 +293,7 @@ public sealed class IntakeReviewService(
                 quantity, unitId, locationId,
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered,
-                basisToken: edit.BasisToken).ExecuteAsync(ct);
+                basisToken: edit.BasisToken, format: edit.Format).ExecuteAsync(ct);
         }
 
         if (result.IsFailure)

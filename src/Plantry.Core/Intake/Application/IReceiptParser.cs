@@ -58,7 +58,11 @@ public sealed record ParsedLine(
     decimal? EstimatedEachCount = null,
     /// <summary>The model's confidence label ("high" | "low") for <see cref="EstimatedEachCount"/>;
     /// gates whether the review drawer pre-fills the count or merely suggests it. Null when no estimate.</summary>
-    string? EstimatedEachConfidence = null);
+    string? EstimatedEachConfidence = null,
+    // Explicit observations only. Neither a stock total nor a price implies packaging.
+    string? ItemIdentifier = null,
+    int? Cases = null,
+    int? PrintedPerCase = null);
 
 public sealed record ReceiptParseResult(
     string? MerchantText,

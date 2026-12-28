@@ -65,6 +65,9 @@ function HeaderEditor({
           onSubmit({ kind: 'header', store, date, time });
         }}
       >
+        {data.originalMerchantText && data.originalMerchantText !== data.merchantTextRaw && (
+          <p className={ui.hint}>Printed merchant {data.originalMerchantText}</p>
+        )}
         <StoreField stores={data.stores} value={store} onChange={setStore} />
         <label className={ui.field}>
           Purchase date
@@ -259,6 +262,9 @@ function ReviewWorkspace({ data }: { data: Review }) {
     const previous = draft(row);
     const changedMatch =
       previous.productId !== next.productId || previous.stagedProductId !== next.stagedProductId;
+    if (changedMatch || previous.unitId !== next.unitId || previous.skuId !== next.skuId ||
+        previous.newProductName !== next.newProductName)
+      next = { ...next, format: undefined };
     if (row.measured && changedMatch) {
       const deliberate = Number(previous.quantity) > 0 &&
         (previous.quantityEntered || previous.quantityBaseline?.deliberate);

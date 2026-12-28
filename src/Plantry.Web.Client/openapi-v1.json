@@ -8358,6 +8358,23 @@
           }
         }
       },
+      "CaseFormat": {
+        "required": [
+          "unitsPerCase"
+        ],
+        "type": "object",
+        "properties": {
+          "unitsPerCase": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "CatalogCategoriesResponse": {
         "required": [
           "categories",
@@ -11691,6 +11708,16 @@
           "quantityEntered": {
             "type": "boolean"
           },
+          "format": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseFormat"
+              }
+            ]
+          },
           "basisToken": {
             "type": [
               "null",
@@ -11877,7 +11904,9 @@
           "payment",
           "receiptNo",
           "currencySymbol",
-          "stagedProducts"
+          "stagedProducts",
+          "originalMerchantText",
+          "effectiveStoreId"
         ],
         "type": "object",
         "properties": {
@@ -12037,6 +12066,19 @@
             "items": {
               "$ref": "#/components/schemas/StagedProductHydration"
             }
+          },
+          "originalMerchantText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveStoreId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -12286,6 +12328,51 @@
               "null",
               "boolean"
             ]
+          },
+          "observedDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "itemIdentifier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedCases": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "printedPerCase": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "storeItemApproved": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "approvedPerCase": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

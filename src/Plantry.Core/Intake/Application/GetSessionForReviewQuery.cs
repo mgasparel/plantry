@@ -48,6 +48,12 @@ public sealed record ReviewLineView(
     public Guid? NewProductDefaultLocationId { get; init; }
     public MeasuredCount? CountSuggestion { get; init; }
     public bool? QuantityEntered { get; init; }
+    public string? ObservedDescription { get; init; }
+    public string? ItemIdentifier { get; init; }
+    public int? ObservedCases { get; init; }
+    public int? PrintedPerCase { get; init; }
+    public bool? StoreItemApproved { get; init; }
+    public int? ApprovedPerCase { get; init; }
 
     /// <summary>
     /// Projects a domain <see cref="ImportLine"/> onto its read view — the single mapping point shared by
@@ -95,7 +101,13 @@ public sealed record ReviewLineView(
             NewProductDefaultUnitId = l.NewProductDefaultUnitId,
             NewProductDefaultLocationId = l.NewProductDefaultLocationId,
             CountSuggestion = l.CountSuggestion,
-            QuantityEntered = l.QuantityEntered
+            QuantityEntered = l.QuantityEntered,
+            ObservedDescription = l.ObservedDescription,
+            ItemIdentifier = l.ItemIdentifier,
+            ObservedCases = l.ObservedCases,
+            PrintedPerCase = l.PrintedPerCase,
+            StoreItemApproved = l.StoreItemApproved,
+            ApprovedPerCase = l.ApprovedPerCase
         };
     }
 }
@@ -133,7 +145,9 @@ public sealed record SessionReviewView(
     decimal? Total = null,
     string? PaymentDescriptor = null,
     string? ReceiptNumber = null,
-    IReadOnlyList<ReviewStagedProductView>? StagedProducts = null);
+    IReadOnlyList<ReviewStagedProductView>? StagedProducts = null,
+    string? OriginalMerchantText = null,
+    Guid? EffectiveStoreId = null);
 
 /// <summary>
 /// Read query (SPEC §2e): loads a <see cref="ImportSession"/> with its lines and the household's Catalog
@@ -183,6 +197,10 @@ public sealed class GetSessionForReviewQuery(
             session.ReceiptNumber,
             session.StagedProducts
                 .Select(p => new ReviewStagedProductView(p.Id, p.Name, p.CategoryId, p.DefaultUnitId, p.DefaultLocationId))
-                .ToList());
+                .ToList(),
+            session.OriginalMerchantText,
+            session.Status == ImportStatus.Ready
+                ? reference.MatchStore(session.MerchantText, session.SelectedStoreId)
+                : session.EffectiveStoreId);
     }
 }

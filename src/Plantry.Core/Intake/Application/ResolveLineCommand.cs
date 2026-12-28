@@ -26,7 +26,8 @@ public sealed class ResolveLineCommand(
     ITenantContext tenant,
     ILogger<ResolveLineCommand>? logger = null,
     bool quantityEntered = false,
-    string? basisToken = null)
+    string? basisToken = null,
+    CaseFormat? format = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -52,6 +53,13 @@ public sealed class ResolveLineCommand(
             return Error.NotFound;
         }
 
+        if (format?.UnitsPerCase is <= 0)
+        {
+            logger?.LogWarning("ResolveLine rejected an invalid format for session {SessionId} line {LineId}.",
+                sessionId.Value, lineId.Value);
+            return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
+        }
+
         if (line.Status is LineStatus.Pending or LineStatus.Confirmed
             && line.ReceiptWeight is { } mass && line.ReceiptWeightUnitLabel is { } label
             && productId != (line.ProductId ?? line.SuggestedProductId))
@@ -72,7 +80,7 @@ public sealed class ResolveLineCommand(
             }
             line.SaveCountSuggestion(suggestion);
         }
-        var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price, quantityEntered);
+        var resolve = line.Confirm(productId, skuId, quantity, unitId, locationId, expiryDate, price, quantityEntered, format);
         if (resolve.IsFailure)
         {
             logger?.LogWarning("ResolveLine failed for line {LineId} in session {SessionId}: {ErrorCode}.", lineId.Value, sessionId.Value, resolve.Error.Code);

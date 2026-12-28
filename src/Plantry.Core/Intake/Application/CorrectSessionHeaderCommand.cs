@@ -51,22 +51,21 @@ public sealed class CorrectSessionHeaderCommand(
             return Error.Custom("Intake.SessionNotReady", $"Cannot edit a session in status '{session.Status}'.");
         }
 
-        // Validate an explicitly-picked store against the household's active stores. Null = the
-        // merchant-text find-or-create path (always valid); a non-null id must resolve to a real,
-        // household-scoped, active store — the browser is untrusted input.
-        if (selectedStoreId is { } storeId)
+        var reference = await referenceData.GetAsync(ct);
+        if (selectedStoreId is { } storeId && reference.Stores.All(s => s.Id != storeId))
         {
-            var reference = await referenceData.GetAsync(ct);
-            if (reference.Stores.All(s => s.Id != storeId))
-            {
-                logger?.LogWarning(
-                    "CorrectHeader rejected — store {StoreId} is not an active store for session {SessionId}.",
-                    storeId, sessionId.Value);
-                return Error.Custom("Intake.UnknownStore", "The selected store no longer exists — pick another or create a new one.");
-            }
+            logger?.LogWarning(
+                "CorrectHeader rejected — store {StoreId} is not an active store for session {SessionId}.",
+                storeId, sessionId.Value);
+            return Error.Custom("Intake.UnknownStore", "The selected store no longer exists — pick another or create a new one.");
         }
 
-        var correct = session.CorrectHeader(merchantText, selectedStoreId, purchaseDate, purchaseTime, clock);
+        var previous = reference.MatchStore(session.MerchantText, session.SelectedStoreId);
+        var next = reference.MatchStore(merchantText, selectedStoreId);
+        var changed = previous != next || next is null &&
+            Pantry.Application.EnsureStoreByNameCommand.NormalizeName(session.MerchantText ?? string.Empty) !=
+            Pantry.Application.EnsureStoreByNameCommand.NormalizeName(merchantText ?? string.Empty);
+        var correct = session.CorrectHeader(merchantText, selectedStoreId, purchaseDate, purchaseTime, clock, changed);
         if (correct.IsFailure)
         {
             logger?.LogWarning(

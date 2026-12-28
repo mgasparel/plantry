@@ -248,7 +248,9 @@ internal static class IntakeEndpoints
             h.Payment,
             h.ReceiptNo,
             h.CurrencySymbol,
-            h.StagedProducts));
+            h.StagedProducts,
+            h.OriginalMerchantText,
+            h.EffectiveStoreId));
     }
 
     private static IResult ToResponse<T>(Result<T> result) =>
@@ -314,4 +316,6 @@ public sealed record IntakeReviewResponse(Guid SessionId,
     string? Payment,
     string? ReceiptNo,
     string CurrencySymbol,
-    IReadOnlyList<StagedProductHydration>? StagedProducts);
+    IReadOnlyList<StagedProductHydration>? StagedProducts,
+    string? OriginalMerchantText,
+    Guid? EffectiveStoreId);

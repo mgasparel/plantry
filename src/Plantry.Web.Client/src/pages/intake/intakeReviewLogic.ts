@@ -8,6 +8,7 @@ export type Draft = PurchaseLine & {
   quantityBaseline?: Pick<PurchaseLine, 'quantity' | 'unitId'> & { deliberate?: boolean };
   basisToken?: string | null;
   estimate?: ReviewRow['estimate'];
+  format?: { unitsPerCase: number | null };
 };
 
 export function differsFromBaseline(draft: Draft) {
@@ -36,6 +37,7 @@ export function draftFor(row?: ReviewRow): Draft {
       deliberate: row?.quantityEntered === true,
     },
     estimate: row?.estimate,
+    format: row?.approvedPerCase == null ? undefined : { unitsPerCase: Number(row.approvedPerCase) },
     unitId: prefill?.unitId ?? '',
     locationId: prefill?.locationId ?? '',
     expiryDate: prefill?.expiry ?? null,

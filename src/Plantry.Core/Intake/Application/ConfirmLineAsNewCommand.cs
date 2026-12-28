@@ -28,7 +28,8 @@ public sealed class ConfirmLineAsNewCommand(
     ITenantContext tenant,
     ILogger<ConfirmLineAsNewCommand>? logger = null,
     Guid? stagedProductId = null,
-    bool quantityEntered = false)
+    bool quantityEntered = false,
+    CaseFormat? format = null)
 {
     public ConfirmLineAsNewCommand(
         ImportSessionId sessionId,
@@ -44,9 +45,10 @@ public sealed class ConfirmLineAsNewCommand(
         ITenantContext tenant,
         ILogger<ConfirmLineAsNewCommand>? logger = null,
         Guid? stagedProductId = null,
-        bool quantityEntered = false)
+        bool quantityEntered = false,
+        CaseFormat? format = null)
         : this(sessionId, lineId, newProductName, newProductCategoryId, unitId, null, quantity, unitId, locationId,
-            expiryDate, price, sessions, tenant, logger, stagedProductId, quantityEntered)
+            expiryDate, price, sessions, tenant, logger, stagedProductId, quantityEntered, format)
     {
     }
 
@@ -74,6 +76,13 @@ public sealed class ConfirmLineAsNewCommand(
             return Error.NotFound;
         }
 
+        if (format?.UnitsPerCase is <= 0)
+        {
+            logger?.LogWarning("ConfirmLineAsNew rejected an invalid format for session {SessionId} line {LineId}.",
+                sessionId.Value, lineId.Value);
+            return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
+        }
+
         // Only a staged id supplied by the island is an explicit alias selection. A persisted line id is
         // never promoted into an implicit selection: a no-id retry must re-run the aggregate's full
         // normalized-name/category/default-unit conflict check.
@@ -89,7 +98,7 @@ public sealed class ConfirmLineAsNewCommand(
 
         var confirm = line.ConfirmAsNew(
             newProductName, newProductCategoryId, newProductDefaultLocationId, quantity, defaultUnitId, unitId, locationId, expiryDate, price,
-            staged.Value.Id, quantityEntered);
+            staged.Value.Id, quantityEntered, format);
         if (confirm.IsFailure)
         {
             logger?.LogWarning("ConfirmLineAsNew failed for line {LineId} in session {SessionId}: {ErrorCode}.", lineId.Value, sessionId.Value, confirm.Error.Code);
@@ -117,7 +126,7 @@ public sealed class ConfirmLineAsNewCommand(
 
             var retry = ConfirmLine(
                 reloaded, lineId, newProductName, newProductCategoryId, defaultUnitId, newProductDefaultLocationId, quantity, unitId, locationId,
-                expiryDate, price, stagedProductId, quantityEntered);
+                expiryDate, price, stagedProductId, quantityEntered, format);
             if (retry.IsFailure)
                 return retry.Error;
 
@@ -156,7 +165,8 @@ public sealed class ConfirmLineAsNewCommand(
         DateOnly? expiryDate,
         decimal? price,
         Guid? stagedProductId,
-        bool quantityEntered)
+        bool quantityEntered,
+        CaseFormat? format)
     {
         var line = session.Lines.SingleOrDefault(l => l.Id == lineId);
         if (line is null)
@@ -170,6 +180,6 @@ public sealed class ConfirmLineAsNewCommand(
 
         return line.ConfirmAsNew(
             newProductName, newProductCategoryId, newProductDefaultLocationId, quantity, defaultUnitId, unitId, locationId, expiryDate, price,
-            staged.Value.Id, quantityEntered);
+            staged.Value.Id, quantityEntered, format);
     }
 }

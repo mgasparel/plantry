@@ -45,6 +45,8 @@ public sealed partial class PlantryDbContext
                 .HasMaxLength(20)
                 .IsRequired();
             b.Property(s => s.MerchantText).HasColumnName("merchant_text").HasMaxLength(200);
+            b.Property(s => s.OriginalMerchantText).HasColumnName("original_merchant_text");
+            b.Property(s => s.EffectiveStoreId).HasColumnName("effective_store_id");
             // User-picked catalog store id (plantry-yobz) — a bare cross-context ref (no FK, Gate 7).
             b.Property(s => s.SelectedStoreId).HasColumnName("selected_store_id");
             // Receipt-header metadata (AI-parsed display data; PurchaseDate is read on commit since plantry-yobz).
@@ -102,6 +104,12 @@ public sealed partial class PlantryDbContext
                 .IsRequired();
             b.Property(l => l.LineNo).HasColumnName("line_no").IsRequired();
             b.Property(l => l.ReceiptText).HasColumnName("receipt_text").HasMaxLength(500).IsRequired();
+            b.Property(l => l.ObservedDescription).HasColumnName("observed_description").HasMaxLength(500);
+            b.Property(l => l.ItemIdentifier).HasColumnName("item_identifier");
+            b.Property(l => l.ObservedCases).HasColumnName("observed_cases");
+            b.Property(l => l.PrintedPerCase).HasColumnName("printed_per_case");
+            b.Property(l => l.StoreItemApproved).HasColumnName("store_item_approved");
+            b.Property(l => l.ApprovedPerCase).HasColumnName("approved_per_case");
             b.Property(l => l.SuggestedConfidence)
                 .HasConversion(c => c.ToDbValue(), v => SuggestedConfidenceExtensions.Parse(v))
                 .HasColumnName("suggested_confidence")
