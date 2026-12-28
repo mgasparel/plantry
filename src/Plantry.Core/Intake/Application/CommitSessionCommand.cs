@@ -35,7 +35,8 @@ public sealed class CommitSessionCommand(
     IClock clock,
     ITenantContext tenant,
     ICommandTransaction transaction,
-    ILogger<CommitSessionCommand> logger)
+    ILogger<CommitSessionCommand> logger,
+    Guid? reviewToken = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -57,6 +58,11 @@ public sealed class CommitSessionCommand(
         var session = await sessions.FindForCommitAsync(household, sessionId, ct);
         if (session is null || session.HouseholdId != household)
             return Error.NotFound;
+        if (session.CheckReview(reviewToken) is { } stale)
+        {
+            logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
+            return stale;
+        }
         if (session.Status != ImportStatus.Ready)
             return Error.Custom("Intake.SessionNotReady", $"Cannot commit a session in status '{session.Status}'.");
 

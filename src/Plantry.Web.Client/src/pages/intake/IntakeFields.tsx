@@ -102,6 +102,13 @@ export function LineFields({
     onChange(next);
   };
   const product = options.products.find((p) => p.id === draft.productId);
+  const pack = draft.pack;
+  const size = draft.format ? draft.format.unitsPerCase : row?.approvedPerCase ??
+    (pack?.requiresChoice ? null : pack?.unitsPerCase);
+  const choice = row?.itemSource === 'Identifier' || row?.itemSource === 'Description' ||
+    row?.itemSource === 'Flagged' || row?.itemSource === 'Ambiguous';
+  const match = product && row?.prefill.productId === product.id;
+  const stockUnit = options.units.find((u) => u.id === draft.unitId)?.code;
   // Older estimates lack a unit id. Use the original match, never the editable unit.
   const estimateUnitId = draft.estimate?.unitId ??
     options.products.find((p) => p.id === row?.prefill.productId)?.defaults.unitId;
@@ -259,6 +266,56 @@ export function LineFields({
         </div>
       )}
       {row?.itemIdentifier && <p className={ui.hint}>Item {row.itemIdentifier}</p>}
+      {match && row?.storeItemApproved !== false &&
+        (row?.itemSource === 'ApprovedPair' || row?.itemSource === 'ApprovedDescription') && (
+        <p className={ui.hint}>You approved this item at this store.</p>
+      )}
+      {row?.itemSource === 'Flagged' && <p role="alert">You flagged a previous match. Check the product again.</p>}
+      {row?.itemSource === 'Ambiguous' && <p role="alert">Previous purchases point to different products.</p>}
+      {match && (choice && row?.line.status === 'Pending' || row?.storeItemApproved === false) && (
+        <label>
+          <input type="checkbox" required={row.line.status === 'Pending'} checked={draft.approveStoreItem ?? false}
+            onChange={(event) => update({ approveStoreItem: event.target.checked })} />
+          {row.line.status === 'Confirmed' ? 'Approve this product at the new store' :
+            row.itemSource === 'Identifier' ? 'Confirm new wording for this item number' :
+            row.itemSource === 'Description' ? 'Confirm this item number for the familiar wording' :
+            'Confirm this product for the receipt item'}
+        </label>
+      )}
+      {draft.needsReview && (
+        <label>
+          <input type="checkbox" required onChange={() => update({ needsReview: false })} />
+          The suggestion changed. I checked my edits against the new match.
+        </label>
+      )}
+      {pack && row && (
+        <div className={styles.stack}>
+          {pack.ambiguous && <p role="alert">You’ve bought different case sizes. Choose the size for this purchase.</p>}
+          {pack.unitsPerCase != null && pack.requiresChoice && (
+            <p role="alert">Your purchases show {pack.unitsPerCase} per case. This receipt says {row.printedPerCase}. Choose a size.</p>
+          )}
+          {pack.requiresChoice && (
+            <div className={styles.actions}>
+              {pack.unitsPerCase != null && (
+                <button type="button" className={secondary}
+                  onClick={() => update({ format: { unitsPerCase: Number(pack.unitsPerCase) } })}>
+                  Use {pack.unitsPerCase} from purchases
+                </button>
+              )}
+              {row.printedPerCase != null && (
+                <button type="button" className={secondary}
+                  onClick={() => update({ format: { unitsPerCase: Number(row.printedPerCase) } })}>
+                  Use {row.printedPerCase} from receipt
+                </button>
+              )}
+            </div>
+          )}
+          {size != null && Number(draft.quantity) > 0 && (
+            <p className={ui.hint}>{row.observedCases} × {size} = {draft.quantity} {stockUnit}
+              {row.approvedPerCase == null && !draft.format && ' · From your purchases'}</p>
+          )}
+        </div>
+      )}
       {row && (row.observedCases != null || row.printedPerCase != null || row.approvedPerCase != null) && (
         <label className={ui.field}>
           Units per case
@@ -267,7 +324,8 @@ export function LineFields({
             type="number"
             min="1"
             step="1"
-            value={(draft.format ? draft.format.unitsPerCase : row.approvedPerCase) ?? ''}
+            value={size ?? ''}
+            required={!!pack}
             onChange={(e) => update({
               format: { unitsPerCase: e.target.value ? Number(e.target.value) : null },
             })}
@@ -296,7 +354,7 @@ export function LineFields({
             <button
               type="button"
               className={ghost}
-              disabled={Number(draft.quantity) <= 1}
+              disabled={!!pack || Number(draft.quantity) <= 1}
               aria-label="Decrease quantity"
               onClick={() => update({ quantity: String(Number(draft.quantity) - 1) })}
             >
@@ -310,11 +368,13 @@ export function LineFields({
               step="any"
               required
               value={draft.quantity}
+              readOnly={!!pack}
               onChange={(event) => update({ quantity: event.target.value })}
             />
             <button
               type="button"
               className={ghost}
+              disabled={!!pack}
               aria-label="Increase quantity"
               onClick={() => update({ quantity: String(Number(draft.quantity) + 1) })}
             >
@@ -361,7 +421,7 @@ export function LineFields({
 
 export function complete(draft: Draft) {
   return Boolean(
-    Number(draft.quantity) > 0 &&
+    !draft.needsReview && Number(draft.quantity) > 0 &&
     draft.unitId &&
     draft.locationId &&
     (draft.createNew

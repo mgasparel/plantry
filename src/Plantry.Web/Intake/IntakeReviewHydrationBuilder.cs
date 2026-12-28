@@ -57,7 +57,7 @@ public sealed class IntakeReviewHydrationBuilder
                 Line: new LineSeed(
                     LineId: l.LineId.ToString(),
                     ReceiptText: l.ReceiptText,
-                    Confidence: l.SuggestedConfidence.ToString(),
+                    Confidence: l.Match?.Approved == true ? "High" : l.SuggestedConfidence.ToString(),
                     Status: l.Status.ToString(),
                     ProductId: l.ProductId?.ToString(),
                     SkuId: l.SkuId?.ToString(),
@@ -98,7 +98,9 @@ public sealed class IntakeReviewHydrationBuilder
                 ObservedCases: l.ObservedCases,
                 PrintedPerCase: l.PrintedPerCase,
                 StoreItemApproved: l.StoreItemApproved,
-                ApprovedPerCase: l.ApprovedPerCase);
+                ApprovedPerCase: l.ApprovedPerCase,
+                ItemSource: l.Match?.Source.ToString(),
+                Pack: PackFor(l, l.Match?.Pack));
         }).ToList();
 
         return new SessionHydration(
@@ -141,8 +143,13 @@ public sealed class IntakeReviewHydrationBuilder
             CurrencySymbol: currencySymbol,
             StagedProducts: stagedProducts is { Count: > 0 } ? stagedProducts : null,
             OriginalMerchantText: session.OriginalMerchantText,
-            EffectiveStoreId: session.EffectiveStoreId);
+            EffectiveStoreId: session.EffectiveStoreId,
+            ReviewToken: session.ReviewToken);
     }
+
+    public static PackHydration? PackFor(ReviewLineView line, PackSuggestion? pack) =>
+        pack is null ? null : new(pack.ProductId, pack.UnitId, pack.UnitsPerCase, pack.Ambiguous,
+            !pack.CanUse(line.PrintedPerCase));
 
     public static EstimateHydration? EstimateFor(ReviewLineView line, MeasuredCount? suggestion)
     {

@@ -79,19 +79,10 @@ public sealed class ParseSessionCommand(
                 line.ItemIdentifier, line.Cases, line.PrintedPerCase);
         }
 
-        var sales = session.Lines
-            .Where(line => line.ReceiptWeight.HasValue && line.SuggestedProductId.HasValue)
-            .Select(line => new MeasuredSale(line.Id.Value, line.SuggestedProductId!.Value,
-                line.ReceiptWeight!.Value, line.ReceiptWeightUnitLabel!, line.EstimatedEachCount))
-            .ToList();
-        if (sales.Count > 0)
-        {
-            var suggestions = await sessions.SuggestCountsAsync(household, sales, ct);
-            foreach (var line in session.Lines)
-                line.SaveCountSuggestion(suggestions.GetValueOrDefault(line.Id.Value));
-        }
-
         session.MarkReady(parse.MerchantText, clock.UtcNow, parse.Metadata);
+        var storeId = string.IsNullOrWhiteSpace(session.MerchantText) ? null :
+            await sessions.MatchStoreAsync(household, Pantry.Application.EnsureStoreByNameCommand.NormalizeName(session.MerchantText), ct);
+        await ReceiptReview.PrepareAsync(session, sessions, storeId, ct);
         await sessions.SaveChangesAsync(ct);
         logger?.LogInformation(
             "Receipt parsed successfully. Session {SessionId} is Ready with {LineCount} line(s).",

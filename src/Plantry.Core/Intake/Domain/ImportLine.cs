@@ -39,6 +39,14 @@ public sealed class ImportLine : Entity<ImportLineId>
     // A household may approve a product without supplying a format, or correct a printed size.
     public bool? StoreItemApproved { get; private set; }
     public int? ApprovedPerCase { get; private set; }
+    public ReceiptMatch? Match { get; private set; }
+    public Guid? ProposedProductId => Match?.ProductId ?? SuggestedProductId;
+
+    internal void SaveMatch(ReceiptMatch match)
+    {
+        if (Status is LineStatus.Pending or LineStatus.Confirmed)
+            Match = match;
+    }
 
     public SuggestedConfidence SuggestedConfidence { get; private set; }
     public string? RawParse { get; private set; }
@@ -222,7 +230,8 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     public Result Confirm(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, decimal? price, bool quantityEntered = false, CaseFormat? format = null)
+        DateOnly? expiryDate, decimal? price, bool quantityEntered = false, CaseFormat? format = null,
+        bool? approveStoreItem = null)
     {
         if (Status == LineStatus.Dismissed)
             return Error.Custom("Intake.LineAlreadyDismissed", "Cannot confirm a dismissed line.");
@@ -233,13 +242,29 @@ public sealed class ImportLine : Entity<ImportLineId>
             return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
 
         var changedMatch = ProductId != productId;
+        var selectedDifferentProduct = productId != (ProductId ?? ProposedProductId);
+        if (Match?.Pack is { } pack && pack.ProductId == productId && ObservedCases is { } cases
+            && unitId == pack.UnitId)
+        {
+            var savedSize = !changedMatch && UnitId == unitId && SkuId == skuId ? ApprovedPerCase : null;
+            var suggestedSize = pack.CanUse(PrintedPerCase) ? pack.UnitsPerCase : null;
+            var size = format?.UnitsPerCase ?? (format is null ? savedSize : null) ?? suggestedSize;
+            if (size is null || quantity != (decimal)cases * size)
+                return Error.Custom("Intake.InvalidFormat", "Choose the case size and check the stocking quantity.");
+            // Re-entering an unchanged prefill does not create a fresh size observation.
+            if (savedSize is null && size == suggestedSize)
+                format = null;
+        }
+        if (Status == LineStatus.Pending && Match is { Approved: false, Source: not ItemSource.Unfamiliar }
+            && !selectedDifferentProduct && approveStoreItem != true)
+            return Error.Custom("Intake.UnapprovedItem", "Confirm the product for this receipt wording and item number.");
         if (SkuId != skuId)
             ApprovedPerCase = null;
         if (CountSuggestion?.ProductId != productId)
             CountSuggestion = null;
         ProductId = productId;
         SkuId = skuId;
-        SaveItemDecision(changedMatch, unitId, format);
+        SaveItemDecision(changedMatch, unitId, format, approveStoreItem);
         SetReviewedQuantity(quantity, unitId, quantityEntered, changedMatch);
         LocationId = locationId;
         ExpiryDate = expiryDate;
@@ -282,6 +307,8 @@ public sealed class ImportLine : Entity<ImportLineId>
         var changedMatch = !IsNewProduct || StagedProductId != stagedProductId
             || NewProductName != newProductName.Trim();
         CountSuggestion = null;
+        if (Match is not null)
+            Match = Match with { Pack = null };
         ProductId = null;
         SkuId = null;
         NewProductName = newProductName.Trim();
@@ -298,11 +325,11 @@ public sealed class ImportLine : Entity<ImportLineId>
         return Result.Success();
     }
 
-    private void SaveItemDecision(bool changedMatch, Guid unitId, CaseFormat? format)
+    private void SaveItemDecision(bool changedMatch, Guid unitId, CaseFormat? format, bool? approveStoreItem = null)
     {
         // A price or location edit must not reapprove a match invalidated by a Store correction.
-        if (ObservedDescription is not null && (changedMatch || Status == LineStatus.Pending))
-            StoreItemApproved = true;
+        if (ObservedDescription is not null && (changedMatch || Status == LineStatus.Pending || approveStoreItem is not null))
+            StoreItemApproved = approveStoreItem ?? true;
         if (changedMatch || UnitId != unitId || format is not null)
             ApprovedPerCase = format?.UnitsPerCase;
     }
@@ -361,8 +388,10 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status != LineStatus.Confirmed)
             return Error.Custom("Intake.LineNotConfirmed", "Only a confirmed line can be reopened.");
 
-        if (CountSuggestion?.ProductId != SuggestedProductId)
+        if (CountSuggestion?.ProductId != ProposedProductId)
             CountSuggestion = null;
+        if (Match?.Pack?.ProductId != ProposedProductId && Match is not null)
+            Match = Match with { Pack = null };
         ProductId = null;
         SkuId = null;
         Quantity = null;

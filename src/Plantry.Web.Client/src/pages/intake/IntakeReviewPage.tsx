@@ -14,7 +14,7 @@ import {
 } from '../deals/dealDeckLogic';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
 import { complete, LineFields, StoreField, type StoreSelection } from './IntakeFields';
-import { differsFromBaseline, draftFor, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
+import { differsFromBaseline, draftFor, rebaseDraft, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
 type Transition = 'dismiss' | 'restore' | 'reopen';
@@ -109,6 +109,13 @@ function LineSummary({ row, data }: { row: ReviewRow; data: Review }) {
         {prefill.quantity} {unit?.code} ·{' '}
         {money(line.price ?? line.suggestedPrice, data.currencySymbol)}
       </span>
+      {row.storeItemApproved !== false && ['ApprovedPair', 'ApprovedDescription'].includes(row.itemSource ?? '') && (
+        <span>Approved at this store</span>
+      )}
+      {row.pack && (row.approvedPerCase ?? row.pack.unitsPerCase) != null && (
+        <span>{row.observedCases} × {row.approvedPerCase ?? row.pack.unitsPerCase} = {prefill.quantity} {unit?.code}
+          {row.approvedPerCase == null && ' · From your purchases'}</span>
+      )}
       {!row.quantityEntered && row.estimate?.source === 'PurchaseHistory' && (
         <span>Based on {row.estimate.purchases} {row.estimate.purchases === 1 ? 'purchase' : 'purchases'}</span>
       )}
@@ -131,6 +138,24 @@ function ReviewWorkspace({ data }: { data: Review }) {
   const [header, setHeader] = useState(false);
   const [drawer, setDrawer] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const previousReview = useRef(data);
+  useEffect(() => {
+    const previous = previousReview.current;
+    if (previous.reviewToken !== data.reviewToken) {
+      setDrafts((drafts) => {
+        const updated: Record<string, Draft> = {};
+        for (const row of data.lines) {
+          const id = row.line.lineId;
+          const old = previous.lines.find((r) => r.line.lineId === id);
+          if (old && drafts[id]) updated[id] = rebaseDraft(old, row, drafts[id],
+            previous.effectiveStoreId !== data.effectiveStoreId ||
+            !data.effectiveStoreId && previous.merchantTextRaw !== data.merchantTextRaw);
+        }
+        return updated;
+      });
+    }
+    previousReview.current = data;
+  }, [data]);
   const [demoted, setDemoted] = useState<string[]>([]);
   const [deck, setDeck] = useState<{ order: string[]; skipStack: string[] }>({
     order: [],
@@ -169,27 +194,28 @@ function ReviewWorkspace({ data }: { data: Review }) {
     mutationFn: async (action: Action) => {
       switch (action.kind) {
         case 'save':
-          const { estimate, quantityBaseline, ...edit } = action.draft;
-          await intakeApi.save(id, action.lineId, edit);
+          const { estimate, quantityBaseline, pack, needsReview, ...edit } = action.draft;
+          await intakeApi.save(id, action.lineId, { ...edit, reviewToken: data.reviewToken });
           break;
         case 'transition':
-          await intakeApi.transition(id, action.lineId, action.action);
+          await intakeApi.transition(id, action.lineId, action.action, data.reviewToken);
           break;
         case 'header':
           await intakeApi.header(id, {
             ...action.store,
+            reviewToken: data.reviewToken,
             purchaseDate: action.date || null,
             purchaseTime: action.time || null,
           });
           break;
         case 'bulk':
-          await intakeApi.bulk(id, action.ids);
+          await intakeApi.bulk(id, action.ids, data.reviewToken);
           break;
         case 'discard':
-          await intakeApi.discard(id);
+          await intakeApi.discard(id, data.reviewToken);
           break;
         case 'commit':
-          client.setQueryData(['intake', 'summary', id], await intakeApi.commit(id));
+          client.setQueryData(['intake', 'summary', id], await intakeApi.commit(id, data.reviewToken));
           break;
       }
     },
@@ -238,17 +264,18 @@ function ReviewWorkspace({ data }: { data: Review }) {
     send({ kind: 'transition', lineId, action });
   const draft = (row: ReviewRow) => drafts[row.line.lineId] ?? draftFor(row);
   const preview = useMutation({
-    mutationFn: ({ lineId, productId }: { lineId: string; productId: string }) =>
-      intakeApi.countPreview(id, lineId, productId),
-    onSuccess: (result, { lineId, productId }) => {
+    mutationFn: ({ lineId, productId, size }: { lineId: string; productId: string; size?: number | null }) =>
+      intakeApi.countPreview(id, lineId, productId, size, data.reviewToken),
+    onSuccess: (result, { lineId, productId, size }) => {
       setDrafts((prev) => {
         const current = prev[lineId];
-        if (!current || current.productId !== productId) return prev;
+        if (!current || current.productId !== productId || current.format?.unitsPerCase !== size) return prev;
         const quantityBaseline = { quantity: result.quantity ?? '', unitId: result.unitId };
         const next = {
           ...current,
           basisToken: result.basisToken,
           estimate: result.estimate,
+          pack: result.pack,
           quantityBaseline,
           ...(current.quantityEntered ? {} : quantityBaseline),
         };
@@ -265,6 +292,14 @@ function ReviewWorkspace({ data }: { data: Review }) {
     if (changedMatch || previous.unitId !== next.unitId || previous.skuId !== next.skuId ||
         previous.newProductName !== next.newProductName)
       next = { ...next, format: row.approvedPerCase == null ? undefined : { unitsPerCase: null } };
+    if (changedMatch) next.approveStoreItem = undefined;
+    if (row.itemSource && row.observedCases != null && !row.measured && previous.unitId !== next.unitId && !changedMatch)
+      next = { ...next, pack: null, quantity: '', quantityEntered: false };
+    if (row.itemSource && row.observedCases != null && !row.measured &&
+        (changedMatch || previous.format !== next.format && previous.unitId === next.unitId)) {
+      next = { ...next, pack: changedMatch ? null : next.pack, quantity: '', quantityEntered: false };
+      if (next.productId) preview.mutate({ lineId, productId: next.productId, size: next.format?.unitsPerCase });
+    }
     if (row.measured && changedMatch) {
       const deliberate = Number(previous.quantity) > 0 &&
         (previous.quantityEntered || previous.quantityBaseline?.deliberate);

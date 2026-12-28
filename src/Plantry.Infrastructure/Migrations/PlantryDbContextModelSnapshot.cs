@@ -463,6 +463,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("location_id");
 
+                    b.Property<string>("Match")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("receipt_match");
+
                     b.Property<Guid?>("NewProductCategoryId")
                         .HasColumnType("uuid")
                         .HasColumnName("new_product_category_id");
@@ -716,6 +720,11 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("receipt_number");
 
+                    b.Property<Guid?>("ReviewToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_token");
+
                     b.Property<Guid?>("SelectedStoreId")
                         .HasColumnType("uuid")
                         .HasColumnName("selected_store_id");
@@ -727,6 +736,7 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("source_type");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")

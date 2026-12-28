@@ -39,7 +39,8 @@ public sealed partial class PlantryDbContext
                 .HasMaxLength(20)
                 .IsRequired();
             b.Property(s => s.UserId).HasColumnName("user_id").IsRequired();
-            b.Property(s => s.Status)
+            b.Property(s => s.ReviewToken).HasColumnName("review_token").IsConcurrencyToken();
+            b.Property(s => s.Status).IsConcurrencyToken()
                 .HasConversion(s => s.ToDbValue(), v => ImportStatusExtensions.Parse(v))
                 .HasColumnName("status")
                 .HasMaxLength(20)
@@ -110,6 +111,10 @@ public sealed partial class PlantryDbContext
             b.Property(l => l.PrintedPerCase).HasColumnName("printed_per_case");
             b.Property(l => l.StoreItemApproved).HasColumnName("store_item_approved");
             b.Property(l => l.ApprovedPerCase).HasColumnName("approved_per_case");
+            b.Property(l => l.Match).HasColumnName("receipt_match").HasColumnType("jsonb")
+                .HasConversion(
+                    value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+                    value => JsonSerializer.Deserialize<ReceiptMatch>(value, (JsonSerializerOptions?)null));
             b.Property(l => l.SuggestedConfidence)
                 .HasConversion(c => c.ToDbValue(), v => SuggestedConfidenceExtensions.Parse(v))
                 .HasColumnName("suggested_confidence")

@@ -12,7 +12,9 @@ namespace Plantry.Web.Intake;
 
 public sealed class IntakeLineEdit
 {
+    public Guid? ReviewToken { get; set; }
     public Guid LineId { get; set; }
+    public bool? ApproveStoreItem { get; set; }
     public bool CreateNew { get; set; }
     public Guid? ProductId { get; set; }
     public Guid? SkuId { get; set; }
@@ -33,11 +35,13 @@ public sealed class IntakeLineEdit
 
 public sealed class IntakeBulkEdit
 {
+    public Guid? ReviewToken { get; set; }
     public List<Guid> LineIds { get; set; } = [];
 }
 
 public sealed class IntakeHeaderEdit
 {
+    public Guid? ReviewToken { get; set; }
     public string? MerchantText { get; set; }
     public Guid? SelectedStoreId { get; set; }
     public string? PurchaseDate { get; set; }
@@ -92,7 +96,7 @@ public sealed class IntakeReviewService(
         return Result.Success();
     }
 
-    public async Task<Result<CountPreview>> PreviewCountAsync(Guid id, Guid lineId, Guid productId, CancellationToken ct)
+    public async Task<Result<CountPreview>> PreviewCountAsync(Guid id, Guid lineId, Guid productId, CancellationToken ct, int? unitsPerCase = null, Guid? reviewToken = null)
     {
         Result<CountPreview> Reject(Error error)
         {
@@ -106,17 +110,34 @@ public sealed class IntakeReviewService(
             return Reject(loaded.Error);
         if (Session.Status != ImportStatus.Ready)
             return Reject(Error.Custom("Intake.SessionNotReady", "This session is no longer awaiting review."));
+        if (reviewToken is not null && Session.ReviewToken != reviewToken)
+            return Reject(ImportSession.StaleReview);
         var line = Session.Lines.SingleOrDefault(l => l.LineId == lineId);
         var product = Session.ReferenceData.Products.SingleOrDefault(p => p.Id == productId);
-        if (line is null || product is null || line.Status is not (LineStatus.Pending or LineStatus.Confirmed)
-            || line.ReceiptWeight is not { } mass || line.ReceiptWeightUnitLabel is not { } label)
+        if (line is null || product is null || line.Status is not (LineStatus.Pending or LineStatus.Confirmed))
+            return Reject(Error.NotFound);
+        var household = HouseholdId.From(tenant.HouseholdId!.Value);
+        if (line.ObservedCases is { } cases && line.ReceiptWeight is null)
+        {
+            if (unitsPerCase is <= 0)
+                return Reject(Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case."));
+            var pack = line.Match?.Pack?.ProductId == productId
+                ? line.Match.Pack
+                : await ReceiptReview.PreviewPackAsync(sessions, household, productId, ct);
+            if (pack is null)
+                return new CountPreview(null, product.DefaultUnitId, null);
+            var size = unitsPerCase ?? (pack.CanUse(line.PrintedPerCase) ? pack.UnitsPerCase : null);
+            return new CountPreview(size is null ? null : (decimal)cases * size, pack.UnitId, null,
+                Pack: IntakeReviewHydrationBuilder.PackFor(line, pack));
+        }
+        if (line.ReceiptWeight is not { } mass || line.ReceiptWeightUnitLabel is not { } label)
             return Reject(Error.NotFound);
 
         var suggestion = line.CountSuggestion;
-        if (productId != (line.ProductId ?? line.SuggestedProductId))
+        if (productId != (line.ProductId ?? line.ProposedProductId))
         {
             var sale = new MeasuredSale(lineId, productId, mass, label, null);
-            var suggestions = await sessions.SuggestCountsAsync(HouseholdId.From(tenant.HouseholdId!.Value), [sale], ct);
+            var suggestions = await sessions.SuggestCountsAsync(household, [sale], ct);
             suggestion = suggestions.GetValueOrDefault(lineId);
         }
         if (suggestion is not null)
@@ -281,7 +302,7 @@ public sealed class IntakeReviewService(
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, confirmAsNewLogger,
                 stagedProductId: edit.StagedProductId, quantityEntered: edit.QuantityEntered,
-                format: edit.Format).ExecuteAsync(ct);
+                format: edit.Format, reviewToken: edit.ReviewToken).ExecuteAsync(ct);
         }
         else
         {
@@ -294,7 +315,8 @@ public sealed class IntakeReviewService(
                 quantity, unitId, locationId,
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered,
-                basisToken: edit.BasisToken, format: edit.Format).ExecuteAsync(ct);
+                basisToken: edit.BasisToken, format: edit.Format, reviewToken: edit.ReviewToken,
+                approveStoreItem: edit.ApproveStoreItem).ExecuteAsync(ct);
         }
 
         if (result.IsFailure)
@@ -323,17 +345,17 @@ public sealed class IntakeReviewService(
             updated.Price ?? updated.SuggestedPrice, priceDeltaPercent, dealHits.Contains(updated.LineId));
     }
 
-    public Task<Result> DismissAsync(Guid id, Guid lineId, CancellationToken ct) =>
+    public Task<Result> DismissAsync(Guid id, Guid lineId, CancellationToken ct, Guid? reviewToken = null) =>
         new DismissLineCommand(ImportSessionId.From(id), ImportLineId.From(lineId),
-            sessions, tenant, dismissLogger).ExecuteAsync(ct);
+            sessions, tenant, dismissLogger, reviewToken).ExecuteAsync(ct);
 
-    public Task<Result> RestoreAsync(Guid id, Guid lineId, CancellationToken ct) =>
+    public Task<Result> RestoreAsync(Guid id, Guid lineId, CancellationToken ct, Guid? reviewToken = null) =>
         new RestoreLineCommand(ImportSessionId.From(id), ImportLineId.From(lineId),
-            sessions, tenant, restoreLogger).ExecuteAsync(ct);
+            sessions, tenant, restoreLogger, reviewToken).ExecuteAsync(ct);
 
-    public Task<Result> ReopenAsync(Guid id, Guid lineId, CancellationToken ct) =>
+    public Task<Result> ReopenAsync(Guid id, Guid lineId, CancellationToken ct, Guid? reviewToken = null) =>
         new ReopenLineCommand(ImportSessionId.From(id), ImportLineId.From(lineId),
-            sessions, tenant, reopenLogger).ExecuteAsync(ct);
+            sessions, tenant, reopenLogger, reviewToken).ExecuteAsync(ct);
 
     private async Task<IReadOnlyList<ReviewPriceStat>> StatsAsync(IReadOnlyList<ReviewLineView> lines, CancellationToken ct)
     {
@@ -346,7 +368,7 @@ public sealed class IntakeReviewService(
     {
         var lineIds = (input.LineIds ?? []).Distinct().Select(ImportLineId.From).ToList();
         var result = await new ConfirmLinesCommand(
-            ImportSessionId.From(id), lineIds, sessions, referenceData, clock, tenant, confirmLinesLogger)
+            ImportSessionId.From(id), lineIds, sessions, referenceData, clock, tenant, confirmLinesLogger, input.ReviewToken)
             .ExecuteAsync(ct);
         if (result.IsFailure)
             return result.Error;
@@ -379,7 +401,7 @@ public sealed class IntakeReviewService(
 
         var result = await new CorrectSessionHeaderCommand(
             ImportSessionId.From(id), input.MerchantText, input.SelectedStoreId, purchaseDate, purchaseTime,
-            sessions, referenceData, clock, tenant, correctHeaderLogger).ExecuteAsync(ct);
+            sessions, referenceData, clock, tenant, correctHeaderLogger, input.ReviewToken).ExecuteAsync(ct);
 
         if (result.IsFailure)
             return result.Error;
@@ -397,10 +419,10 @@ public sealed class IntakeReviewService(
             await StatsAsync(Session.Lines, ct));
     }
 
-    public Task<Result> CommitAsync(Guid id, CancellationToken ct) =>
+    public Task<Result> CommitAsync(Guid id, CancellationToken ct, Guid? reviewToken = null) =>
         new CommitSessionCommand(ImportSessionId.From(id), sessions, createProduct, addStock, recordPrice,
-            ensureStore, referenceData, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
+            ensureStore, referenceData, clock, tenant, transaction, commitLogger, reviewToken).ExecuteAsync(ct);
 
-    public Task<Result> DiscardAsync(Guid id, CancellationToken ct) =>
-        new DiscardSessionCommand(ImportSessionId.From(id), sessions, tenant, discardLogger).ExecuteAsync(ct);
+    public Task<Result> DiscardAsync(Guid id, CancellationToken ct, Guid? reviewToken = null) =>
+        new DiscardSessionCommand(ImportSessionId.From(id), sessions, tenant, discardLogger, reviewToken).ExecuteAsync(ct);
 }

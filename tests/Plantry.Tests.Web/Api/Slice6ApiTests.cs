@@ -71,8 +71,14 @@ public sealed class Slice6ApiTests
         (await client.PutAsJsonAsync(item, withFormat)).EnsureSuccessStatusCode();
         var saved = await client.GetFromJsonAsync<JsonElement>(url + "/review");
         Assert.Equal(12, saved.GetProperty("lines")[1].GetProperty("approvedPerCase").GetInt32());
-
-        (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
+        var token = saved.GetProperty("reviewToken").GetGuid();
+        (await client.PutAsJsonAsync(item, new
+        {
+            edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, reviewToken = token
+        })).EnsureSuccessStatusCode();
+        await AssertProblem(await client.PostAsync(item + "/dismiss?reviewToken=" + token, null),
+            HttpStatusCode.Conflict, "stale_review");
+        Assert.Equal(LineStatus.Confirmed, second.Status);
         Assert.Equal(12, second.ApprovedPerCase);
         var cleared = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, format = new { unitsPerCase = (int?)null } };
         (await client.PutAsJsonAsync(item, cleared)).EnsureSuccessStatusCode();

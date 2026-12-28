@@ -16,7 +16,8 @@ public sealed class RestoreLineCommand(
     ImportLineId lineId,
     IImportSessionRepository sessions,
     ITenantContext tenant,
-    ILogger<RestoreLineCommand>? logger = null)
+    ILogger<RestoreLineCommand>? logger = null,
+    Guid? reviewToken = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -28,6 +29,11 @@ public sealed class RestoreLineCommand(
         {
             logger?.LogWarning("RestoreLine failed — session {SessionId} not found.", sessionId.Value);
             return Error.NotFound;
+        }
+        if (session.CheckReview(reviewToken) is { } stale)
+        {
+            logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
+            return stale;
         }
         if (session.Status != ImportStatus.Ready)
         {
@@ -49,7 +55,10 @@ public sealed class RestoreLineCommand(
             return restore.Error;
         }
 
-        await sessions.SaveChangesAsync(ct);
+        session.AdvanceReview();
+        var saved = await sessions.SaveReviewAsync(ct);
+        if (saved.IsFailure)
+            return saved.Error;
         logger?.LogInformation("Import line {LineId} restored for session {SessionId}.", lineId.Value, sessionId.Value);
         return Result.Success();
     }

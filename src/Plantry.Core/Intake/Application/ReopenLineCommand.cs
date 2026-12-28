@@ -17,7 +17,8 @@ public sealed class ReopenLineCommand(
     ImportLineId lineId,
     IImportSessionRepository sessions,
     ITenantContext tenant,
-    ILogger<ReopenLineCommand>? logger = null)
+    ILogger<ReopenLineCommand>? logger = null,
+    Guid? reviewToken = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -29,6 +30,11 @@ public sealed class ReopenLineCommand(
         {
             logger?.LogWarning("ReopenLine failed — session {SessionId} not found.", sessionId.Value);
             return Error.NotFound;
+        }
+        if (session.CheckReview(reviewToken) is { } stale)
+        {
+            logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
+            return stale;
         }
         if (session.Status != ImportStatus.Ready)
         {
@@ -50,7 +56,10 @@ public sealed class ReopenLineCommand(
             return reopen.Error;
         }
 
-        await sessions.SaveChangesAsync(ct);
+        session.AdvanceReview();
+        var saved = await sessions.SaveReviewAsync(ct);
+        if (saved.IsFailure)
+            return saved.Error;
         logger?.LogInformation("Import line {LineId} reopened for session {SessionId}.", lineId.Value, sessionId.Value);
         return Result.Success();
     }

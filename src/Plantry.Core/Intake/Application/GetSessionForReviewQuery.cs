@@ -55,6 +55,8 @@ public sealed record ReviewLineView(
     public int? PrintedPerCase { get; init; }
     public bool? StoreItemApproved { get; init; }
     public int? ApprovedPerCase { get; init; }
+    public ReceiptMatch? Match { get; init; }
+    public Guid? ProposedProductId => Match?.ProductId ?? SuggestedProductId;
 
     /// <summary>
     /// Projects a domain <see cref="ImportLine"/> onto its read view — the single mapping point shared by
@@ -108,7 +110,8 @@ public sealed record ReviewLineView(
             ObservedCases = l.ObservedCases,
             PrintedPerCase = l.PrintedPerCase,
             StoreItemApproved = l.StoreItemApproved,
-            ApprovedPerCase = l.ApprovedPerCase
+            ApprovedPerCase = l.ApprovedPerCase,
+            Match = l.Match
         };
     }
 }
@@ -148,7 +151,8 @@ public sealed record SessionReviewView(
     string? ReceiptNumber = null,
     IReadOnlyList<ReviewStagedProductView>? StagedProducts = null,
     string? OriginalMerchantText = null,
-    Guid? EffectiveStoreId = null);
+    Guid? EffectiveStoreId = null,
+    Guid? ReviewToken = null);
 
 /// <summary>
 /// Read query (SPEC §2e): loads a <see cref="ImportSession"/> with its lines and the household's Catalog
@@ -190,6 +194,19 @@ public sealed class GetSessionForReviewQuery(
             return Error.NotFound;
 
         var reference = await referenceData.GetAsync(ct);
+        var store = session.Status == ImportStatus.Ready
+            ? reference.MatchStore(session.MerchantText, session.SelectedStoreId)
+            : session.EffectiveStoreId;
+        // A pre-token review may already contain household decisions. Prepare its pending
+        // lines once and retain the original answers and any saved measured-count basis.
+        if (session.Status == ImportStatus.Ready && session.ReviewToken is null)
+        {
+            await ReceiptReview.PrepareAsync(session, sessions, store, ct);
+            session.AdvanceReview();
+            var saved = await sessions.SaveReviewAsync(ct);
+            if (saved.IsFailure)
+                return saved.Error;
+        }
 
         var lines = session.Lines
             .OrderBy(l => l.LineNo)
@@ -218,8 +235,7 @@ public sealed class GetSessionForReviewQuery(
                 .Select(p => new ReviewStagedProductView(p.Id, p.Name, p.CategoryId, p.DefaultUnitId, p.DefaultLocationId))
                 .ToList(),
             session.OriginalMerchantText,
-            session.Status == ImportStatus.Ready
-                ? reference.MatchStore(session.MerchantText, session.SelectedStoreId)
-                : session.EffectiveStoreId);
+            store,
+            session.ReviewToken);
     }
 }

@@ -1936,6 +1936,8 @@ export interface paths {
             parameters: {
                 query: {
                     productId: string;
+                    unitsPerCase?: number | string;
+                    reviewToken?: string;
                 };
                 header?: never;
                 path: {
@@ -2217,7 +2219,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    reviewToken?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -2273,7 +2277,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    reviewToken?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -2329,7 +2335,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    reviewToken?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -2385,7 +2393,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    reviewToken?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -2431,7 +2441,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    reviewToken?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -4505,6 +4517,7 @@ export interface components {
             unitId: string;
             estimate: null | components["schemas"]["EstimateHydration"];
             basisToken?: null | string;
+            pack?: null | components["schemas"]["PackHydration"];
         };
         CreateCategoryRequest: {
             name: string;
@@ -4949,9 +4962,13 @@ export interface components {
             actionUrl?: null | string;
         };
         IntakeBulkEdit: {
+            /** Format: uuid */
+            reviewToken?: null | string;
             lineIds?: string[];
         };
         IntakeHeaderEdit: {
+            /** Format: uuid */
+            reviewToken?: null | string;
             merchantText?: null | string;
             /** Format: uuid */
             selectedStoreId?: null | string;
@@ -4979,7 +4996,10 @@ export interface components {
         };
         IntakeLineEdit: {
             /** Format: uuid */
+            reviewToken?: null | string;
+            /** Format: uuid */
             lineId?: string;
+            approveStoreItem?: null | boolean;
             createNew?: boolean;
             /** Format: uuid */
             productId?: null | string;
@@ -5070,6 +5090,8 @@ export interface components {
             originalMerchantText: null | string;
             /** Format: uuid */
             effectiveStoreId: null | string;
+            /** Format: uuid */
+            reviewToken?: null | string;
         };
         IntakeSessionView: {
             /** Format: uuid */
@@ -5135,6 +5157,8 @@ export interface components {
             storeItemApproved?: null | boolean;
             /** Format: int32 */
             approvedPerCase?: null | number | string;
+            itemSource?: null | string;
+            pack?: null | components["schemas"]["PackHydration"];
         };
         LineSeed: {
             lineId: string;
@@ -5308,6 +5332,16 @@ export interface components {
         NewTagInput: {
             name?: null | string;
             category?: null | string;
+        };
+        PackHydration: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: int32 */
+            unitsPerCase: null | number | string;
+            ambiguous: boolean;
+            requiresChoice: boolean;
         };
         PantryAddStockOptionsResponse: {
             products: components["schemas"]["PantryStockableProductDto"][];
