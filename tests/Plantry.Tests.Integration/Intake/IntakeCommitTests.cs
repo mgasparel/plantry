@@ -130,6 +130,37 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         Assert.NotNull(committedLine.PriceObservationId);
     }
 
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(4, 995000)]
+    public async Task CommitPreservesPurchaseWhenUnitPriceMayExceedStorage(int millionths, int? expectedUnitPrice)
+    {
+        var quantity = millionths / 1_000_000m;
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        var line = session.AddLine(1, "FLOUR", SuggestedConfidence.High, null);
+        session.MarkReady("Superstore", Clock.UtcNow);
+        line.Confirm(_productId.Value, null, quantity, _gramsId.Value, _locationId, null, 3.98m);
+        await using var db = NewIntakeDb();
+        db.ImportSessions.Add(session);
+        await db.SaveChangesAsync();
+
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(session.Id, null)).IsSuccess);
+
+        db.ChangeTracker.Clear();
+        var stock = await db.ProductStocks.Include(p => p.Entries).Include(p => p.Journal).SingleAsync();
+        Assert.Equal(quantity, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(quantity, Assert.Single(stock.Journal).Delta);
+        var observation = await db.PriceObservations.SingleAsync();
+        Assert.Equal(3.98m, observation.Price);
+        Assert.Equal(quantity, observation.Quantity);
+        Assert.Equal(_gramsId.Value, observation.UnitId);
+        Assert.Equal((decimal?)expectedUnitPrice, observation.UnitPrice);
+        var committed = await db.ImportLines.SingleAsync();
+        Assert.Equal(LineStatus.Committed, committed.Status);
+        Assert.Equal(quantity, committed.Quantity);
+        Assert.Equal(observation.Id.Value, committed.PriceObservationId);
+    }
+
     [Fact]
     public async Task AmbiguousLegacyReceiptCannotReplayStockOrPrice()
     {

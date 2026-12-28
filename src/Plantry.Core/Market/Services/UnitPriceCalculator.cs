@@ -24,6 +24,9 @@ public sealed class UnitPriceCalculator(IUnitRepository units) : IUnitPriceCalcu
         if (unit is null || quantity <= 0m || unit.FactorToBase <= 0m)
             return null;
 
-        return price / (quantity * unit.FactorToBase);
+        var normalized = price / (quantity * unit.FactorToBase);
+        // PostgreSQL rounds numeric(12,6) before checking its six integer digits.
+        var stored = decimal.Round(normalized, 6, MidpointRounding.AwayFromZero);
+        return decimal.Abs(stored) < 1_000_000m ? normalized : null;
     }
 }

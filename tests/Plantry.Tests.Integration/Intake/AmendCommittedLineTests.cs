@@ -248,6 +248,45 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             Assert.Equal(2m, prices.Single(p => p.Id.Value == target).Quantity);
     }
 
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(4, 995000)]
+    public async Task AmendmentPreservesPurchaseWhenUnitPriceMayExceedStorage(int millionths, int? expectedUnitPrice)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var (_, lineId, originalId) = await CommitOneLine(
+            tenant, "ONIONS YELLOW 1 LB", _onionsId.Value, 1m, _lbUnitId.Value, price: 3.98m);
+        var quantity = millionths / 1_000_000m;
+
+        Assert.True((await RunAmend(tenant, lineId, quantity)).IsSuccess);
+
+        await using var db = NewIntakeDb();
+        var stock = await db.ProductStocks.Include(p => p.Entries).Include(p => p.Journal).SingleAsync();
+        Assert.Equal(quantity, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(2, stock.Journal.Count);
+        Assert.Equal(1m, Assert.Single(stock.Journal, j => j.Reason == StockReason.Purchase).Delta);
+        Assert.Equal(quantity - 1m, Assert.Single(stock.Journal, j => j.Reason == StockReason.Amendment).Delta);
+
+        var prices = await db.PriceObservations.ToListAsync();
+        Assert.Equal(2, prices.Count);
+        var original = Assert.Single(prices, p => p.Id.Value == originalId);
+        var live = Assert.Single(prices, p => p.SupersededById is null);
+        Assert.Equal(live.Id, original.SupersededById);
+        Assert.Equal(original.Id, live.AmendsId);
+        Assert.Equal(1m, original.Quantity);
+        Assert.Equal(3.98m, original.Price);
+        Assert.Equal(3.98m, original.UnitPrice);
+        Assert.Equal(original.Price, live.Price);
+        Assert.Equal(_lbUnitId.Value, live.UnitId);
+        Assert.Equal(quantity, live.Quantity);
+        Assert.Equal((decimal?)expectedUnitPrice, live.UnitPrice);
+
+        var line = await db.ImportLines.SingleAsync();
+        Assert.Equal(1m, line.Quantity);
+        Assert.Equal(quantity, line.AmendedQuantity);
+        Assert.Equal(live.Id.Value, line.PriceObservationId);
+    }
+
     [Fact(DisplayName = "Worked example (spec §3): 1 lb -> 3 lb -> 2.5 lb chains Amendment rows and supersedes price each time")]
     public async Task WorkedExample_Two_Successive_Amendments()
     {
