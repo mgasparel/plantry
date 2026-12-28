@@ -163,6 +163,91 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         Assert.All(await db.ImportLines.ToListAsync(), line => Assert.Null(line.AmendedQuantity));
     }
 
+    [Theory]
+    [InlineData("shared")]
+    [InlineData("convergent")]
+    [InlineData("distinct")]
+    public async Task SameReceiptPriceClaimsMustBeExclusiveBeforeStockChanges(string claims)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        var first = session.AddLine(1, "ONIONS A", SuggestedConfidence.High, null);
+        var second = session.AddLine(2, "ONIONS B", SuggestedConfidence.High, null);
+        session.MarkReady("Superstore", Clock.UtcNow);
+        first.Confirm(_onionsId.Value, null, 1m, _lbUnitId.Value, _locationId, null, 3.98m);
+        second.Confirm(_onionsId.Value, null, 1m, _lbUnitId.Value, _locationId, null, 5.98m);
+        await using var db = NewIntakeDb();
+        db.ImportSessions.Add(session);
+        await db.SaveChangesAsync();
+        Assert.True(await CommitSession(tenant, session.Id.Value));
+        db.ChangeTracker.Clear();
+        var lines = await db.ImportLines.OrderBy(l => l.LineNo).ToListAsync();
+        var firstPrice = lines[0].PriceObservationId!.Value;
+        var secondPrice = lines[1].PriceObservationId!.Value;
+        Assert.NotEqual(firstPrice, secondPrice);
+        Assert.NotEqual(lines[0].JournalId, lines[1].JournalId);
+        Guid? tail = null;
+        if (claims == "shared")
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE intake.import_line SET price_observation_id = {firstPrice}
+                WHERE household_id = {_household.Value} AND line_id = {second.Id.Value}
+                """);
+        if (claims == "convergent")
+        {
+            var amend = new RecordAmendedObservationCommand(
+                PriceObservationId.From(firstPrice), 2m, _userId, new PriceObservationRepository(db),
+                new UnitPriceCalculator(new UnitRepository(db)), tenant, NullLogger<RecordAmendedObservationCommand>.Instance);
+            tail = (await amend.ExecuteAsync()).Value.Value;
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE pricing.price_observation SET superseded_by_id = {tail}
+                WHERE household_id = {_household.Value} AND observation_id = {secondPrice}
+                """);
+        }
+
+        var counter = new QueryCountingInterceptor();
+        await using var lookup = NewIntakeDb(counter);
+        var owned = await new ImportSessionRepository(lookup).FindOwnedPriceAsync(
+            lines[0], _onionsId.Value, _lbUnitId.Value, default);
+        Assert.Equal(claims == "distinct" ? firstPrice : (Guid?)null, owned);
+        Assert.Equal(1, counter.Count);
+
+        if (claims == "distinct")
+        {
+            Assert.True((await RunAmend(tenant, first.Id.Value, 3m)).IsSuccess);
+            db.ChangeTracker.Clear();
+            Assert.Equal(3m, (await db.StockEntries.SingleAsync(l => l.Id == StockEntryId.From(lines[0].JournalId!.Value))).Quantity);
+            Assert.Equal(1m, (await db.StockEntries.SingleAsync(l => l.Id == StockEntryId.From(lines[1].JournalId!.Value))).Quantity);
+            Assert.Equal(3, await db.PriceObservations.CountAsync());
+            Assert.Null((await db.PriceObservations.SingleAsync(p => p.Id == PriceObservationId.From(secondPrice))).SupersededById);
+            return;
+        }
+
+        foreach (var line in lines)
+            Assert.Equal("Intake.UnprovenPriceBasis", (await RunAmend(tenant, line.Id.Value, 3m)).Error.Code);
+
+        db.ChangeTracker.Clear();
+        var unchanged = await db.ImportLines.OrderBy(l => l.LineNo).ToListAsync();
+        Assert.All(unchanged, line => Assert.Null(line.AmendedQuantity));
+        Assert.Equal(firstPrice, unchanged[0].PriceObservationId);
+        Assert.Equal(claims == "shared" ? firstPrice : secondPrice, unchanged[1].PriceObservationId);
+        var lots = await db.StockEntries.ToListAsync();
+        Assert.Equal(2, lots.Count);
+        Assert.All(lots, l => Assert.Equal(1m, l.Quantity));
+        var movements = await db.StockMovements.ToListAsync();
+        Assert.Equal(2, movements.Count);
+        Assert.All(movements, m => Assert.Equal(StockReason.Purchase, m.Reason));
+        var prices = await db.PriceObservations.ToListAsync();
+        Assert.Equal(tail is null ? 2 : 3, prices.Count);
+        foreach (var id in new[] { firstPrice, secondPrice })
+        {
+            var price = prices.Single(p => p.Id.Value == id);
+            Assert.Equal(1m, price.Quantity);
+            Assert.Equal(tail, price.SupersededById?.Value);
+        }
+        if (tail is { } target)
+            Assert.Equal(2m, prices.Single(p => p.Id.Value == target).Quantity);
+    }
+
     [Fact(DisplayName = "Worked example (spec §3): 1 lb -> 3 lb -> 2.5 lb chains Amendment rows and supersedes price each time")]
     public async Task WorkedExample_Two_Successive_Amendments()
     {
@@ -363,9 +448,8 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             lineId = line.Id.Value;
         }
 
-        var (commitLineId, resultOk) = await CommitSession(tenant, sessionId);
+        var resultOk = await CommitSession(tenant, sessionId);
         Assert.True(resultOk);
-        Assert.Equal(lineId, commitLineId);
 
         await using (var verifyIntake0 = NewIntakeDb())
         {
@@ -440,7 +524,7 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             lineId = line.Id.Value;
         }
 
-        var (_, ok) = await CommitSession(tenant, sessionId);
+        var ok = await CommitSession(tenant, sessionId);
         Assert.True(ok);
 
         await using var verifyIntake = NewIntakeDb();
@@ -452,7 +536,7 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
     /// amendment tests exercise a genuinely committed line, not a hand-seeded one. Weight-unit resolution
     /// (a weight-priced line's "lb" receipt label) runs for real too — the seeded Catalog unit's Code
     /// matches the label, so <see cref="ReviewReferenceDataProvider"/> resolves it without any test-side help.</summary>
-    private async Task<(Guid LineId, bool Ok)> CommitSession(ITenantContext tenant, Guid sessionId)
+    private async Task<bool> CommitSession(ITenantContext tenant, Guid sessionId)
     {
         await using var intakeDb = NewIntakeDb();
 
@@ -476,13 +560,7 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
             recordPrice, ensureStore, referenceData, Clock, tenant,
             intakeDb, NullLogger<CommitSessionCommand>.Instance);
 
-        var result = await command.ExecuteAsync();
-
-        // Fresh context — a genuine round trip, not the same tracked instance the command just wrote through.
-        await using var verify = NewIntakeDb();
-        var session = await verify.ImportSessions.Include(s => s.Lines).SingleAsync(s => s.Id == ImportSessionId.From(sessionId));
-        var line = session.Lines.Single();
-        return (line.Id.Value, result.IsSuccess);
+        return (await command.ExecuteAsync()).IsSuccess;
     }
 
     private async Task<Result> RunAmend(ITenantContext tenant, Guid lineId, decimal correctedQuantity)
@@ -525,10 +603,11 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         return ctx;
     }
 
-    private PlantryDbContext NewIntakeDb()
+    private PlantryDbContext NewIntakeDb(QueryCountingInterceptor? counter = null)
     {
-        var ctx = new PlantryDbContext(
-            new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString).Options);
+        var builder = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString);
+        if (counter is not null) builder.AddInterceptors(counter);
+        var ctx = new PlantryDbContext(builder.Options);
         ctx.SetHouseholdId(_household.Value);
         return ctx;
     }

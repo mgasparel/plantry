@@ -101,6 +101,9 @@ internal sealed class FakeImportSessionRepository : IImportSessionRepository
             .SelectMany(s => s.Lines)
             .SingleOrDefault(l => l.Id == lineId));
 
+    public Task<Guid?> FindOwnedPriceAsync(ImportLine line, Guid productId, Guid saleUnitId, CancellationToken ct) =>
+        Task.FromResult(line.PriceObservationId);
+
     public Task<ImportLine?> FindCommittedLineByJournalIdAsync(
         HouseholdId householdId, Guid journalId, CancellationToken ct = default) =>
         Task.FromResult(Sessions
@@ -135,9 +138,6 @@ internal sealed class FakeAmendPricePort : IAmendPricePort
 {
     public List<(Guid OriginalObservationId, decimal CorrectedQuantity, Guid UserId)> Calls { get; } = [];
     public Error? FailWith { get; set; }
-
-    public Task<Result<Guid>> ResolveForAmendmentAsync(Guid observationId, Guid sessionId, Guid productId, Guid unitId, CancellationToken ct) =>
-        Task.FromResult(Result<Guid>.Success(observationId));
 
     public Task<Result<Guid>> AmendAsync(
         Guid originalObservationId, decimal correctedQuantity, Guid userId, CancellationToken ct = default)

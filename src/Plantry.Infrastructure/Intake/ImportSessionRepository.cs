@@ -350,6 +350,48 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
     public Task<ImportLine?> FindLineAsync(HouseholdId householdId, ImportLineId lineId, CancellationToken ct = default) =>
         db.ImportLines.Include(l => l.Allocations).FirstOrDefaultAsync(l => l.HouseholdId == householdId && l.Id == lineId, ct);
 
+    public async Task<Guid?> FindOwnedPriceAsync(ImportLine line, Guid productId, Guid saleUnitId, CancellationToken ct)
+    {
+        if (line.HouseholdId.Value != db.CurrentHouseholdId || line.PriceObservationId is not { } observationId)
+            return null;
+
+        var householdId = line.HouseholdId.Value;
+        // Follow the requested chain, then walk back to every possible claimant.
+        // UNION deduplicates IDs, including in a malformed cycle with no live tail.
+        return await db.Database.SqlQuery<Guid?>($"""
+            WITH RECURSIVE chain(id) AS (
+                SELECT i.price_observation_id
+                FROM intake.import_line i
+                WHERE i.household_id = {householdId} AND i.line_id = {line.Id.Value}
+                  AND i.status = 'Committed' AND i.price_observation_id = {observationId}
+                UNION
+                SELECT p.superseded_by_id FROM chain c
+                JOIN pricing.price_observation p ON p.household_id = {householdId} AND p.observation_id = c.id
+                WHERE p.superseded_by_id IS NOT NULL
+            ), ancestors(id) AS (
+                SELECT id FROM chain
+                UNION
+                SELECT p.observation_id FROM ancestors a
+                JOIN pricing.price_observation p ON p.household_id = {householdId} AND p.superseded_by_id = a.id
+            )
+            SELECT live.observation_id AS "Value"
+            FROM chain c
+            JOIN pricing.price_observation live ON live.household_id = {householdId} AND live.observation_id = c.id
+            WHERE live.superseded_by_id IS NULL
+              AND NOT EXISTS (
+                  SELECT FROM chain target
+                  JOIN pricing.price_observation p ON p.household_id = {householdId} AND p.observation_id = target.id
+                  WHERE p.source <> 'Purchase' OR p.source_ref IS DISTINCT FROM {line.SessionId.Value}
+                     OR p.product_id <> {productId} OR p.unit_id <> {saleUnitId}
+              )
+              AND NOT EXISTS (
+                  SELECT FROM intake.import_line other
+                  JOIN ancestors a ON a.id = other.price_observation_id
+                  WHERE other.household_id = {householdId} AND other.line_id <> {line.Id.Value}
+              )
+            """).SingleOrDefaultAsync(ct);
+    }
+
     public Task<ImportLine?> FindCommittedLineByJournalIdAsync(
         HouseholdId householdId, Guid journalId, CancellationToken ct = default) =>
         db.ImportLines.FirstOrDefaultAsync(

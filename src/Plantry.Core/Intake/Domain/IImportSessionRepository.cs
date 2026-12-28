@@ -103,6 +103,10 @@ public interface IImportSessionRepository
     /// </summary>
     Task<ImportLine?> FindLineAsync(HouseholdId householdId, ImportLineId lineId, CancellationToken ct = default);
 
+    /// <summary>Resolve a live, exclusive receipt price after checking every linked observation.</summary>
+    Task<Guid?> FindOwnedPriceAsync(ImportLine line, Guid productId, Guid saleUnitId, CancellationToken ct) =>
+        Task.FromResult<Guid?>(null);
+
     /// <summary>
     /// Reverse-lookup read for the web layer (ADR-023 §6, ADR-021 cross-schema read model): resolves the
     /// committed <see cref="ImportLine"/> whose own <see cref="ImportLine.JournalId"/> column equals

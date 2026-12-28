@@ -4,6 +4,7 @@ using Plantry.Intake.Application;
 using Plantry.Intake.Infrastructure;
 using Plantry.Intake.Services;
 using Plantry.Market.Application;
+using Plantry.Market.Domain;
 using Plantry.Market.Infrastructure;
 using Plantry.Market.Services;
 using Plantry.Pantry.Application;
@@ -230,17 +231,8 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
         Assert.Equal(StockAmendmentRestriction.UnprovenConversion, line.StockRestriction);
         Assert.Contains(_notices, n => n.Contains(Id(32).ToString()) && n.Contains("UnprovenConversion"));
 
-        var tenant = new TenantContext();
-        tenant.Set(Id(1));
         var clock = new FixedClock(new DateOnly(2026, 1, 5));
-        var stock = new IntakeAmendStockService(new ProductStockRepository(_db), clock, tenant,
-            NullLogger<AmendPurchaseCommand>.Instance);
-        var pricing = new IntakeAmendPriceService(new PriceObservationRepository(_db),
-            new UnitPriceCalculator(new UnitRepository(_db)), tenant, NullLogger<RecordAmendedObservationCommand>.Instance);
-        var command = new AmendCommittedLineCommand(Id(32), 2m, Id(4), new ImportSessionRepository(_db),
-            stock, pricing, clock, tenant, NullLogger<AmendCommittedLineCommand>.Instance);
-        var result = await command.ExecuteAsync();
-        Assert.Equal("Intake.UnprovenPurchase", result.Error.Code);
+        await AssertAmendmentBlockedAsync(Id(32));
         _db.ChangeTracker.Clear();
         var wrongUnit = evidence is "consumed" or "discarded";
         Assert.Equal(wrongUnit ? 8m : 0.150m, (await _db.StockEntries.SingleAsync(l => l.Id == StockEntryId.From(Id(12)))).Quantity);
@@ -276,6 +268,73 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
             Assert.False(_db.ChangeTracker.HasChanges());
         }
         Assert.Null((await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(32)))).AmendedQuantity);
+    }
+
+    private async Task AssertAmendmentBlockedAsync(Guid lineId)
+    {
+        var tenant = new TenantContext();
+        tenant.Set(Id(1));
+        var clock = new FixedClock(new DateOnly(2026, 1, 5));
+        var stock = new IntakeAmendStockService(new ProductStockRepository(_db), clock, tenant,
+            NullLogger<AmendPurchaseCommand>.Instance);
+        var pricing = new IntakeAmendPriceService(new PriceObservationRepository(_db),
+            new UnitPriceCalculator(new UnitRepository(_db)), tenant, NullLogger<RecordAmendedObservationCommand>.Instance);
+        var command = new AmendCommittedLineCommand(lineId, 2m, Id(4), new ImportSessionRepository(_db),
+            stock, pricing, clock, tenant, NullLogger<AmendCommittedLineCommand>.Instance);
+        Assert.Equal("Intake.UnprovenPurchase", (await command.ExecuteAsync()).Error.Code);
+        Assert.False(_db.ChangeTracker.HasChanges());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedPriceClaimsGuardBothLinesWithoutLosingTheirDistinctLots(bool convergent)
+    {
+        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_line SET journal_id = NULL WHERE line_id = {Id(34)};
+            UPDATE intake.import_line SET quantity = 0.370, unit_id = {Id(7)}, price_observation_id = {Id(53)}
+            WHERE line_id IN ({Id(32)}, {Id(33)});
+            UPDATE inventory.stock_entry SET quantity = 0.370, unit_id = {Id(7)}
+            WHERE entry_id IN ({Id(12)}, {Id(13)});
+            UPDATE inventory.stock_journal_entry SET delta = 0.370, unit_id = {Id(7)}, occurred_at = '2026-01-05'
+            WHERE journal_id IN ({Id(22)}, {Id(23)});
+            INSERT INTO pricing.price_observation
+                (observation_id, household_id, product_id, price, quantity, unit_id, source, source_ref, observed_at, user_id)
+            VALUES ({Id(53)}, {Id(1)}, {Id(3)}, 5.00, 0.370, {Id(7)}, 'Purchase', {Id(41)}, '2026-01-05', {Id(4)});
+            """);
+        if (convergent)
+            await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO pricing.price_observation
+                    (observation_id, household_id, product_id, price, quantity, unit_id, source, source_ref, observed_at, user_id)
+                VALUES
+                    ({Id(54)}, {Id(1)}, {Id(3)}, 6.00, 0.370, {Id(7)}, 'Purchase', {Id(41)}, '2026-01-05', {Id(4)}),
+                    ({Id(55)}, {Id(1)}, {Id(3)}, 5.00, 0.370, {Id(7)}, 'Purchase', {Id(41)}, '2026-01-06', {Id(4)});
+                UPDATE pricing.price_observation SET superseded_by_id = {Id(55)}
+                WHERE observation_id IN ({Id(53)}, {Id(54)});
+                UPDATE intake.import_line SET price_observation_id = {Id(54)} WHERE line_id = {Id(33)}
+                """);
+
+        await _db.Database.MigrateAsync();
+        _db.SetHouseholdId(Id(1));
+        foreach (var number in new[] { 32, 33 })
+        {
+            var line = await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(number)));
+            Assert.Equal(StockAmendmentRestriction.UnprovenPurchase, line.StockRestriction);
+            Assert.Equal(number == 33 && convergent ? Id(54) : Id(53), line.PriceObservationId);
+            var posting = await _db.StockMovements.SingleAsync(m => m.SourceRef == line.Id.Value && m.Reason == StockReason.Purchase);
+            Assert.Equal(line.JournalId, posting.StockEntryId.Value);
+            Assert.Equal(line.Id.Value, posting.PurchaseAllocationId);
+            Assert.Contains(_notices, n => n.Contains("price claim conflict") && n.Contains(line.Id.Value.ToString()));
+            await AssertAmendmentBlockedAsync(line.Id.Value);
+        }
+
+        _db.ChangeTracker.Clear();
+        Assert.Equal(6, await _db.StockMovements.CountAsync());
+        Assert.Equal(2, await _db.StockEntries.CountAsync(l => l.Quantity == 0.370m));
+        Assert.Equal(convergent ? 5 : 3, await _db.PriceObservations.CountAsync());
+        var prices = await _db.PriceObservations.Where(p => p.Id == PriceObservationId.From(Id(53))
+            || p.Id == PriceObservationId.From(Id(54))).ToListAsync();
+        Assert.All(prices, p => Assert.Equal(convergent ? Id(55) : null, p.SupersededById?.Value));
     }
 
     [Fact]
@@ -338,6 +397,50 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
         Assert.False(await _db.PurchaseAllocations.AnyAsync(a => a.LineId == line.Id));
         Assert.Null((await _db.StockMovements.SingleAsync(m => m.Id == JournalId.From(Id(22)))).PurchaseAllocationId);
         Assert.Contains(_notices, n => n.Contains(Id(32).ToString()) && n.Contains("UnprovenPurchase"));
+    }
+
+    [Fact]
+    public async Task ReadyLineClaimPreventsAnOtherwiseCorroboratedCheckpointLink()
+    {
+        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_line SET journal_id = {Id(12)}, quantity = 0.370, unit_id = {Id(7)}
+            WHERE line_id IN ({Id(32)}, {Id(35)});
+            UPDATE inventory.stock_journal_entry SET source_ref = NULL, occurred_at = '2026-01-05'
+            WHERE journal_id = {Id(22)};
+            """);
+        await _db.Database.MigrateAsync();
+        _db.SetHouseholdId(Id(1));
+        var lines = await _db.ImportLines.Where(l => l.JournalId == Id(12)).ToListAsync();
+        Assert.Equal(2, lines.Count);
+        var committed = Assert.Single(lines, l => l.Status == LineStatus.Committed);
+        Assert.Equal(Id(32), committed.Id.Value);
+        Assert.Equal(StockAmendmentRestriction.UnprovenPurchase, committed.StockRestriction);
+        Assert.Equal(Id(35), Assert.Single(lines, l => l.Status == LineStatus.Confirmed).Id.Value);
+        var ready = await _db.ImportSessions.SingleAsync(s => s.Id == ImportSessionId.From(Id(42)));
+        Assert.True(ready.RequiresPurchaseReview);
+        var allocation = await _db.PurchaseAllocations.SingleAsync(a => a.LineId == committed.Id);
+        Assert.Equal(0.370m, allocation.Quantity);
+        Assert.Equal(Id(7), allocation.UnitId);
+        Assert.Equal(Id(8), allocation.DestinationId);
+        Assert.False(await _db.PurchaseAllocations.AnyAsync(a => a.LineId == ImportLineId.From(Id(35))));
+        var movement = await _db.StockMovements.SingleAsync(m => m.Id == JournalId.From(Id(22)));
+        Assert.Null(movement.SourceRef);
+        Assert.Null(movement.PurchaseAllocationId);
+        Assert.Contains(_notices, n => n.Contains("lot checkpoint conflict") && n.Contains(Id(12).ToString()));
+        var tenant = new TenantContext();
+        tenant.Set(Id(1));
+        var sessions = new ImportSessionRepository(_db);
+        var reader = new StockProvenanceReader(sessions, new CookEventRepository(_db), new RecipeRepository(_db),
+            tenant, new FixedClock(new DateOnly(2026, 1, 5)));
+        Assert.Empty(await reader.ResolveAsync([(movement.Id.Value, movement.SourceType, movement.SourceRef)]));
+        Assert.Null(await sessions.FindCommittedLineByJournalIdAsync(committed.HouseholdId, Id(12)));
+        Assert.Empty(await sessions.FindCommittedLineIdsByJournalIdsAsync(committed.HouseholdId, [Id(12)]));
+        await AssertAmendmentBlockedAsync(Id(32));
+        _db.ChangeTracker.Clear();
+        Assert.Equal(0.150m, (await _db.StockEntries.SingleAsync(l => l.Id == StockEntryId.From(Id(12)))).Quantity);
+        Assert.Equal(6, await _db.StockMovements.CountAsync());
+        Assert.Equal(2, await _db.PriceObservations.CountAsync());
+        Assert.Equal(Id(52), (await _db.PriceObservations.SingleAsync(p => p.Id == PriceObservationId.From(Id(51)))).SupersededById?.Value);
     }
 
     [Fact]

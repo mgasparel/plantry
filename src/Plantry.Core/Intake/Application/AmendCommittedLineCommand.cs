@@ -15,9 +15,8 @@ namespace Plantry.Intake.Application;
 /// stock (Inventory) → supersede price (Pricing, only when it is actually fed by the corrected quantity,
 /// A8) → <see cref="ImportLine.MarkAmended"/> → save. Each step is idempotent under retry (A10): a
 /// zero-delta stock amend is a no-op success (<c>ProductStock.AmendPurchase</c>'s own delta-zero guard),
-/// and the price leg's own port (<see cref="IAmendPricePort"/>, backed by
-/// <c>Plantry.Intake.Services.IntakeAmendPriceService</c>) resolves the TRUE live observation before superseding and
-/// skips when it already matches the corrected quantity — because <c>ImportLine.PriceObservationId</c> is
+/// and the purchase lookup verifies the live observation before stock changes.
+/// The price port skips supersession when the quantity already matches — because <c>ImportLine.PriceObservationId</c> is
 /// this line's own bookkeeping copy and can go stale across a cross-context save boundary (ADR-014): a
 /// prior attempt may have superseded the observation in Pricing before a later step failed to save on the
 /// Intake side. <see cref="ImportLine.MarkAmended"/> advances <see cref="ImportLine.PriceObservationId"/> to
@@ -88,7 +87,7 @@ public sealed class AmendCommittedLineCommand(
         // Resolve the commercial unit before Inventory can post a correction. A measured
         // sale may legitimately use a different unit from the counted stock.
         Guid? livePriceId = null;
-        if (line.PriceObservationId is { } observationId)
+        if (line.PriceObservationId is not null)
         {
             var basis = line.UnitId is { } unit && line.Quantity is { } quantity
                 ? LineCommitDecision.PriceBasis(quantity, unit, line.ReceiptWeight, line.ReceiptWeightUnitId)
@@ -99,14 +98,12 @@ public sealed class AmendCommittedLineCommand(
                 return Error.Custom("Intake.UnprovenPriceBasis", "The unit used to price this purchase is unknown.");
             }
 
-            var resolved = await amendPrice.ResolveForAmendmentAsync(
-                observationId, line.SessionId.Value, productId.Value, basis.Value.UnitId, ct);
-            if (resolved.IsFailure)
+            livePriceId = await sessions.FindOwnedPriceAsync(line, productId.Value, basis.Value.UnitId, ct);
+            if (livePriceId is null)
             {
-                logger.LogWarning("Cannot verify price basis for line {LineId}. Error: {ErrorCode}.", lineId, resolved.Error.Code);
-                return resolved.Error;
+                logger.LogWarning("Cannot verify exclusive price ownership for line {LineId}.", lineId);
+                return Error.Custom("Intake.UnprovenPriceBasis", "The linked price is shared or does not match this purchase.");
             }
-            livePriceId = resolved.Value;
         }
 
         // ── Amend stock (Inventory) — ADR-023 A2/A3/A4 ──────────────────────────────────────────────────

@@ -38,21 +38,25 @@ public partial class PrepareLotStorage : Migration
                    coalesce(i.product_id, i.created_product_id) AS product_id,
                    CASE WHEN i.receipt_weight IS NULL THEN i.unit_id ELSE i.receipt_weight_unit_id END AS sale_unit
             FROM intake.import_line i
-            WHERE i.status = 'Committed' AND i.price_observation_id IS NOT NULL
+            WHERE i.price_observation_id IS NOT NULL
             UNION
             SELECT c.household_id, c.line_id, c.session_id, p.superseded_by_id, c.product_id, c.sale_unit
             FROM price_chain c
             JOIN pricing.price_observation p
               ON p.household_id = c.household_id AND p.observation_id = c.observation_id
             WHERE p.superseded_by_id IS NOT NULL
-        ), price_conflicts AS (
-            SELECT DISTINCT c.household_id, c.line_id
+        ), price_claims AS (
+            SELECT c.*, count(*) OVER (PARTITION BY c.household_id, c.observation_id) AS claims
             FROM price_chain c
+        ), price_conflicts AS (
+            SELECT c.household_id, c.line_id, bool_or(c.claims > 1) AS shared
+            FROM price_claims c
             LEFT JOIN pricing.price_observation p
               ON p.household_id = c.household_id AND p.observation_id = c.observation_id
             WHERE p.observation_id IS NULL OR p.product_id IS DISTINCT FROM c.product_id
                OR p.unit_id IS DISTINCT FROM c.sale_unit OR p.source <> 'Purchase'
-               OR p.source_ref IS DISTINCT FROM c.session_id
+               OR p.source_ref IS DISTINCT FROM c.session_id OR c.claims > 1
+            GROUP BY c.household_id, c.line_id
         ), candidates AS (
             SELECT i.household_id, i.line_id, i.session_id, i.status, i.journal_id AS checkpoint,
                    coalesce(i.product_id, i.created_product_id) AS product_id,
@@ -85,13 +89,12 @@ public partial class PrepareLotStorage : Migration
             LEFT JOIN inventory.stock_entry lot
               ON lot.household_id = j.household_id AND lot.product_id = j.product_id
              AND lot.entry_id = j.entry_id
-            WHERE i.status = 'Committed'
         ), evidence AS (
             SELECT c.*,
                 coalesce(c.corroborated AND c.consistent_product AND c.line_matches = 1 AND c.movement_matches = 1
                     AND c.quantity > 0 AND c.unit_id IS NOT NULL AND c.location_id IS NOT NULL, false) AS proven,
-                EXISTS (SELECT FROM price_conflicts p WHERE p.household_id = c.household_id AND p.line_id = c.line_id)
-                    AS incompatible_price,
+                p.line_id IS NOT NULL AS incompatible_price,
+                coalesce(p.shared, false) AS shared_price,
                 c.unit_id <> c.movement_unit OR c.unit_id <> c.lot_unit OR c.quantity <> c.delta
                 OR EXISTS (
                     SELECT FROM inventory.stock_journal_entry movement
@@ -110,13 +113,15 @@ public partial class PrepareLotStorage : Migration
                       AND correction.reason = 'Correction' AND correction.occurred_at > c.occurred_at
                 ) AS later_correction
             FROM candidates c
+            LEFT JOIN price_conflicts p USING (household_id, line_id)
+            WHERE c.status = 'Committed'
         )
         SELECT DISTINCT household_id, line_id, product_id, quantity, unit_id, location_id, expiry_date,
             CASE WHEN proven THEN journal_id END AS movement_id,
             consistent_product AND product_id IS NOT NULL AND quantity > 0 AND unit_id IS NOT NULL
                 AND location_id IS NOT NULL AS has_intent,
-            incompatible_price,
-            CASE WHEN NOT proven THEN 'UnprovenPurchase'
+            incompatible_price, shared_price,
+            CASE WHEN NOT proven OR shared_price THEN 'UnprovenPurchase'
                  WHEN incompatible OR incompatible_price THEN 'UnprovenConversion'
                  WHEN later_correction THEN 'LegacyCorrection' END AS restriction
         FROM evidence;
@@ -172,6 +177,17 @@ public partial class PrepareLotStorage : Migration
                 RAISE NOTICE 'Purchase discrepancy household % line % lot %: intended % unit %, movement % unit %, lot unit %',
                     issue.household_id, issue.line_id, issue.entry_id, issue.quantity, issue.unit_id,
                     issue.delta, issue.movement_unit, issue.lot_unit;
+            END LOOP;
+            FOR issue IN
+                SELECT household_id, journal_id, count(*) AS claims
+                FROM intake.import_line WHERE journal_id IS NOT NULL
+                GROUP BY household_id, journal_id HAVING count(*) > 1
+            LOOP
+                RAISE NOTICE 'Historical lot checkpoint conflict household % lot %: % claimants',
+                    issue.household_id, issue.journal_id, issue.claims;
+            END LOOP;
+            FOR issue IN SELECT * FROM expected_purchases WHERE shared_price LOOP
+                RAISE NOTICE 'Historical price claim conflict household % line %', issue.household_id, issue.line_id;
             END LOOP;
             FOR issue IN SELECT * FROM expected_purchases WHERE incompatible_price LOOP
                 RAISE NOTICE 'Historical price basis discrepancy household % line %', issue.household_id, issue.line_id;
