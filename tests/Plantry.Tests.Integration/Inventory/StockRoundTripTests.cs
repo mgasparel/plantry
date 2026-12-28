@@ -14,7 +14,7 @@ namespace Plantry.Tests.Integration.Inventory;
 /// L3 integration tests proving the <see cref="ProductStock"/> aggregate — its composite
 /// <c>(household_id, product_id)</c> key, its <see cref="StockEntry"/> lots, and the append-only
 /// <see cref="StockJournalEntry"/> rows — round-trips through EF against a real Postgres schema, and
-/// that the within-context FKs (lot → root, journal → live lot) are physically enforced
+/// that the journal → lot FK is physically enforced
 /// (PHASE-1-PLAN.md Slice 2, Stage B; inventory.md; DM-14).
 /// </summary>
 [Collection(nameof(PostgresCollection))]
@@ -44,7 +44,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
                 expiryDate: new DateOnly(2026, 7, 1), purchasedAt: new DateOnly(2026, 6, 1));
             stock.AddStock(250m, _unitId, _locationId, _userId, SystemClock.Instance,
                 expiryDate: new DateOnly(2026, 6, 20));
-            await db1.ProductStocks.AddAsync(stock);
+            db1.AddStock(stock);
             await db1.SaveChangesAsync();
         }
 
@@ -80,7 +80,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
                 expiryDate: new DateOnly(2026, 8, 1));
             var soon = stock.AddStock(10m, _unitId, _locationId, _userId, SystemClock.Instance,
                 expiryDate: new DateOnly(2026, 7, 1));
-            await db1.ProductStocks.AddAsync(stock);
+            db1.AddStock(stock);
             await db1.SaveChangesAsync();
             soonId = soon.Id;
             midId = mid.Id;
@@ -96,26 +96,28 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal([soonId, midId, noExpiryId], fefo); // nulls (no expiry) consumed last
     }
 
-    [Fact(DisplayName = "Composite FK rejects a lot whose (household_id, product_id) has no root")]
-    public async Task CompositeForeignKey_Rejects_Orphan_Lot()
+    [Fact(DisplayName = "A lot establishes stock without a separate root")]
+    public async Task Lot_ProjectsStockWithoutRoot()
     {
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO inventory.stock_entry
+            INSERT INTO inventory.lot
                 (entry_id, household_id, product_id, quantity, unit_id, location_id,
                  is_open, created_at, updated_at)
             VALUES (@id, @hid, @pid, 1, @unit, @loc, false, now(), now())
             """;
         cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        cmd.Parameters.AddWithValue("hid", _household.Value);   // no product_stock root exists
+        cmd.Parameters.AddWithValue("hid", _household.Value);
         cmd.Parameters.AddWithValue("pid", _productId);
         cmd.Parameters.AddWithValue("unit", _unitId);
         cmd.Parameters.AddWithValue("loc", _locationId);
 
-        var ex = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
-        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, ex.SqlState);
+        Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
+        await using var verify = NewInventoryDb();
+        var loaded = await new ProductStockRepository(verify).FindAsync(_household, _productId);
+        Assert.Equal(1m, Assert.Single(loaded!.Entries).Quantity);
     }
 
     [Fact(DisplayName = "Journal FK rejects a row pointing at a non-existent lot (DM-14)")]
@@ -127,7 +129,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = ProductStock.Start(_household, _productId, SystemClock.Instance);
             stock.AddStock(5m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await db1.ProductStocks.AddAsync(stock);
+            db1.AddStock(stock);
             await db1.SaveChangesAsync();
         }
 
@@ -143,7 +145,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         cmd.Parameters.AddWithValue("id", Guid.CreateVersion7());
         cmd.Parameters.AddWithValue("hid", _household.Value);
         cmd.Parameters.AddWithValue("pid", _productId);
-        cmd.Parameters.AddWithValue("entry", Guid.CreateVersion7()); // no such stock_entry
+        cmd.Parameters.AddWithValue("entry", Guid.CreateVersion7()); // no such lot
         cmd.Parameters.AddWithValue("unit", _unitId);
         cmd.Parameters.AddWithValue("user", _userId);
 
@@ -158,7 +160,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = ProductStock.Start(_household, _productId, SystemClock.Instance);
             stock.AddStock(5m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await db1.ProductStocks.AddAsync(stock);
+            db1.AddStock(stock);
             await db1.SaveChangesAsync();
         }
 
@@ -168,7 +170,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         Guid entryId;
         await using (var read = conn.CreateCommand())
         {
-            read.CommandText = "SELECT entry_id FROM inventory.stock_entry WHERE product_id = @pid LIMIT 1";
+            read.CommandText = "SELECT entry_id FROM inventory.lot WHERE product_id = @pid LIMIT 1";
             read.Parameters.AddWithValue("pid", _productId);
             entryId = (Guid)(await read.ExecuteScalarAsync())!;
         }
@@ -216,7 +218,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = ProductStock.Start(_household, stockedProductId, SystemClock.Instance);
             stock.AddStock(5m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await db1.ProductStocks.AddAsync(stock);
+            db1.AddStock(stock);
             await db1.SaveChangesAsync();
         }
 
@@ -240,7 +242,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
             seedDb.SetHouseholdId(otherHousehold.Value);
             var stock = ProductStock.Start(otherHousehold, sharedProductId, SystemClock.Instance);
             stock.AddStock(5m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await seedDb.ProductStocks.AddAsync(stock);
+            seedDb.AddStock(stock);
             await seedDb.SaveChangesAsync();
         }
 
@@ -266,11 +268,11 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
             depleted.AddStock(3m, _unitId, _locationId, _userId, SystemClock.Instance);
             depleted.Consume(3m, _unitId, StockReason.Discarded, new SameUnitConverter(),
                 _userId, SystemClock.Instance);
-            await seedDb.ProductStocks.AddAsync(depleted);
+            seedDb.AddStock(depleted);
 
             var unrequested = ProductStock.Start(_household, unrequestedProductId, SystemClock.Instance);
             unrequested.AddStock(7m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await seedDb.ProductStocks.AddAsync(unrequested);
+            seedDb.AddStock(unrequested);
             await seedDb.SaveChangesAsync();
         }
 
@@ -279,7 +281,7 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
             foreignDb.SetHouseholdId(otherHousehold.Value);
             var foreign = ProductStock.Start(otherHousehold, foreignProductId, SystemClock.Instance);
             foreign.AddStock(11m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await foreignDb.ProductStocks.AddAsync(foreign);
+            foreignDb.AddStock(foreign);
             await foreignDb.SaveChangesAsync();
         }
 
@@ -295,6 +297,94 @@ public sealed class StockRoundTripTests(PostgresFixture db) : IAsyncLifetime
         Assert.Single(onlyStock.Entries);
         Assert.Equal([StockReason.Purchase, StockReason.Discarded],
             onlyStock.Journal.OrderBy(j => j.Reason).Select(j => j.Reason).ToArray());
+    }
+
+    [Fact]
+    public async Task LifecycleAndMovementShareAnActionButOnlyTheMovementProvesConsumption()
+    {
+        var action = Guid.CreateVersion7();
+        var line = Guid.CreateVersion7();
+        var clock = SystemClock.Instance;
+        var expiry = new DateOnly(2026, 1, 10);
+        await using (var seed = NewInventoryDb())
+        {
+            var stock = ProductStock.Start(_household, _productId, clock);
+            var lot = stock.AddStock(1.123456m, _unitId, _locationId, _userId, clock, expiryDate: expiry);
+            stock.MarkOpened(lot.Id, null, clock);
+            seed.AddStock(stock);
+            seed.StockJournalEntries.Add(new LotLifecycleChange(lot, LifecycleAction.Opened, expiry,
+                StockSourceType.Cook, action, line, clock.UtcNow, _userId));
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var consume = NewInventoryDb())
+        {
+            var stock = await new ProductStockRepository(consume).FindWithHistoryAsync(_household, _productId);
+            Assert.Single(stock!.Journal);
+            var result = stock.Consume(0.3333335m, _unitId, StockReason.Consumed, new SameUnitConverter(),
+                _userId, clock, action, StockSourceType.Cook, sourceLineRef: line);
+            Assert.Equal(0.333334m, Assert.Single(result.Value.Deductions).Amount);
+            await consume.SaveChangesAsync();
+        }
+
+        await using var verify = NewInventoryDb();
+        var entries = await verify.StockJournalEntries.Where(j => j.SourceRef == action).ToListAsync();
+        Assert.Equal(2, entries.Count);
+        var change = Assert.Single(entries.OfType<LotLifecycleChange>());
+        Assert.Equal(expiry, change.PreviousExpiryDate);
+        Assert.Equal(expiry, change.ResultingExpiryDate);
+        var movement = Assert.Single(entries.OfType<StockMovement>());
+        Assert.Equal(-0.333334m, movement.Delta);
+        var rows = await new JournalEntriesBySourceRefReader(verify).ListBySourceRefsAsync([action]);
+        Assert.Equal(movement.Delta, Assert.Single(rows[action]).Delta);
+        var reloaded = await new ProductStockRepository(verify).FindWithHistoryAsync(_household, _productId);
+        Assert.Equal(0.790122m, Assert.Single(reloaded!.Entries).Quantity);
+        Assert.Equal(0.790122m, reloaded.Journal.Sum(j => j.Delta));
+        var retry = reloaded.Consume(0.3333335m, _unitId, StockReason.Consumed, new SameUnitConverter(),
+            _userId, clock, action, StockSourceType.Cook, sourceLineRef: line);
+        Assert.Empty(retry.Value.Deductions);
+        Assert.False(retry.Value.HasShortfall);
+        Assert.False(verify.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task JournalRejectsWrongHouseholdProductAndLifecycleReversal()
+    {
+        await using var seed = NewInventoryDb();
+        var clock = SystemClock.Instance;
+        var stock = ProductStock.Start(_household, _productId, clock);
+        var lot = stock.AddStock(1m, _unitId, _locationId, _userId, clock);
+        var action = Guid.CreateVersion7();
+        stock.Consume(0.333334m, _unitId, StockReason.Consumed, new SameUnitConverter(),
+            _userId, clock, action, StockSourceType.Eat);
+        var original = stock.Journal.Single(j => j.Delta < 0m);
+        var lifecycle = new LotLifecycleChange(lot, LifecycleAction.Opened, null,
+            StockSourceType.Eat, action, null, clock.UtcNow, _userId);
+        seed.AddStock(stock);
+        seed.StockJournalEntries.Add(lifecycle);
+        await seed.SaveChangesAsync();
+
+        Task<int> Reverse(Guid household, Guid product, Guid target) =>
+            seed.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO inventory.stock_journal_entry
+                    (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type,
+                     source_ref, occurred_at, user_id, reverses_journal_id)
+                VALUES ({Guid.CreateVersion7()}, {household}, {product}, {lot.Id.Value}, 0.333334,
+                    {_unitId}, 'Reversal', 'Eat', {action}, {clock.UtcNow}, {_userId}, {target})
+                """);
+
+        var foreign = await Assert.ThrowsAsync<PostgresException>(() => Reverse(Guid.CreateVersion7(), _productId, original.Id.Value));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, foreign.SqlState);
+        var wrongProduct = await Assert.ThrowsAsync<PostgresException>(() => Reverse(_household.Value, Guid.CreateVersion7(), original.Id.Value));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, wrongProduct.SqlState);
+        var wrongKind = await Assert.ThrowsAsync<PostgresException>(() => Reverse(_household.Value, _productId, lifecycle.Id.Value));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, wrongKind.SqlState);
+        Assert.Equal(1, await Reverse(_household.Value, _productId, original.Id.Value));
+        var duplicate = await Assert.ThrowsAsync<PostgresException>(() => Reverse(_household.Value, _productId, original.Id.Value));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicate.SqlState);
+        var pair = await seed.StockMovements.Where(m => m.SourceRef == action).ToListAsync();
+        Assert.Equal(0m, pair.Sum(m => m.Delta));
+        Assert.Equal(original.Id, pair.Single(m => m.Reason == StockReason.Reversal).ReversesJournalEntryId);
     }
 
     private sealed class SameUnitConverter : IQuantityConverter

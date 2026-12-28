@@ -639,7 +639,7 @@ public sealed class MealPlanWeekReadModel(
                 e.unit_id,
                 SUM(e.quantity)                   AS total_qty,
                 MIN(e.expiry_date)                AS soonest_expiry
-            FROM inventory.stock_entry e
+            FROM inventory.lot e
             WHERE e.product_id = ANY(@ids)
               AND e.depleted_at IS NULL
               AND e.quantity > 0
@@ -988,7 +988,7 @@ public sealed record UnitFact(
     bool IsBase);
 
 /// <summary>
-/// Aggregated stock snapshot for one product from <c>inventory.stock_entry</c>.
+/// Aggregated stock snapshot for one product from <c>inventory.lot</c>.
 /// Lots may be expressed in different units — the domain converter handles unification (DM-19).
 /// </summary>
 public sealed record StockFact(

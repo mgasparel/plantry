@@ -67,7 +67,7 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(500m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -114,7 +114,7 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(500m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -141,7 +141,7 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(500m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -173,7 +173,7 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
                 expiryDate: new DateOnly(2026, 7, 1));
             stock.AddStock(100m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock,
                 expiryDate: new DateOnly(2026, 8, 1));
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 

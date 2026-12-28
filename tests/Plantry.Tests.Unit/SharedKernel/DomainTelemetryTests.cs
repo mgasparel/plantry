@@ -496,7 +496,7 @@ internal sealed class MetricsTestCreateProductPort : ICreateProductPort
 internal sealed class MetricsTestAddStockPort : IAddStockPort
 {
     public Task<Guid> AddStockAsync(Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default) =>
+        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default, Guid? purchaseAllocationId = null) =>
         Task.FromResult(Guid.CreateVersion7());
 }
 

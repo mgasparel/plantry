@@ -156,6 +156,20 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     public LineStatus Status { get; private set; }
 
+    private readonly List<PurchaseAllocation> _allocations = [];
+    public IReadOnlyList<PurchaseAllocation> Allocations => _allocations.AsReadOnly();
+    public StockAmendmentRestriction? StockRestriction { get; private set; }
+
+    internal PurchaseAllocation PrepareAllocation(Guid productId)
+    {
+        if (Status != LineStatus.Confirmed || _allocations.Count != 0)
+            throw new InvalidOperationException("A confirmed line can prepare its purchase only once.");
+
+        var allocation = new PurchaseAllocation(this, productId);
+        _allocations.Add(allocation);
+        return allocation;
+    }
+
     // Linkage written by CommitSessionCommand
     public Guid? JournalId { get; private set; }
     public Guid? PriceObservationId { get; private set; }

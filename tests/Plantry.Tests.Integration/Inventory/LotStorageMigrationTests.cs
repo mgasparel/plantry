@@ -1,0 +1,189 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
+using Plantry.Infrastructure;
+using Plantry.Infrastructure.Migrations;
+using Plantry.Intake.Domain;
+using Plantry.Migrator;
+using Plantry.Pantry.Domain;
+using Plantry.Tests.Integration.Infrastructure;
+using Xunit;
+
+namespace Plantry.Tests.Integration.Inventory;
+
+[Collection(nameof(PostgresCollection))]
+public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLifetime
+{
+    private readonly string _database = $"upgrade_{Guid.NewGuid():N}";
+    private PlantryDbContext _db = null!;
+    private readonly List<string> _notices = [];
+    private const string Previous = "20261228155246_IntakeReceiptReviewSuggestions";
+
+    public async Task InitializeAsync()
+    {
+        await using var owner = new NpgsqlConnection(fixture.ConnectionString);
+        await owner.OpenAsync();
+        await new NpgsqlCommand($"CREATE DATABASE {_database}", owner).ExecuteNonQueryAsync();
+        var connection = new NpgsqlConnectionStringBuilder(fixture.ConnectionString) { Database = _database };
+        _db = (PlantryDbContext)MigrationTargets.All.Single().CreateContext(connection.ConnectionString);
+        ((NpgsqlConnection)_db.Database.GetDbConnection()).Notice += (_, args) => _notices.Add(args.Notice.MessageText);
+        await _db.GetService<IMigrator>().MigrateAsync(Previous);
+        await _db.Database.ExecuteSqlRawAsync(Seed);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _db.DisposeAsync();
+        await using var owner = new NpgsqlConnection(fixture.ConnectionString);
+        await owner.OpenAsync();
+        await new NpgsqlCommand($"DROP DATABASE {_database} WITH (FORCE)", owner).ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task UpgradePreservesEvidenceAndReportsDiscrepancies()
+    {
+        var oid = await _db.Database.SqlQueryRaw<long>(
+            """SELECT 'inventory.stock_entry'::regclass::oid::bigint AS "Value" """).SingleAsync();
+        await _db.Database.MigrateAsync();
+        Assert.Equal(oid, await _db.Database.SqlQueryRaw<long>(
+            """SELECT 'inventory.lot'::regclass::oid::bigint AS "Value" """).SingleAsync());
+        Assert.False(await _db.Database.SqlQueryRaw<bool>(
+            """SELECT to_regclass('inventory.product_stock') IS NOT NULL AS "Value" """).SingleAsync());
+
+        _db.SetHouseholdId(Id(1));
+        var lots = await _db.StockEntries.OrderBy(l => l.Quantity).ToListAsync();
+        var depleted = lots[0];
+        Assert.Equal(Id(11), depleted.Id.Value);
+        Assert.True(depleted.IsDepleted);
+        Assert.True(depleted.IsOpen);
+        Assert.NotNull(depleted.FrozenAt);
+        Assert.NotNull(depleted.ThawedAt);
+        Assert.Equal(new DateOnly(2026, 1, 10), depleted.BaseExpiryDate);
+        Assert.Equal(depleted.BaseExpiryDate, depleted.ExpiryDate);
+        Assert.Equal(ExpiryBasis.Unknown, depleted.ExpiryBasis);
+        Assert.Equal(AcquisitionCondition.Unknown, depleted.AcquisitionCondition);
+        Assert.Null(depleted.ExpiryDays);
+        Assert.Null(depleted.OpeningLimit);
+        Assert.Equal(0.150m, lots.Single(l => l.Id.Value == Id(12)).Quantity);
+
+        var movements = await _db.StockMovements.ToListAsync();
+        Assert.Equal(6, movements.Count);
+        Assert.Single(movements, m => m.Delta == 0m);
+        var original = movements.Single(m => m.Id.Value == Id(21));
+        Assert.Null(original.SourceRef);
+        var allocations = await _db.PurchaseAllocations.ToListAsync();
+        Assert.Equal(4, allocations.Count);
+        var allocation = allocations.Single(a => a.Id == original.PurchaseAllocationId);
+        Assert.Equal(Id(31), allocation.LineId.Value);
+        Assert.Equal(Id(8), allocation.DestinationId);
+        Assert.Equal(Id(9), depleted.LocationId);
+        Assert.Equal(2m, allocation.Quantity);
+        var mismatch = movements.Single(m => m.Id.Value == Id(22));
+        Assert.Equal(Id(32), mismatch.PurchaseAllocationId);
+        Assert.Equal(Id(7), mismatch.UnitId);
+        Assert.Equal(Id(6), allocations.Single(a => a.Id == mismatch.PurchaseAllocationId).UnitId);
+        Assert.Null(movements.Single(m => m.Id.Value == Id(23)).PurchaseAllocationId);
+        Assert.Contains(allocations, a => a.LineId.Value == Id(33));
+        Assert.Contains(allocations, a => a.LineId.Value == Id(34));
+
+        var lines = await _db.ImportLines.ToListAsync();
+        var corrected = lines.Single(l => l.Id.Value == Id(31));
+        Assert.Equal(StockAmendmentRestriction.LegacyCorrection, corrected.StockRestriction);
+        Assert.Equal(1m, corrected.AmendedQuantity);
+        Assert.Equal(Id(52), corrected.PriceObservationId);
+        Assert.Equal(StockAmendmentRestriction.UnprovenConversion, lines.Single(l => l.Id.Value == Id(32)).StockRestriction);
+        Assert.All(lines.Where(l => l.JournalId == Id(13)),
+            l => Assert.Equal(StockAmendmentRestriction.UnprovenPurchase, l.StockRestriction));
+        Assert.True((await _db.ImportSessions.SingleAsync(s => s.Id == ImportSessionId.From(Id(42)))).RequiresPurchaseReview);
+        Assert.Equal(2, await _db.PriceObservations.CountAsync());
+        Assert.Contains(_notices, n => n.Contains("Historical balance difference") && n.Contains(Id(12).ToString()));
+        Assert.Contains(_notices, n => n.Contains("UnprovenConversion"));
+        Assert.Contains(_notices, n => n.Contains("Partial or ambiguous"));
+        Assert.Contains(_notices, n => n.Contains("Verified historical stock"));
+        _db.SetHouseholdId(Id(2));
+        Assert.Equal(Id(36), (await _db.PurchaseAllocations.SingleAsync()).LineId.Value);
+        Assert.Single(await _db.StockEntries.ToListAsync());
+        Assert.Empty(await _db.StockMovements.ToListAsync());
+
+        await using var app = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(fixture.AppUserConnectionString)
+            { Database = _database }.ConnectionString);
+        await app.OpenAsync();
+        await using var query = new NpgsqlCommand("SELECT count(*) FROM intake.purchase_allocation", app);
+        Assert.Equal(0L, await query.ExecuteScalarAsync());
+        await new NpgsqlCommand($"SET app.household_id = '{Id(1)}'", app).ExecuteNonQueryAsync();
+        Assert.Equal(4L, await query.ExecuteScalarAsync());
+    }
+
+    [Theory]
+    [InlineData("UPDATE inventory.lot SET quantity = 0", "historical facts")]
+    [InlineData("DELETE FROM inventory.stock_journal_entry WHERE delta = 0", "historical facts")]
+    [InlineData("UPDATE intake.import_line SET amended_quantity = NULL", "historical facts")]
+    [InlineData("UPDATE pricing.price_observation SET superseded_by_id = NULL", "historical facts")]
+    [InlineData("UPDATE inventory.stock_journal_entry SET allocation_id = NULL", "purchase links")]
+    [InlineData("UPDATE intake.import_line SET stock_restriction = NULL", "purchase safeguards")]
+    [InlineData("UPDATE intake.import_session SET requires_purchase_review = false", "purchase safeguards")]
+    public async Task ComparisonRejectsChangedEvidence(string change, string expected)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlRawAsync(PrepareLotStorage.Capture);
+        await _db.Database.ExecuteSqlRawAsync(PrepareLotStorage.ConvertStorage);
+        await _db.Database.ExecuteSqlRawAsync(change);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => _db.Database.ExecuteSqlRawAsync(PrepareLotStorage.Verify));
+        Assert.Contains(expected, error.MessageText);
+        await transaction.RollbackAsync();
+        Assert.Equal(Previous, (await _db.Database.GetAppliedMigrationsAsync()).Last());
+    }
+
+    private static Guid Id(int value) => Guid.Parse($"00000000-0000-7000-8000-{value:D12}");
+
+    private static readonly string Seed = $"""
+        INSERT INTO inventory.product_stock VALUES
+            ('{Id(1)}','{Id(3)}','2026-01-01','2026-01-02'),
+            ('{Id(2)}','{Id(3)}','2026-01-01','2026-01-02');
+        INSERT INTO inventory.stock_entry
+            (entry_id, household_id, product_id, quantity, unit_id, location_id, expiry_date, is_open,
+             frozen_at, thawed_at, purchased_at, depleted_at, created_at, updated_at)
+        VALUES
+            ('{Id(11)}','{Id(1)}','{Id(3)}',0,'{Id(6)}','{Id(9)}','2026-01-10',true,
+             '2026-01-02','2026-01-03','2026-01-01','2026-01-04','2026-01-01','2026-01-04'),
+            ('{Id(12)}','{Id(1)}','{Id(3)}',0.150,'{Id(7)}','{Id(8)}',null,false,
+             null,null,'2026-01-01',null,'2026-01-01','2026-01-01'),
+            ('{Id(13)}','{Id(1)}','{Id(3)}',1,'{Id(6)}','{Id(8)}',null,false,
+             null,null,'2026-01-01',null,'2026-01-01','2026-01-01'),
+            ('{Id(14)}','{Id(2)}','{Id(3)}',1,'{Id(6)}','{Id(8)}',null,false,
+             null,null,'2026-01-01',null,'2026-01-01','2026-01-01');
+        INSERT INTO inventory.stock_journal_entry
+            (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type,
+             source_ref, source_line_ref, occurred_at, user_id)
+        VALUES
+            ('{Id(21)}','{Id(1)}','{Id(3)}','{Id(11)}',2,'{Id(6)}','Purchase','Intake',null,null,'2026-01-01','{Id(4)}'),
+            ('{Id(22)}','{Id(1)}','{Id(3)}','{Id(12)}',0.370,'{Id(7)}','Purchase','Intake','{Id(32)}',null,'2026-01-01','{Id(4)}'),
+            ('{Id(23)}','{Id(1)}','{Id(3)}','{Id(13)}',1,'{Id(6)}','Purchase','Intake','{Id(33)}',null,'2026-01-01','{Id(4)}'),
+            ('{Id(24)}','{Id(1)}','{Id(3)}','{Id(11)}',-1,'{Id(6)}','Amendment','Intake','{Id(31)}',null,'2026-01-02','{Id(4)}'),
+            ('{Id(25)}','{Id(1)}','{Id(3)}','{Id(11)}',-1,'{Id(6)}','Consumed','Cook','{Id(60)}','{Id(61)}','2026-01-03','{Id(4)}'),
+            ('{Id(26)}','{Id(1)}','{Id(3)}','{Id(13)}',0,'{Id(6)}','Correction','Manual',null,null,'2026-01-04','{Id(4)}');
+        INSERT INTO intake.import_session
+            (session_id, household_id, source_type, user_id, status, created_at, updated_at)
+        VALUES
+            ('{Id(41)}','{Id(1)}','Receipt','{Id(4)}','Committed','2026-01-01','2026-01-01'),
+            ('{Id(42)}','{Id(1)}','Receipt','{Id(4)}','Ready','2026-01-01','2026-01-01'),
+            ('{Id(43)}','{Id(2)}','Receipt','{Id(4)}','Committed','2026-01-01','2026-01-01');
+        INSERT INTO intake.import_line
+            (line_id, session_id, household_id, line_no, receipt_text, suggested_confidence, product_id,
+             quantity, unit_id, location_id, status, journal_id, amended_quantity, price_observation_id)
+        VALUES
+            ('{Id(31)}','{Id(41)}','{Id(1)}',1,'A','High','{Id(3)}',2,'{Id(6)}','{Id(8)}','Committed','{Id(11)}',1,'{Id(52)}'),
+            ('{Id(32)}','{Id(41)}','{Id(1)}',2,'B','High','{Id(3)}',1,'{Id(6)}','{Id(8)}','Committed','{Id(12)}',null,null),
+            ('{Id(33)}','{Id(41)}','{Id(1)}',3,'C','High','{Id(3)}',1,'{Id(6)}','{Id(8)}','Committed','{Id(13)}',null,null),
+            ('{Id(34)}','{Id(42)}','{Id(1)}',1,'D','High','{Id(3)}',1,'{Id(6)}','{Id(8)}','Committed','{Id(13)}',null,null),
+            ('{Id(35)}','{Id(42)}','{Id(1)}',2,'E','High','{Id(3)}',1,'{Id(6)}','{Id(8)}','Confirmed',null,null,null),
+            ('{Id(36)}','{Id(43)}','{Id(2)}',1,'F','High','{Id(3)}',2,'{Id(6)}','{Id(8)}','Committed','{Id(11)}',null,null);
+        INSERT INTO pricing.price_observation
+            (observation_id, household_id, product_id, price, quantity, unit_id, source, source_ref, observed_at, user_id, amends_id)
+        VALUES
+            ('{Id(51)}','{Id(1)}','{Id(3)}',2,2,'{Id(6)}','Purchase','{Id(41)}','2026-01-01','{Id(4)}',null),
+            ('{Id(52)}','{Id(1)}','{Id(3)}',2,1,'{Id(6)}','Purchase','{Id(41)}','2026-01-02','{Id(4)}','{Id(51)}');
+        UPDATE pricing.price_observation SET superseded_by_id = '{Id(52)}' WHERE observation_id = '{Id(51)}';
+        """;
+}

@@ -9,9 +9,8 @@ namespace Plantry.Pantry.Domain;
 public interface IProductStockRepository : ICommitNotifications
 {
     /// <summary>
-    /// Loads the aggregate (with its lots) taking a <c>SELECT … FOR UPDATE</c> row lock on the
-    /// <c>product_stock</c> root — the authoritative write-serialization for a multi-lot consume
-    /// (inventory.md resolved-call #1). Returns null if the product has no stock yet.
+    /// Locks the household's catalog product before loading its lots and movements.
+    /// Returns null if the product has no stock yet.
     /// </summary>
     Task<ProductStock?> FindForUpdateAsync(HouseholdId householdId, Guid productId, CancellationToken ct = default);
 

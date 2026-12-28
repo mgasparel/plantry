@@ -15,12 +15,12 @@ public sealed class IntakeAddStockService(
 {
     public async Task<Guid> AddStockAsync(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default)
+        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default, Guid? purchaseAllocationId = null)
     {
         var command = new AddStockCommand(
             productId, quantity, unitId, locationId, userId,
             skuId: skuId, expiryDate: expiryDate, purchasedAt: purchasedAt,
-            stocks, catalog, clock, tenant, StockSourceType.Intake, sourceRef: sourceRef);
+            stocks, catalog, clock, tenant, StockSourceType.Intake, sourceRef: sourceRef, purchaseAllocationId: purchaseAllocationId);
 
         var result = await command.ExecuteAsync(ct);
         if (result.IsFailure)

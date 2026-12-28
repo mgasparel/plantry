@@ -93,7 +93,7 @@ public sealed class LowStockRuleTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = ProductStock.Start(_householdA, _productId, SystemClock.Instance);
             stock.AddStock(5m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await ctx.ProductStocks.AddAsync(stock);
+            ctx.AddStock(stock);
 
             var rule = LowStockRule.Create(_householdA, _productId, 5m, SystemClock.Instance); // 5 ≤ 5 → running low
             await ctx.LowStockRules.AddAsync(rule);
@@ -228,11 +228,11 @@ public sealed class LowStockRuleTests(PostgresFixture db) : IAsyncLifetime
         {
             var stockWithRule = ProductStock.Start(_householdA, withRule, SystemClock.Instance);
             stockWithRule.AddStock(3m, grams, _locationId, _userId, SystemClock.Instance);
-            await ctx.ProductStocks.AddAsync(stockWithRule);
+            ctx.AddStock(stockWithRule);
 
             var stockWithoutRule = ProductStock.Start(_householdA, withoutRule, SystemClock.Instance);
             stockWithoutRule.AddStock(10m, grams, _locationId, _userId, SystemClock.Instance);
-            await ctx.ProductStocks.AddAsync(stockWithoutRule);
+            ctx.AddStock(stockWithoutRule);
 
             await ctx.LowStockRules.AddAsync(LowStockRule.Create(_householdA, withRule, 5m, SystemClock.Instance));
             await ctx.SaveChangesAsync();

@@ -20,7 +20,7 @@ public sealed class PurchaseJournalReader(PlantryDbContext db) : IPurchaseJourna
     public async Task<IReadOnlyDictionary<Guid, int>> CountPurchasesSinceAsync(
         DateTimeOffset since, CancellationToken ct = default)
     {
-        var counts = await db.StockJournalEntries
+        var counts = await db.StockMovements
             .Where(j => j.Reason == StockReason.Purchase && j.OccurredAt >= since)
             .GroupBy(j => j.ProductId)
             .Select(g => new { ProductId = g.Key, Count = g.Count() })
@@ -36,7 +36,7 @@ public sealed class PurchaseJournalReader(PlantryDbContext db) : IPurchaseJourna
         if (idList.Count == 0)
             return new Dictionary<Guid, IReadOnlyList<DateTimeOffset>>();
 
-        var rows = await db.StockJournalEntries
+        var rows = await db.StockMovements
             .Where(j => j.Reason == StockReason.Purchase && idList.Contains(j.ProductId))
             .OrderBy(j => j.OccurredAt)
             .Select(j => new { j.ProductId, j.OccurredAt })

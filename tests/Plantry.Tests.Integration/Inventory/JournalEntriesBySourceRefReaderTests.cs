@@ -47,7 +47,7 @@ public sealed class JournalEntriesBySourceRefReaderTests(PostgresFixture db) : I
             stock.Consume(4m, _unitId, StockReason.Consumed, converter, _userId, clock, sourceRef: dishA);
             clock.Set(clock.UtcNow.AddMinutes(5));
             stock.Consume(2m, _unitId, StockReason.Consumed, converter, _userId, clock, sourceRef: dishB);
-            await write.ProductStocks.AddAsync(stock);
+            write.AddStock(stock);
             await write.SaveChangesAsync();
         }
 
@@ -77,7 +77,7 @@ public sealed class JournalEntriesBySourceRefReaderTests(PostgresFixture db) : I
             clock.Set(clock.UtcNow.AddMinutes(10));
             // Compensating undo: a +4 ADD against the same SourceRef.
             stock.AddStock(4m, _unitId, _locationId, _userId, clock, sourceRef: dish, reason: StockReason.Correction);
-            await write.ProductStocks.AddAsync(stock);
+            write.AddStock(stock);
             await write.SaveChangesAsync();
         }
 
@@ -115,7 +115,7 @@ public sealed class JournalEntriesBySourceRefReaderTests(PostgresFixture db) : I
             var stock = ProductStock.Start(otherHousehold, product, clock);
             stock.AddStock(10m, _unitId, _locationId, _userId, clock);
             stock.Consume(4m, _unitId, StockReason.Consumed, new IdentityConverter(), _userId, clock, sourceRef: dish);
-            await theirs.ProductStocks.AddAsync(stock);
+            theirs.AddStock(stock);
             await theirs.SaveChangesAsync();
         }
 

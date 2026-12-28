@@ -5,7 +5,7 @@ public interface IInventoryStockReader
     /// <summary>
     /// Returns the available quantity (summed active lots, already in the product's default unit),
     /// FEFO-ordered active-lot facts, and the soonest expiry date across all active lots for the given
-    /// product. Returns null when the product has no <c>product_stock</c> record (i.e. has never been
+    /// product. Returns null when the product has no lots (i.e. has never been
     /// stocked).
     /// </summary>
     Task<ProductStock?> FindStockAsync(Guid productId, CancellationToken ct = default);

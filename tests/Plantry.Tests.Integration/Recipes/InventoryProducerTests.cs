@@ -105,7 +105,7 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             {
                 var initial = InventoryProductStock.Start(owner, _productId, Clock);
                 initial.AddStock(100m, _unitId, _firstActiveLocationId, _userId, Clock);
-                setup.ProductStocks.Add(initial);
+                setup.AddStock(initial);
             }
             await setup.SaveChangesAsync();
         }
@@ -119,8 +119,8 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             attempt.SavedChanges += (_, _) =>
             {
                 var step = attempt.CookEvents.Local.Any() ? "event"
-                    : attempt.StockJournalEntries.Local.Any(x => x.Reason == StockReason.Cook) ? "produce"
-                    : attempt.StockJournalEntries.Local.Any(x => x.Reason == StockReason.Consumed) ? "consume"
+                    : attempt.StockMovements.Local.Any(x => x.Reason == StockReason.Cook) ? "produce"
+                    : attempt.StockMovements.Local.Any(x => x.Reason == StockReason.Consumed) ? "consume"
                     : "yield";
                 if (step == fault) throw new InvalidOperationException($"fault after {fault}");
             };
@@ -137,7 +137,7 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             Assert.Null((await beforeRetry.Recipes.SingleAsync()).YieldProductId);
             Assert.Single(await beforeRetry.Products.ToListAsync());
             Assert.Equal(100m, (await beforeRetry.StockEntries.SingleAsync()).Quantity);
-            Assert.Single(await beforeRetry.StockJournalEntries.ToListAsync());
+            Assert.Single(await beforeRetry.StockMovements.ToListAsync());
         }
 
         await using var retry = NewRecipesDb(_household);
@@ -155,7 +155,7 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(CookConsumeLineStatus.Applied, consume.Status);
         Assert.Equal(CookProduceLineStatus.Applied, produce.Status);
         Assert.Equal(produce.ProductId, (await verify.Recipes.SingleAsync()).YieldProductId);
-        var movements = await verify.StockJournalEntries.Where(j => j.SourceRef == cooked.Id.Value).ToListAsync();
+        var movements = await verify.StockMovements.Where(j => j.SourceRef == cooked.Id.Value).ToListAsync();
         Assert.Equal(2, movements.Count);
         Assert.Equal(-30m, Assert.Single(movements, m => m.SourceLineRef == consume.Id.Value).Delta);
         Assert.Equal(1m, Assert.Single(movements, m => m.SourceLineRef == produce.Id.Value).Delta);
@@ -496,13 +496,11 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
         await conn.OpenAsync();
 
         await SetHouseholdAsync(conn, _household.Value);
-        Assert.True(await CountProducedRowsAsync(conn, "inventory.product_stock") >= 1);
-        Assert.True(await CountProducedRowsAsync(conn, "inventory.stock_entry") >= 1);
+        Assert.True(await CountProducedRowsAsync(conn, "inventory.lot") >= 1);
         Assert.True(await CountProducedRowsAsync(conn, "inventory.stock_journal_entry") >= 1);
 
         await SetHouseholdAsync(conn, otherHousehold.Value);
-        Assert.Equal(0, await CountProducedRowsAsync(conn, "inventory.product_stock"));
-        Assert.Equal(0, await CountProducedRowsAsync(conn, "inventory.stock_entry"));
+        Assert.Equal(0, await CountProducedRowsAsync(conn, "inventory.lot"));
         Assert.Equal(0, await CountProducedRowsAsync(conn, "inventory.stock_journal_entry"));
     }
 

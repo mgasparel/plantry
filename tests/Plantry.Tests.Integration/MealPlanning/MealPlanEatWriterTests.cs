@@ -234,7 +234,7 @@ public sealed class MealPlanEatWriterTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, productId, Clock);
             stock.AddStock(lotQuantity, lotUnit.Id.Value, locationId, _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -350,7 +350,7 @@ public sealed class MealPlanEatWriterTests(PostgresFixture db) : IAsyncLifetime
     // ── Helpers ────────────────────────────────────────────────────────────────
 
     /// <summary>Journal rows written by the Eat/Undo write path itself — excludes the seed AddStock's own Manual-sourced row.</summary>
-    private static List<StockJournalEntry> EatRows(InventoryProductStock stock) =>
+    private static List<StockMovement> EatRows(InventoryProductStock stock) =>
         stock.Journal.Where(j => j.SourceType == StockSourceType.Eat).ToList();
 
     private async Task SeedStockAsync(decimal quantity)
@@ -358,7 +358,7 @@ public sealed class MealPlanEatWriterTests(PostgresFixture db) : IAsyncLifetime
         await using var invDb = NewInventoryDb();
         var stock = InventoryProductStock.Start(_household, _productId, Clock);
         stock.AddStock(quantity, _unitId, _locationId, _userId, Clock);
-        await invDb.ProductStocks.AddAsync(stock);
+        invDb.AddStock(stock);
         await invDb.SaveChangesAsync();
     }
 

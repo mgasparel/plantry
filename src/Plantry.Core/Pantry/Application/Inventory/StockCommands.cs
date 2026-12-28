@@ -31,14 +31,15 @@ public sealed class AddStockCommand(
     ILogger<AddStockCommand>? logger = null,
     Guid? sourceRef = null,
     Guid? sourceLineRef = null,
-    StockReason reason = StockReason.Purchase)
+    StockReason reason = StockReason.Purchase,
+    Guid? purchaseAllocationId = null)
 {
     public async Task<Result<StockEntryId>> ExecuteAsync(CancellationToken ct = default)
     {
         if (tenant.HouseholdId is not { } householdId)
             return Error.Unauthorized;
 
-        if (quantity <= 0m)
+        if (ProductStock.PostedQuantity(quantity) <= 0m)
         {
             logger?.LogWarning(
                 "AddStock rejected — invalid quantity {Quantity} for product {ProductId}.",
@@ -60,33 +61,29 @@ public sealed class AddStockCommand(
         }
 
         var household = HouseholdId.From(householdId);
-        // When an idempotency token is supplied (yield-on-cook produce, plantry-854a) the journal must be
-        // loaded so AddStock can short-circuit a re-driven produce; FindWithHistoryAsync brings it in.
-        // Manual / intake adds pass no token and stay on the cheaper Entries-only FindAsync.
-        var stock = sourceLineRef is null
-            ? await stocks.FindAsync(household, productId, ct)
-            : await stocks.FindWithHistoryAsync(household, productId, ct);
+        return await stocks.ExecuteInTransactionAsync(innerCt => AddAsync(household, innerCt), ct);
+    }
+
+    private async Task<Result<StockEntryId>> AddAsync(HouseholdId household, CancellationToken ct)
+    {
+        var stock = await stocks.FindForUpdateAsync(household, productId, ct);
         var isNew = stock is null;
         stock ??= ProductStock.Start(household, productId, clock);
 
         var entry = stock.AddStock(
             quantity, unitId, locationId, userId, clock,
             skuId: skuId, expiryDate: expiryDate, purchasedAt: purchasedAt,
-            sourceType: sourceType, sourceRef: sourceRef, sourceLineRef: sourceLineRef, reason: reason);
+            sourceType: sourceType, sourceRef: sourceRef, sourceLineRef: sourceLineRef, reason: reason, purchaseAllocationId: purchaseAllocationId);
 
         if (isNew)
         {
             if (!await stocks.TryAddAndSaveAsync(stock, ct))
             {
-                // Concurrent first-intake race: another request won the root insert.
-                // Reload and re-add the lot to the existing root.
-                stock = (sourceLineRef is null
-                    ? await stocks.FindAsync(household, productId, ct)
-                    : await stocks.FindWithHistoryAsync(household, productId, ct))!;
+                stock = (await stocks.FindForUpdateAsync(household, productId, ct))!;
                 entry = stock.AddStock(
                     quantity, unitId, locationId, userId, clock,
                     skuId: skuId, expiryDate: expiryDate, purchasedAt: purchasedAt,
-                    sourceType: sourceType, sourceRef: sourceRef, sourceLineRef: sourceLineRef, reason: reason);
+                    sourceType: sourceType, sourceRef: sourceRef, sourceLineRef: sourceLineRef, reason: reason, purchaseAllocationId: purchaseAllocationId);
                 await stocks.SaveChangesAsync(ct);
             }
         }

@@ -63,6 +63,29 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
 
     public Task DisposeAsync() => Task.CompletedTask;
 
+    [Theory]
+    [InlineData("UnprovenPurchase", "Intake.UnprovenPurchase")]
+    [InlineData("UnprovenConversion", "Intake.UnprovenPurchase")]
+    [InlineData("LegacyCorrection", "Inventory.AmendmentClosedByCorrection")]
+    public async Task LegacyRestrictionBlocksStockAmendmentBeforeWritingAnyEffects(string restriction, string error)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var (_, lineId, _) = await CommitOneLine(
+            tenant, "ONIONS YELLOW 1 LB", _onionsId.Value, 1m, _lbUnitId.Value, price: 3.98m);
+        await using var db = NewIntakeDb();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_line SET stock_restriction = {restriction}
+            WHERE household_id = {_household.Value} AND line_id = {lineId}
+            """);
+
+        var result = await RunAmend(tenant, lineId, 3m);
+        Assert.Equal(error, result.Error.Code);
+        Assert.Equal(1m, (await db.StockEntries.SingleAsync()).Quantity);
+        Assert.Equal(StockReason.Purchase, (await db.StockMovements.SingleAsync()).Reason);
+        Assert.Single(await db.PriceObservations.ToListAsync());
+        Assert.Null((await db.ImportLines.SingleAsync()).AmendedQuantity);
+    }
+
     [Fact(DisplayName = "Worked example (spec §3): 1 lb -> 3 lb -> 2.5 lb chains Amendment rows and supersedes price each time")]
     public async Task WorkedExample_Two_Successive_Amendments()
     {

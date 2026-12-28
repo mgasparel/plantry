@@ -78,7 +78,6 @@ public sealed partial class MealPlanVariantConversionParityTests(PostgresFixture
 
         // 1 cup on hand for the variant — no active lot on the parent (parents can never hold stock).
         var locationId = await SeedLocationAsync("Pantry");
-        await EnsureProductStockAsync(variantId);
         await SeedStockEntryAsync(variantId, locationId, quantity: 1m, unitId: _cupsId, expiryDate: null);
 
         // Recipe references the PARENT, needs 200 g — less than the 240 g the variant's 1 cup converts to.
@@ -462,25 +461,9 @@ public sealed partial class MealPlanVariantConversionParityTests(PostgresFixture
         return location.Id.Value;
     }
 
-    private async Task EnsureProductStockAsync(Guid productId)
-    {
-        await using var conn = new NpgsqlConnection(db.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO inventory.product_stock (household_id, product_id, created_at, updated_at)
-            VALUES (@hid, @pid, NOW(), NOW())
-            ON CONFLICT (household_id, product_id) DO NOTHING
-            """;
-        cmd.Parameters.AddWithValue("hid", _household.Value);
-        cmd.Parameters.AddWithValue("pid", productId);
-        await cmd.ExecuteNonQueryAsync();
-    }
-
     private async Task SeedStockEntryAsync(
         Guid productId, Guid locationId, decimal quantity, Guid unitId, DateOnly? expiryDate, bool depleted = false)
     {
-        await EnsureProductStockAsync(productId);
 
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
@@ -490,7 +473,7 @@ public sealed partial class MealPlanVariantConversionParityTests(PostgresFixture
         var expiryObj = expiryDate.HasValue ? (object)expiryDate.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value;
 
         cmd.CommandText = """
-            INSERT INTO inventory.stock_entry
+            INSERT INTO inventory.lot
                 (entry_id, household_id, product_id, location_id, quantity, unit_id, expiry_date,
                  is_open, created_at, updated_at, depleted_at, purchased_at)
             VALUES

@@ -121,7 +121,35 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         Assert.Equal(LineStatus.Committed, committedLine.Status);
         Assert.Equal(committedLine.Id.Value, journal.SourceRef);
         Assert.Equal(journal.StockEntryId.Value, committedLine.JournalId);
+        var allocation = await verifyIntake.PurchaseAllocations.SingleAsync();
+        Assert.Equal(committedLine.Id, allocation.LineId);
+        Assert.Equal(journal.PurchaseAllocationId, allocation.Id);
+        Assert.Equal(_locationId, allocation.DestinationId);
+        Assert.Equal(journal.Delta, allocation.Quantity);
+        Assert.Equal(journal.UnitId, allocation.UnitId);
         Assert.NotNull(committedLine.PriceObservationId);
+    }
+
+    [Fact]
+    public async Task AmbiguousLegacyReceiptCannotReplayStockOrPrice()
+    {
+        await using var setup = NewIntakeDb();
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        var line = session.AddLine(1, "FLOUR", SuggestedConfidence.High, """{"receipt_text":"FLOUR"}""");
+        session.MarkReady("Superstore", Clock.UtcNow);
+        line.Confirm(_productId.Value, null, 1m, _gramsId.Value, _locationId, null, 4.99m);
+        setup.ImportSessions.Add(session);
+        await setup.SaveChangesAsync();
+        await setup.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_session SET requires_purchase_review = true
+            WHERE household_id = {_household.Value} AND session_id = {session.Id.Value}
+            """);
+
+        var result = await ExecuteCommitWithRealAdaptersAsync(session.Id, null);
+        Assert.Equal("Intake.PurchaseReviewRequired", result.Error.Code);
+        Assert.Empty(await setup.StockMovements.ToListAsync());
+        Assert.Empty(await setup.PriceObservations.ToListAsync());
+        Assert.Empty(await setup.PurchaseAllocations.ToListAsync());
     }
 
     [Fact(DisplayName = "Household filter: another household cannot see the committed session")]
@@ -331,6 +359,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         });
         Assert.Null(session.OriginalMerchantText);
         Assert.Equal(fail ? 0 : 2, await verify.StockJournalEntries.CountAsync());
+        Assert.Equal(fail ? 0 : 2, await verify.PurchaseAllocations.CountAsync());
         Assert.Equal(fail ? 0 : 2, await verify.PriceObservations.CountAsync());
     }
 
@@ -1392,12 +1421,12 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         public Task<Guid> AddStockAsync(
             Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
             DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default, Guid? purchaseAllocationId = null)
         {
             if (++_calls == failOnCall)
                 throw new InvalidOperationException("synthetic mid-batch failure");
             return inner.AddStockAsync(productId, skuId, quantity, unitId, locationId, expiryDate, purchasedAt,
-                userId, sourceRef, ct);
+                userId, sourceRef, ct, purchaseAllocationId);
         }
     }
 }

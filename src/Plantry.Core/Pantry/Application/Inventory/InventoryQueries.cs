@@ -815,7 +815,7 @@ public class InventoryQueryService(
     /// that row's stock-product converter. A nonzero conversion failure is reported for parent completeness
     /// checks; leaves continue to sum successful conversions as before. Zero rows require no conversion.</summary>
     private static decimal SumConvertedAbsolute(
-        IEnumerable<StockJournalEntry> rows,
+        IEnumerable<StockMovement> rows,
         Guid displayUnitId,
         IReadOnlyDictionary<Guid, IQuantityConverter> convertersByProduct,
         bool requireCompleteConversions,

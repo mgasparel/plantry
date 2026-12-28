@@ -494,7 +494,7 @@ public sealed class FakeDataSeeder(
             stocks.Add(stock);
         }
 
-        await db.ProductStocks.AddRangeAsync(stocks, ct);
+        foreach (var stock in stocks) db.AddStock(stock);
         await db.SaveChangesAsync(ct);
     }
 
@@ -954,10 +954,10 @@ public sealed class FakeDataSeeder(
             try
             {
                 // Inventory first (its rows soft-reference catalog products by Guid, so no FK forces
-                // an order). Delete child-first to avoid the journal→stock_entry FK firing mid-cascade.
+                // an order). Delete child-first to avoid the journal→lot FK firing mid-cascade.
                 await db.StockJournalEntries.ExecuteDeleteAsync(ct);
                 await db.StockEntries.ExecuteDeleteAsync(ct);
-                await db.ProductStocks.ExecuteDeleteAsync(ct);
+                await db.PurchaseAllocations.ExecuteDeleteAsync(ct);
 
                 // Meal plans + slot config soft-reference recipes/products by Guid (no FK), so order
                 // among contexts is free. Aggregate-root cascades clear PlannedMeals/PlannedDishes and

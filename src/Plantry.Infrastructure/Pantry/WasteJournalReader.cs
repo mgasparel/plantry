@@ -16,11 +16,11 @@ namespace Plantry.Pantry.Infrastructure;
 public sealed class WasteJournalReader(PlantryDbContext db) : IWasteJournalReader
 {
     public Task<int> CountDiscardedSinceAsync(DateTimeOffset since, CancellationToken ct = default) =>
-        db.StockJournalEntries
+        db.StockMovements
             .CountAsync(j => j.Reason == StockReason.Discarded && j.OccurredAt >= since, ct);
 
     public Task<DateTimeOffset?> MostRecentDiscardAsync(CancellationToken ct = default) =>
-        db.StockJournalEntries
+        db.StockMovements
             .Where(j => j.Reason == StockReason.Discarded)
             .OrderByDescending(j => j.OccurredAt)
             .Select(j => (DateTimeOffset?)j.OccurredAt)

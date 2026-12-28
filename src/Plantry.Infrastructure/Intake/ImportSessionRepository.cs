@@ -175,7 +175,7 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
 
     public Task<ImportSession?> FindAsync(ImportSessionId sessionId, CancellationToken ct = default) =>
         db.ImportSessions
-            .Include(s => s.Lines)
+            .Include(s => s.Lines).ThenInclude(l => l.Allocations)
             .Include(s => s.StagedProducts)
             .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
 
@@ -250,7 +250,7 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
 
     public Task<List<ImportSession>> ListPendingAsync(HouseholdId householdId, CancellationToken ct = default) =>
         db.ImportSessions
-            .Include(s => s.Lines)
+            .Include(s => s.Lines).ThenInclude(l => l.Allocations)
             .Include(s => s.StagedProducts)
             .Where(s => s.HouseholdId == householdId && s.Status == ImportStatus.Ready)
             .ToListAsync(ct);
@@ -367,12 +367,13 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
     }
 
     public Task<ImportLine?> FindLineAsync(HouseholdId householdId, ImportLineId lineId, CancellationToken ct = default) =>
-        db.ImportLines.FirstOrDefaultAsync(l => l.HouseholdId == householdId && l.Id == lineId, ct);
+        db.ImportLines.Include(l => l.Allocations).FirstOrDefaultAsync(l => l.HouseholdId == householdId && l.Id == lineId, ct);
 
     public Task<ImportLine?> FindCommittedLineByJournalIdAsync(
         HouseholdId householdId, Guid journalId, CancellationToken ct = default) =>
         db.ImportLines.FirstOrDefaultAsync(
-            l => l.HouseholdId == householdId && l.Status == LineStatus.Committed && l.JournalId == journalId, ct);
+            l => l.HouseholdId == householdId && l.Status == LineStatus.Committed && l.JournalId == journalId
+                && l.StockRestriction == null, ct);
 
     public async Task<IReadOnlyDictionary<Guid, Guid>> FindCommittedLineIdsByJournalIdsAsync(
         HouseholdId householdId, IReadOnlyCollection<Guid> journalIds, CancellationToken ct = default)
@@ -385,10 +386,12 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
         var wanted = journalIds.ToHashSet();
         var rows = await db.ImportLines
             .Where(l => l.HouseholdId == householdId && l.Status == LineStatus.Committed &&
-                        l.JournalId != null && wanted.Contains(l.JournalId.Value))
+                        l.StockRestriction == null && l.JournalId != null && wanted.Contains(l.JournalId.Value))
             .Select(l => new { l.Id, JournalId = l.JournalId!.Value })
             .ToListAsync(ct);
 
-        return rows.ToDictionary(r => r.JournalId, r => r.Id.Value);
+        return rows.GroupBy(r => r.JournalId)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().Id.Value);
     }
 }

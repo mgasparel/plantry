@@ -46,11 +46,11 @@ public sealed class PurchaseJournalReaderTests(PostgresFixture db) : IAsyncLifet
             milkStock.AddStock(1m, _unitId, _locationId, _userId, clock); // Purchase
             // A Correction addition is NOT a purchase — it must be excluded from the frequency count.
             milkStock.AddStock(1m, _unitId, _locationId, _userId, clock, reason: StockReason.Correction);
-            await write.ProductStocks.AddAsync(milkStock);
+            write.AddStock(milkStock);
 
             var eggStock = ProductStock.Start(_household, eggs, clock);
             eggStock.AddStock(1m, _unitId, _locationId, _userId, clock); // Purchase
-            await write.ProductStocks.AddAsync(eggStock);
+            write.AddStock(eggStock);
 
             await write.SaveChangesAsync();
         }
@@ -78,7 +78,7 @@ public sealed class PurchaseJournalReaderTests(PostgresFixture db) : IAsyncLifet
             clock.Set(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
             stock.AddStock(1m, _unitId, _locationId, _userId, clock); // recent purchase (Jun)
             stock.AddStock(1m, _unitId, _locationId, _userId, clock); // recent purchase (Jun)
-            await write.ProductStocks.AddAsync(stock);
+            write.AddStock(stock);
             await write.SaveChangesAsync();
         }
 
@@ -103,7 +103,7 @@ public sealed class PurchaseJournalReaderTests(PostgresFixture db) : IAsyncLifet
         {
             var stock = ProductStock.Start(_household, product, clock);
             stock.AddStock(1m, _unitId, _locationId, _userId, clock);
-            await mine.ProductStocks.AddAsync(stock);
+            mine.AddStock(stock);
             await mine.SaveChangesAsync();
         }
 
@@ -112,7 +112,7 @@ public sealed class PurchaseJournalReaderTests(PostgresFixture db) : IAsyncLifet
             var stock = ProductStock.Start(otherHousehold, product, clock);
             stock.AddStock(1m, _unitId, _locationId, _userId, clock);
             stock.AddStock(1m, _unitId, _locationId, _userId, clock);
-            await theirs.ProductStocks.AddAsync(stock);
+            theirs.AddStock(stock);
             await theirs.SaveChangesAsync();
         }
 
@@ -148,11 +148,11 @@ public sealed class PurchaseJournalReaderTests(PostgresFixture db) : IAsyncLifet
             milkStock.AddStock(1m, _unitId, _locationId, _userId, clock); // Purchase @ t2
             // A Correction addition is NOT a purchase — it must be excluded from the dates read.
             milkStock.AddStock(1m, _unitId, _locationId, _userId, clock, reason: StockReason.Correction);
-            await write.ProductStocks.AddAsync(milkStock);
+            write.AddStock(milkStock);
 
             var eggStock = ProductStock.Start(_household, eggs, clock);
             eggStock.AddStock(1m, _unitId, _locationId, _userId, clock); // Purchase @ t2
-            await write.ProductStocks.AddAsync(eggStock);
+            write.AddStock(eggStock);
 
             await write.SaveChangesAsync();
         }
@@ -179,7 +179,7 @@ public sealed class PurchaseJournalReaderTests(PostgresFixture db) : IAsyncLifet
         {
             var stock = ProductStock.Start(_household, product, new MutableClock(mineAt));
             stock.AddStock(1m, _unitId, _locationId, _userId, new MutableClock(mineAt));
-            await mine.ProductStocks.AddAsync(stock);
+            mine.AddStock(stock);
             await mine.SaveChangesAsync();
         }
 
@@ -189,7 +189,7 @@ public sealed class PurchaseJournalReaderTests(PostgresFixture db) : IAsyncLifet
             var stock = ProductStock.Start(otherHousehold, product, clock);
             stock.AddStock(1m, _unitId, _locationId, _userId, clock);
             stock.AddStock(1m, _unitId, _locationId, _userId, clock);
-            await theirs.ProductStocks.AddAsync(stock);
+            theirs.AddStock(stock);
             await theirs.SaveChangesAsync();
         }
 

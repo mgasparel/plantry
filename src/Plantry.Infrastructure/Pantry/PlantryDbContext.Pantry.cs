@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Plantry.Pantry.Domain;
+using Plantry.Intake.Domain;
 using Plantry.SharedKernel;
 
 namespace Plantry.Infrastructure;
@@ -16,6 +17,16 @@ public sealed partial class PlantryDbContext
     public DbSet<ProductStock> ProductStocks => Set<ProductStock>();
     public DbSet<StockEntry> StockEntries => Set<StockEntry>();
     public DbSet<StockJournalEntry> StockJournalEntries => Set<StockJournalEntry>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+
+    /// <summary>Track the working set and insert its new lots and movements.</summary>
+    public void AddStock(ProductStock stock)
+    {
+        Attach(stock);
+        StockEntries.AddRange(stock.Entries);
+        StockMovements.AddRange(stock.Journal);
+    }
+
     public DbSet<HouseholdInventorySettings> HouseholdInventorySettings => Set<HouseholdInventorySettings>();
     public DbSet<LowStockRule> LowStockRules => Set<LowStockRule>();
 
@@ -282,13 +293,11 @@ public sealed partial class PlantryDbContext
             b.HasQueryFilter(c => c.HouseholdId == HouseholdId.From(_householdId));
         });
 
-        // ── ProductStock aggregate root (inventory schema) ──────────────────────
+        // ProductStock is a tracked working set projected from lots, including depleted lots.
         builder.Entity<ProductStock>(b =>
         {
-            b.ToTable("product_stock", "inventory");
-
-            // Composite PK (household_id, product_id) — the ADR-010 keying. The base Entity.Id
-            // (a ProductStockId value pair) is not a stored column; identity lives in these two.
+            b.ToTable((string?)null);
+            b.ToSqlQuery("SELECT DISTINCT household_id, product_id FROM inventory.lot");
             b.Ignore(p => p.Id);
             b.Property(p => p.HouseholdId)
                 .HasConversion(id => id.Value, v => HouseholdId.From(v))
@@ -297,29 +306,21 @@ public sealed partial class PlantryDbContext
             b.Property(p => p.ProductId).HasColumnName("product_id").IsRequired();
             b.HasKey(p => new { p.HouseholdId, p.ProductId });
 
-            b.Property(p => p.CreatedAt).HasColumnName("created_at");
-            b.Property(p => p.UpdatedAt).HasColumnName("updated_at");
-
-            // Optimistic-concurrency backstop: Postgres' xmin system column, no stored column and
-            // no app-side increment (inventory.md resolved-call #1). Npgsql maps a uint shadow
-            // property named "xmin" to the system column. The authoritative serialization is the
-            // repository's SELECT … FOR UPDATE on this root row.
-            b.Property<uint>("xmin").HasColumnName("xmin").IsRowVersion();
+            b.Ignore(p => p.CreatedAt);
+            b.Ignore(p => p.UpdatedAt);
 
             b.HasMany(p => p.Entries)
                 .WithOne()
                 .HasForeignKey(e => new { e.HouseholdId, e.ProductId })
                 .HasPrincipalKey(p => new { p.HouseholdId, p.ProductId })
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.NoAction);
             b.Navigation(p => p.Entries).UsePropertyAccessMode(PropertyAccessMode.Field).HasField("_entries");
 
-            // The journal is scoped to the aggregate by (household_id, product_id) so it persists in
-            // the same unit of work; its entry_id FK to stock_entry is configured on the journal below.
             b.HasMany(p => p.Journal)
                 .WithOne()
                 .HasForeignKey(j => new { j.HouseholdId, j.ProductId })
                 .HasPrincipalKey(p => new { p.HouseholdId, p.ProductId })
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.NoAction);
             b.Navigation(p => p.Journal).UsePropertyAccessMode(PropertyAccessMode.Field).HasField("_journal");
 
             b.HasQueryFilter(p => p.HouseholdId == HouseholdId.From(_householdId));
@@ -327,7 +328,7 @@ public sealed partial class PlantryDbContext
 
         builder.Entity<StockEntry>(b =>
         {
-            b.ToTable("stock_entry", "inventory");
+            b.ToTable("lot", "inventory");
             b.HasKey(e => e.Id);
             b.Property(e => e.Id)
                 .HasConversion(id => id.Value, v => StockEntryId.From(v))
@@ -339,10 +340,18 @@ public sealed partial class PlantryDbContext
                 .IsRequired();
             b.Property(e => e.ProductId).HasColumnName("product_id").IsRequired();
             b.Property(e => e.SkuId).HasColumnName("sku_id");
-            b.Property(e => e.Quantity).HasColumnName("quantity").HasPrecision(12, 3);
+            b.Property(e => e.Quantity).HasColumnName("quantity").HasPrecision(15, 6);
+            b.Property<uint>("xmin").IsRowVersion();
+            b.HasAlternateKey(e => new { e.HouseholdId, e.ProductId, e.Id })
+                .HasName("uq_lot_household_product_entry");
             b.Property(e => e.UnitId).HasColumnName("unit_id").IsRequired();
             b.Property(e => e.LocationId).HasColumnName("location_id").IsRequired();
             b.Property(e => e.ExpiryDate).HasColumnName("expiry_date");
+            b.Property(e => e.BaseExpiryDate).HasColumnName("base_expiry_date");
+            b.Property(e => e.OpeningLimit).HasColumnName("opening_limit");
+            b.Property(e => e.ExpiryBasis).HasColumnName("expiry_basis").HasConversion<string>();
+            b.Property(e => e.ExpiryDays).HasColumnName("expiry_days");
+            b.Property(e => e.AcquisitionCondition).HasColumnName("acquisition_condition").HasConversion<string>();
             b.Property(e => e.IsOpen).HasColumnName("is_open");
             b.Property(e => e.FrozenAt).HasColumnName("frozen_at");
             b.Property(e => e.ThawedAt).HasColumnName("thawed_at");
@@ -382,13 +391,10 @@ public sealed partial class PlantryDbContext
                 .HasConversion(id => id.Value, v => StockEntryId.From(v))
                 .HasColumnName("entry_id")
                 .IsRequired();
-            b.Property(j => j.Delta).HasColumnName("delta").HasPrecision(12, 3);
-            b.Property(j => j.UnitId).HasColumnName("unit_id").IsRequired();
-            b.Property(j => j.Reason)
-                .HasConversion(r => r.ToDbValue(), v => StockReasonExtensions.Parse(v))
-                .HasColumnName("reason")
-                .HasMaxLength(20)
-                .IsRequired();
+            b.HasDiscriminator<string>("kind")
+                .HasValue<StockMovement>("Movement")
+                .HasValue<LotLifecycleChange>("Lifecycle");
+
             b.Property(j => j.SourceType)
                 .HasConversion(
                     s => s == null ? null : s.Value.ToDbValue(),
@@ -400,13 +406,11 @@ public sealed partial class PlantryDbContext
             b.Property(j => j.OccurredAt).HasColumnName("occurred_at");
             b.Property(j => j.UserId).HasColumnName("user_id").IsRequired();
 
-            // Every journal row points at a live lot (DM-14) — enforced FK to stock_entry, no navigation.
-            // NoAction (not Cascade): the journal is already cascade-owned by product_stock above, so
-            // deleting a root removes both children without a second cascade path through stock_entry.
             b.HasOne<StockEntry>()
                 .WithMany()
-                .HasForeignKey(j => j.StockEntryId)
-                .HasPrincipalKey(e => e.Id)
+                .HasForeignKey(j => new { j.HouseholdId, j.ProductId, j.StockEntryId })
+                .HasPrincipalKey(e => new { e.HouseholdId, e.ProductId, e.Id })
+                .HasConstraintName("fk_journal_lot")
                 .OnDelete(DeleteBehavior.NoAction);
 
             b.HasIndex(j => j.HouseholdId);
@@ -422,6 +426,35 @@ public sealed partial class PlantryDbContext
 
         // ── HouseholdInventorySettings aggregate root (plantry-5yhd) ─────────────
         // One row per household, seeded lazily on first write. HouseholdId is both the PK and the
+        builder.Entity<StockMovement>(b =>
+        {
+            b.Property(j => j.Delta).HasColumnName("delta").HasPrecision(15, 6);
+            b.Property(j => j.UnitId).HasColumnName("unit_id");
+            b.Property(j => j.Reason)
+                .HasConversion(r => r.ToDbValue(), v => StockReasonExtensions.Parse(v))
+                .HasColumnName("reason").HasMaxLength(20);
+            b.Property(j => j.PurchaseAllocationId).HasColumnName("allocation_id");
+            b.HasOne<PurchaseAllocation>().WithMany()
+                .HasForeignKey(j => new { j.HouseholdId, j.ProductId, j.PurchaseAllocationId })
+                .HasPrincipalKey(a => new { a.HouseholdId, a.ProductId, a.Id })
+                .HasConstraintName("fk_movement_allocation")
+                .OnDelete(DeleteBehavior.NoAction);
+            b.HasIndex(j => j.PurchaseAllocationId).IsUnique().HasFilter("allocation_id IS NOT NULL")
+                .HasDatabaseName("ux_movement_allocation");
+            b.Property(j => j.ReversesJournalEntryId)
+                .HasConversion(id => id!.Value.Value, v => JournalId.From(v))
+                .HasColumnName("reverses_journal_id");
+            b.HasIndex(j => j.ReversesJournalEntryId).IsUnique().HasFilter("reverses_journal_id IS NOT NULL")
+                .HasDatabaseName("ux_movement_reversal");
+        });
+
+        builder.Entity<LotLifecycleChange>(b =>
+        {
+            b.Property(j => j.LifecycleAction).HasColumnName("lifecycle_action").HasConversion<string>();
+            b.Property(j => j.PreviousExpiryDate).HasColumnName("previous_expiry_date");
+            b.Property(j => j.ResultingExpiryDate).HasColumnName("resulting_expiry_date");
+        });
+
         // aggregate identity (mirrors HouseholdPlanningSettings in the meal_planning context).
         builder.Entity<HouseholdInventorySettings>(b =>
         {

@@ -34,6 +34,8 @@ try
     {
         Console.WriteLine($"  Migrating {target.DisplayName} ({string.Join(", ", target.Schemas)})…");
         await using var db = target.CreateContext(ownerConnStr);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        connection.Notice += (_, notice) => Console.WriteLine($"  {notice.Notice.MessageText}");
         await db.Database.MigrateAsync();
     }
 

@@ -386,25 +386,12 @@ public sealed class MealPlanWeekReadModelRlsIsolationTests(PostgresFixture db) :
 
     private async Task SeedStockEntryAsync(HouseholdId household, Guid productId, Guid locationId, decimal quantity, Guid unitId)
     {
-        // Ensure product_stock root row exists.
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
 
-        await using (var ensureCmd = conn.CreateCommand())
-        {
-            ensureCmd.CommandText = """
-                INSERT INTO inventory.product_stock (household_id, product_id, created_at, updated_at)
-                VALUES (@hid, @pid, NOW(), NOW())
-                ON CONFLICT (household_id, product_id) DO NOTHING
-                """;
-            ensureCmd.Parameters.AddWithValue("hid", household.Value);
-            ensureCmd.Parameters.AddWithValue("pid", productId);
-            await ensureCmd.ExecuteNonQueryAsync();
-        }
-
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO inventory.stock_entry
+            INSERT INTO inventory.lot
                 (entry_id, household_id, product_id, location_id, quantity, unit_id, expiry_date,
                  is_open, created_at, updated_at, depleted_at, purchased_at)
             VALUES
