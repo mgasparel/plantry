@@ -188,7 +188,6 @@ export function IntakeSessionPage() {
                         line.productLabel
                       )}
                       {line.isNewProduct && <Badge>New product</Badge>}{' '}
-                      {line.hasEachEstimate && <Badge>≈ each</Badge>}
                       {line.associationFlagged ? (
                         <Badge tone="warning">Wrong match flagged</Badge>
                       ) : !manual && !line.isDismissed && (
@@ -213,6 +212,7 @@ export function IntakeSessionPage() {
                       ) : (
                         line.quantityDisplay
                       )}
+                      {line.hasEachEstimate && <Badge>Estimated</Badge>}
                     </td>
                     <td>{line.priceDisplay}</td>
                   </tr>

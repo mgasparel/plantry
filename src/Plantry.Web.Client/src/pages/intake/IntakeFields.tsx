@@ -102,6 +102,10 @@ export function LineFields({
     onChange(next);
   };
   const product = options.products.find((p) => p.id === draft.productId);
+  // Older estimates lack a unit id. Use the original match, never the editable unit.
+  const estimateUnitId = draft.estimate?.unitId ??
+    options.products.find((p) => p.id === row?.prefill.productId)?.defaults.unitId;
+  const estimateUnit = options.units.find((u) => u.id === estimateUnitId)?.code;
   const newProduct = () =>
     onChange({
       ...selectProduct(draft),
@@ -256,7 +260,8 @@ export function LineFields({
       )}
       {draft.estimate && (
         <p className={ui.hint}>
-          {draft.estimate.weight} {draft.estimate.weightUnit} ≈ {draft.estimate.eachCount} each ·{' '}
+          {draft.estimate.weight} {draft.estimate.weightUnit} ≈ {draft.estimate.eachCount}
+          {estimateUnit && ' ' + estimateUnit} ·{' '}
           {draft.estimate.source === 'PurchaseHistory'
             ? 'Based on ' + draft.estimate.purchases + (draft.estimate.purchases === 1 ? ' purchase' : ' purchases')
             : draft.estimate.source === 'ConfirmedConversion'

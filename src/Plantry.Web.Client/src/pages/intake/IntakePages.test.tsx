@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { intakeApi, type Review, type ReviewRow } from '../../api/slice6';
 import { IntakeManualPage } from './IntakeManualPage';
+import { IntakeSessionPage } from './IntakeHistory';
 import { IntakeReviewPage } from './IntakeReviewPage';
 import { IntakeUploadPage } from './IntakeUploadPage';
 import { draftFor, selectProduct, selectStaged, section } from './intakeReviewLogic';
@@ -171,6 +172,57 @@ describe('Intake', () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0]![2]).toMatchObject({ quantity: 8, price: '4' });
     expect(save.mock.calls[0]![2].quantityEntered).not.toBe(true);
+  });
+
+  it.each([
+    { code: 'pk', unitId: 'packs', source: 'PurchaseHistory' },
+    { code: 'dozen', unitId: 'dozens', source: 'ConfirmedConversion' },
+    { code: 'ea', unitId: 'pieces', source: 'Ai' },
+    { code: 'pk', unitId: undefined, source: undefined },
+  ])('shows the original $code estimate unit after a draft unit change', async ({ code, unitId, source }) => {
+    const stockUnit = unitId ?? 'packs';
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({
+      ...review,
+      products: [{
+        id: 'fruit', name: 'Fruit', skus: [],
+        defaults: { unitId: stockUnit, locationId: 'fridge', expiry: null },
+      }],
+      units: [
+        { id: stockUnit, code, name: 'Stock unit' },
+        { id: 'kg', code: 'kg', name: 'Kilogram' },
+      ],
+      lines: [{
+        ...row,
+        measured: true,
+        requiresIndividualReview: true,
+        prefill: { ...row.prefill, productId: 'fruit', productName: 'Fruit', quantity: 3, unitId: stockUnit },
+        estimate: { weight: 1.5, weightUnit: 'kg', eachCount: 3, confidence: 'High', source, purchases: 2, unitId },
+      }],
+    });
+    display(<IntakeReviewPage />);
+    const hint = await screen.findByText(/1.5 kg ≈ 3/);
+    expect(hint).toHaveTextContent('1.5 kg ≈ 3 ' + code);
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'kg' } });
+    expect(hint).toHaveTextContent('1.5 kg ≈ 3 ' + code);
+    expect(hint).not.toHaveTextContent('3 each');
+  });
+
+  it('marks the history quantity as estimated without adding a second unit', async () => {
+    vi.spyOn(intakeApi, 'detail').mockResolvedValue({
+      id: 'test', sourceType: 'Receipt', merchantText: 'Shop', resolvedPurchaseDate: '2026-08-15',
+      scannedAtLocal: '2026-08-15T12:00:00Z', commitRecencyText: 'committed same day', scannedByName: 'Sam',
+      displayCurrency: 'USD', currencySymbol: '$', itemsAdded: 1, stockedValue: 4,
+      subtotal: null, tax: null, total: 4, receiptNumber: null, paymentDescriptor: null,
+      lines: [{
+        importLineId: 'one', lineNo: 1, receiptText: 'Fruit', productLabel: 'Fruit', productId: 'fruit',
+        productLinkKind: 'pantry', isNewProduct: false, hasEachEstimate: true,
+        quantityDisplay: '3 pk', priceDisplay: '$4.00', isDismissed: false, associationFlagged: false,
+      }],
+    });
+    display(<IntakeSessionPage />);
+    expect(await screen.findByText('Estimated')).toBeVisible();
+    expect(screen.getByText('Estimated').closest('td')).toHaveTextContent('3 pk');
+    expect(screen.queryByText(/≈ each/)).toBeNull();
   });
 
   it('requires individual review of an AI fallback and refreshes the estimate on rematch', async () => {
