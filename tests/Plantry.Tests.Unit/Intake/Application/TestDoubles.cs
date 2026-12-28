@@ -136,7 +136,7 @@ internal sealed class FakeAmendPricePort : IAmendPricePort
     public List<(Guid OriginalObservationId, decimal CorrectedQuantity, Guid UserId)> Calls { get; } = [];
     public Error? FailWith { get; set; }
 
-    public Task<Result<Guid>> ResolveForAmendmentAsync(Guid observationId, Guid productId, Guid unitId, CancellationToken ct) =>
+    public Task<Result<Guid>> ResolveForAmendmentAsync(Guid observationId, Guid sessionId, Guid productId, Guid unitId, CancellationToken ct) =>
         Task.FromResult(Result<Guid>.Success(observationId));
 
     public Task<Result<Guid>> AmendAsync(

@@ -99,7 +99,8 @@ public sealed class AmendCommittedLineCommand(
                 return Error.Custom("Intake.UnprovenPriceBasis", "The unit used to price this purchase is unknown.");
             }
 
-            var resolved = await amendPrice.ResolveForAmendmentAsync(observationId, productId.Value, basis.Value.UnitId, ct);
+            var resolved = await amendPrice.ResolveForAmendmentAsync(
+                observationId, line.SessionId.Value, productId.Value, basis.Value.UnitId, ct);
             if (resolved.IsFailure)
             {
                 logger.LogWarning("Cannot verify price basis for line {LineId}. Error: {ErrorCode}.", lineId, resolved.Error.Code);

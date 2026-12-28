@@ -238,6 +238,46 @@ public sealed class ConsumeIdempotencyTests(PostgresFixture db) : IAsyncLifetime
         Assert.Equal(covered ? 1m : 0m, (await verify.StockEntries.SingleAsync()).Quantity);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyTokenWithUnknownSourceStopsReplayWithoutProvingAZeroDeduction(bool zero)
+    {
+        var cook = Guid.CreateVersion7();
+        var line = Guid.CreateVersion7();
+        await using (var seed = NewInventoryDb())
+        {
+            var stock = InventoryProductStock.Start(_household, _productId, Clock);
+            var lot = stock.AddStock(10m, _unitId, Guid.CreateVersion7(), _userId, Clock);
+            seed.AddStock(stock);
+            await seed.SaveChangesAsync();
+
+            var delta = zero ? 0m : -2m;
+            await seed.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE inventory.lot SET quantity = quantity + {delta}
+                WHERE household_id = {_household.Value} AND entry_id = {lot.Id.Value};
+                INSERT INTO inventory.stock_journal_entry
+                    (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type,
+                     source_ref, source_line_ref, occurred_at, user_id)
+                VALUES ({Guid.CreateVersion7()}, {_household.Value}, {_productId}, {lot.Id.Value},
+                    {delta}, {_unitId}, 'Consumed', NULL, {cook}, {line}, {Clock.UtcNow}, {_userId})
+                """);
+        }
+
+        var replay = await RunConsumeAsync(cook, line, 2m);
+        Assert.Empty(replay.Deductions);
+        Assert.Equal(!zero, replay.ConsumedStock);
+        Assert.Equal(zero ? 2m : 0m, replay.ShortfallAmount);
+        await using var verify = NewInventoryDb();
+        var movement = await verify.StockMovements.SingleAsync(j => j.SourceRef == cook);
+        Assert.Null(movement.SourceType);
+        Assert.Null(movement.RequestCovered);
+        Assert.Equal(zero ? 0m : -2m, movement.Delta);
+        var unchanged = await verify.StockEntries.SingleAsync();
+        Assert.Equal(zero ? 10m : 8m, unchanged.Quantity);
+        Assert.False(unchanged.IsOpen);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private async Task<ConsumeOutcome> RunConsumeAsync(Guid cookEventId, Guid sourceLineRef, decimal amount)

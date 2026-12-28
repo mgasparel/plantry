@@ -32,7 +32,7 @@ namespace Plantry.Tests.Integration.Intake;
 [Collection(nameof(PostgresCollection))]
 public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new FixedClock(new DateOnly(2026, 1, 1));
     private HouseholdId _household;
     private readonly Guid _userId = Guid.CreateVersion7();
     private readonly Guid _locationId = Guid.CreateVersion7();
@@ -118,6 +118,49 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         var live = await db.PriceObservations.SingleAsync(p => p.SupersededById == null);
         Assert.Equal(_eachUnitId.Value, live.UnitId);
         Assert.Equal(superseded ? 2m : 1m, live.Quantity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PriceFromAnotherReceiptCannotBeAmendedEvenWhenProductAndUnitMatch(bool superseded)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var (firstSession, lineId, firstPrice) = await CommitOneLine(
+            tenant, "ONIONS", _onionsId.Value, 1m, _lbUnitId.Value, 3.98m);
+        var (secondSession, _, secondPrice) = await CommitOneLine(
+            tenant, "ONIONS", _onionsId.Value, 2m, _lbUnitId.Value, 5.98m);
+        await using var db = NewIntakeDb();
+        if (superseded)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE pricing.price_observation SET amends_id = {firstPrice}
+                WHERE household_id = {_household.Value} AND observation_id = {secondPrice};
+                UPDATE pricing.price_observation SET superseded_by_id = {secondPrice}
+                WHERE household_id = {_household.Value} AND observation_id = {firstPrice}
+                """);
+        else
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE intake.import_line SET price_observation_id = {secondPrice}
+                WHERE household_id = {_household.Value} AND line_id = {lineId}
+                """);
+
+        var result = await RunAmend(tenant, lineId, 3m);
+        Assert.Equal("Intake.UnprovenPriceBasis", result.Error.Code);
+        var prices = await db.PriceObservations.OrderBy(p => p.Quantity).ToListAsync();
+        Assert.Equal(2, prices.Count);
+        Assert.Equal(firstSession, prices[0].SourceRef);
+        Assert.Equal(secondSession, prices[1].SourceRef);
+        Assert.Equal(1m, prices[0].Quantity);
+        Assert.Equal(2m, prices[1].Quantity);
+        Assert.Equal(3.98m, prices[0].Price);
+        Assert.Equal(5.98m, prices[1].Price);
+        Assert.Equal(superseded ? secondPrice : null, prices[0].SupersededById?.Value);
+        Assert.Null(prices[1].SupersededById);
+        Assert.Equal(new[] { 1m, 2m }, await db.StockEntries.OrderBy(l => l.Quantity).Select(l => l.Quantity).ToArrayAsync());
+        var movements = await db.StockMovements.ToListAsync();
+        Assert.Equal(2, movements.Count);
+        Assert.All(movements, movement => Assert.Equal(StockReason.Purchase, movement.Reason));
+        Assert.All(await db.ImportLines.ToListAsync(), line => Assert.Null(line.AmendedQuantity));
     }
 
     [Fact(DisplayName = "Worked example (spec §3): 1 lb -> 3 lb -> 2.5 lb chains Amendment rows and supersedes price each time")]

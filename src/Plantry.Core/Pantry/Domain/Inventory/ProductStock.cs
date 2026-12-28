@@ -37,10 +37,16 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         return _journal.Where(j => !reversed.Contains(j.Id));
     }
 
-    internal decimal ConsumedFrom(StockEntryId entryId) =>
-        UnreversedMovements()
-            .Where(j => j.StockEntryId == entryId && j.Reason != StockReason.Amendment && j.Delta < 0m)
+    internal decimal? ConsumedFrom(StockEntry lot)
+    {
+        // A historical posting in another unit cannot establish an amendment floor.
+        if (_journal.Any(j => j.StockEntryId == lot.Id && j.UnitId != lot.UnitId))
+            return null;
+
+        return UnreversedMovements()
+            .Where(j => j.StockEntryId == lot.Id && j.Reason != StockReason.Amendment && j.Delta < 0m)
             .Sum(j => -j.Delta);
+    }
 
     private ProductStock() { } // EF
 
@@ -55,6 +61,12 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
 
     internal static decimal PostedQuantity(decimal quantity) =>
         decimal.Round(quantity, 6, MidpointRounding.AwayFromZero);
+
+    // Legacy movements can carry the complete token without known provenance.
+    // Matching a token is a write safeguard and never supplies a missing source.
+    private IEnumerable<StockMovement> TokenMovements(Guid? sourceRef, Guid token, StockSourceType? sourceType) =>
+        _journal.Where(j => j.SourceLineRef == token && j.SourceRef == sourceRef
+            && (j.SourceType == sourceType || j.SourceType is null));
 
     /// <summary>Begins tracking stock for a product in a household (no lots yet).</summary>
     public static ProductStock Start(HouseholdId householdId, Guid productId, IClock clock) =>
@@ -107,8 +119,10 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // Callers with no token (manual/intake add) pass null and are unaffected.
         if (sourceLineRef is { } token)
         {
-            var priorRow = _journal.FirstOrDefault(j => j.SourceLineRef == token && j.SourceRef == sourceRef
-                && j.SourceType == sourceType && j.Delta > 0m && j.Reason == reason);
+            // Early cook yields could carry the Purchase reason, including zero postings.
+            var priorRow = TokenMovements(sourceRef, token, sourceType)
+                .FirstOrDefault(j => j.Delta >= 0m && (j.Reason == reason
+                    || (reason == StockReason.Cook && j.Reason == StockReason.Purchase)));
             if (priorRow is not null)
             {
                 var existing = _entries.FirstOrDefault(e => e.Id == priorRow.StockEntryId);
@@ -202,9 +216,8 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // already committed.
         if (sourceLineRef is { } token)
         {
-            var priorRows = _journal
-                .Where(j => j.SourceLineRef == token && j.SourceRef == sourceRef
-                    && j.SourceType == sourceType && j.Reason == reason && j.Delta <= 0m)
+            var priorRows = TokenMovements(sourceRef, token, sourceType)
+                .Where(j => j.Reason == reason && j.Delta <= 0m)
                 .ToList();
             if (priorRows.Count > 0)
             {
@@ -536,7 +549,9 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // A prior downward Amendment is a correction to the purchased quantity, not consumption,
         // so it must be excluded or a repeat downward amendment (A3 explicitly allows repeats)
         // would be wrongly rejected against its own prior compensating delta.
-        var consumedTotal = ConsumedFrom(entryId);
+        var consumedTotal = ConsumedFrom(lot);
+        if (consumedTotal is null)
+            return Error.Custom("Inventory.UnprovenMovementUnits", "The lot has movements in a different unit.");
         if (correctedQuantity < consumedTotal)
             return Error.Custom(
                 "Inventory.AmendBelowConsumed",

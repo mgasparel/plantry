@@ -673,18 +673,14 @@ public class InventoryQueryService(
         if (purchaseRow is null)
             return null;
 
-        var consumedTotal = stock.ConsumedFrom(id);
+        var lot = stock.Entries.FirstOrDefault(e => e.Id == id);
+        if (lot is null || stock.ConsumedFrom(lot) is not { } consumedTotal)
+            return null;
 
         var closedByCorrection = stock.Journal.Any(j =>
             j.Reason == StockReason.Correction && j.OccurredAt > purchaseRow.OccurredAt);
 
-        // A depleted lot (consumed to zero) is out of scope for v1 (spec acceptance #8, A4-iii) — a
-        // missing lot record counts as depleted too, since ProductStock.AmendPurchase's own
-        // Inventory.LotNotFound guard would otherwise be the only thing catching it, and only at submit.
-        var lot = stock.Entries.FirstOrDefault(e => e.Id == id);
-        var depleted = lot is null || !lot.IsActive;
-
-        return new AmendEligibility(consumedTotal, closedByCorrection, depleted);
+        return new AmendEligibility(consumedTotal, closedByCorrection, !lot.IsActive);
     }
 
     /// <summary>

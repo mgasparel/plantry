@@ -34,13 +34,13 @@ public partial class PrepareLotStorage : Migration
         -- destination even after the actual lot has moved. Never use current location as evidence.
         CREATE TEMP TABLE expected_purchases ON COMMIT DROP AS
         WITH RECURSIVE price_chain AS (
-            SELECT i.household_id, i.line_id, i.price_observation_id AS observation_id,
+            SELECT i.household_id, i.line_id, i.session_id, i.price_observation_id AS observation_id,
                    coalesce(i.product_id, i.created_product_id) AS product_id,
                    CASE WHEN i.receipt_weight IS NULL THEN i.unit_id ELSE i.receipt_weight_unit_id END AS sale_unit
             FROM intake.import_line i
             WHERE i.status = 'Committed' AND i.price_observation_id IS NOT NULL
             UNION
-            SELECT c.household_id, c.line_id, p.superseded_by_id, c.product_id, c.sale_unit
+            SELECT c.household_id, c.line_id, c.session_id, p.superseded_by_id, c.product_id, c.sale_unit
             FROM price_chain c
             JOIN pricing.price_observation p
               ON p.household_id = c.household_id AND p.observation_id = c.observation_id
@@ -52,6 +52,7 @@ public partial class PrepareLotStorage : Migration
               ON p.household_id = c.household_id AND p.observation_id = c.observation_id
             WHERE p.observation_id IS NULL OR p.product_id IS DISTINCT FROM c.product_id
                OR p.unit_id IS DISTINCT FROM c.sale_unit OR p.source <> 'Purchase'
+               OR p.source_ref IS DISTINCT FROM c.session_id
         ), candidates AS (
             SELECT i.household_id, i.line_id, i.session_id, i.status, i.journal_id AS checkpoint,
                    coalesce(i.product_id, i.created_product_id) AS product_id,
@@ -93,6 +94,10 @@ public partial class PrepareLotStorage : Migration
                     AS incompatible_price,
                 c.unit_id <> c.movement_unit OR c.unit_id <> c.lot_unit OR c.quantity <> c.delta
                 OR EXISTS (
+                    SELECT FROM inventory.stock_journal_entry movement
+                    WHERE movement.household_id = c.household_id AND movement.product_id = c.product_id
+                      AND movement.entry_id = c.entry_id AND movement.unit_id <> c.lot_unit
+                ) OR EXISTS (
                     SELECT FROM inventory.stock_journal_entry amendment
                     WHERE amendment.household_id = c.household_id AND amendment.reason = 'Amendment'
                       AND (amendment.entry_id = c.entry_id OR amendment.source_ref = c.line_id)
@@ -136,9 +141,18 @@ public partial class PrepareLotStorage : Migration
         DECLARE issue record;
         BEGIN
             FOR issue IN
+                SELECT l.household_id, l.entry_id, j.journal_id, j.unit_id AS movement_unit, l.unit_id AS lot_unit
+                FROM inventory.stock_entry l
+                JOIN inventory.stock_journal_entry j USING (household_id, product_id, entry_id)
+                WHERE j.unit_id <> l.unit_id
+            LOOP
+                RAISE NOTICE 'Historical movement unit discrepancy household % lot % movement %: movement unit %, lot unit %',
+                    issue.household_id, issue.entry_id, issue.journal_id, issue.movement_unit, issue.lot_unit;
+            END LOOP;
+            FOR issue IN
                 SELECT l.household_id, l.entry_id, l.quantity, coalesce(sum(j.delta), 0) AS total
                 FROM inventory.stock_entry l
-                LEFT JOIN inventory.stock_journal_entry j USING (household_id, entry_id)
+                LEFT JOIN inventory.stock_journal_entry j USING (household_id, product_id, entry_id, unit_id)
                 GROUP BY l.household_id, l.entry_id, l.quantity
                 HAVING l.quantity <> coalesce(sum(j.delta), 0)
             LOOP

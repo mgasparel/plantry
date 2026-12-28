@@ -47,7 +47,7 @@ namespace Plantry.Tests.Integration.Recipes;
 [Collection(nameof(PostgresCollection))]
 public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new FixedClock(new DateOnly(2026, 1, 1));
     private HouseholdId _household;
     private readonly Guid _userId = Guid.CreateVersion7();
     private Guid _productId;
@@ -364,8 +364,12 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
 
     // ── Criterion 2: re-driven ReconcilePendingCooks does not double-add ───────────
 
-    [Fact(DisplayName = "Re-driven ReconcilePendingCooks does not double-add — single lot + single journal row survive")]
-    public async Task Redriven_ReconcilePendingCooks_Does_Not_Double_Add()
+    [Theory]
+    [InlineData(false, false, "Cook")]
+    [InlineData(true, false, "Cook")]
+    [InlineData(true, true, "Cook")]
+    [InlineData(true, true, "Purchase")]
+    public async Task Redriven_ReconcilePendingCooks_Does_Not_Double_Add(bool unknownSource, bool zero, string reason)
     {
         var expiry = new DateOnly(2026, 9, 1);
 
@@ -393,6 +397,20 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             _productId, quantity: 400m, _unitId, expiry,
             ProduceReason.Recipe, cookEventId.Value, _userId, sourceLineRef: produceLineId);
 
+        if (unknownSource)
+        {
+            await using var historical = NewInventoryDb(_household);
+            await historical.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE inventory.stock_journal_entry SET source_type = NULL, delta = {(zero ? 0m : 400m)}, reason = {reason}
+                WHERE household_id = {_household.Value} AND source_line_ref = {produceLineId}
+                """);
+            if (zero)
+                await historical.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE inventory.lot SET quantity = 0, depleted_at = {Clock.UtcNow}
+                    WHERE household_id = {_household.Value} AND product_id = {_productId}
+                    """);
+        }
+
         // Now re-drive through the REAL ReconcilePendingCooks: it re-issues the produce for the still-Pending
         // line. The Inventory add must short-circuit on the (source_ref, source_line_ref) pair — no second lot,
         // no second journal row — and the line transitions to Applied.
@@ -408,10 +426,11 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
                 .SingleAsync(p => p.ProductId == _productId);
 
             var lot = Assert.Single(loaded.Entries);
-            Assert.Equal(400m, lot.Quantity); // not 800 — no double-add
+            Assert.Equal(zero ? 0m : 400m, lot.Quantity);
             var journalRow = Assert.Single(loaded.Journal);
-            Assert.Equal(400m, journalRow.Delta);
-            Assert.Equal(StockSourceType.Cook, journalRow.SourceType);
+            Assert.Equal(zero ? 0m : 400m, journalRow.Delta);
+            Assert.Equal(unknownSource ? null : StockSourceType.Cook, journalRow.SourceType);
+            Assert.Equal(reason, journalRow.Reason.ToDbValue());
             Assert.Equal(cookEventId.Value, journalRow.SourceRef);
             Assert.Equal(produceLineId, journalRow.SourceLineRef);
         }
@@ -425,6 +444,46 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
             var produceLine = Assert.Single(reloaded.ProduceLines);
             Assert.Equal(CookProduceLineStatus.Applied, produceLine.Status);
         }
+    }
+
+    [Fact]
+    public async Task ReconcilePendingCookPreservesAnUnknownSourceDeduction()
+    {
+        var recipeId = await SeedRecipeAsync(_household);
+        var cook = CookEvent.Record(recipeId, _household, 1, _userId, Clock).Value;
+        var line = cook.AddConsumeLine(Guid.CreateVersion7(), _productId, 20m, _unitId);
+        await using (var seed = NewRecipesDb(_household))
+        {
+            seed.CookEvents.Add(cook);
+            var stock = InventoryProductStock.Start(_household, _productId, Clock);
+            var lot = stock.AddStock(100m, _unitId, _firstActiveLocationId, _userId, Clock);
+            seed.AddStock(stock);
+            await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE inventory.lot SET quantity = 80
+                WHERE household_id = {_household.Value} AND entry_id = {lot.Id.Value};
+                INSERT INTO inventory.stock_journal_entry
+                    (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type,
+                     source_ref, source_line_ref, occurred_at, user_id)
+                VALUES ({Guid.CreateVersion7()}, {_household.Value}, {_productId}, {lot.Id.Value},
+                    -20, {_unitId}, 'Consumed', NULL, {cook.Id.Value}, {line.Id.Value}, {Clock.UtcNow}, {_userId})
+                """);
+        }
+
+        var result = await BuildReconciler(_household).ExecuteAsync();
+        Assert.Equal(1, result.ReconciledLineCount);
+
+        await using var verify = NewRecipesDb(_household);
+        var reloaded = await verify.CookEvents.Include(c => c.ConsumeLines).SingleAsync();
+        var pending = Assert.Single(reloaded.ConsumeLines);
+        Assert.Equal(CookConsumeLineStatus.Applied, pending.Status);
+        Assert.Equal(0m, pending.Shortfall);
+        Assert.Equal(80m, (await verify.StockEntries.SingleAsync()).Quantity);
+        Assert.Equal(2, await verify.StockMovements.CountAsync());
+        var movement = await verify.StockMovements.SingleAsync(m => m.SourceLineRef == line.Id.Value);
+        Assert.Equal(-20m, movement.Delta);
+        Assert.Null(movement.SourceType);
+        Assert.Null(movement.RequestCovered);
     }
 
     [Fact(DisplayName = "ReconcilePendingCooks applies a never-run pending produce line, adding the lot exactly once")]
@@ -553,8 +612,7 @@ public sealed class InventoryProducerTests(PostgresFixture db) : IAsyncLifetime
         // Real producer over the Recipes/Inventory seam — the subject of this test.
         var producer = BuildProducer(household);
 
-        // Real consumer, wired so ReconcilePendingCooks is fully composed even though these cooks carry
-        // no consume lines (its ctor requires a non-null consumer).
+        // Use the real consumer and producer across the same seams as the recovery command.
         var (catalog, stocks, _, tenant) = BuildInventoryDependencies(household);
         var rules = new LowStockRuleRepository(NewInventoryDb(household));
         var catDb = NewCatalogDb(household);

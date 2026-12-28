@@ -135,6 +135,10 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
     [InlineData("source")]
     [InlineData("price")]
     [InlineData("superseded-price")]
+    [InlineData("other-session")]
+    [InlineData("superseded-session")]
+    [InlineData("consumed")]
+    [InlineData("discarded")]
     public async Task ProvenPurchaseKeepsItsLinkButIncompatibleUnitsBlockStockAmendments(string evidence)
     {
         // Use the active purchase with its original line, price and movement in the same unit.
@@ -172,6 +176,39 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
                     UPDATE pricing.price_observation SET superseded_by_id = {Id(54)} WHERE observation_id = {Id(53)}
                     """);
                 break;
+            case "other-session":
+            case "superseded-session":
+                await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO intake.import_session
+                        (session_id, household_id, source_type, user_id, status, created_at, updated_at)
+                    VALUES ({Id(44)}, {Id(1)}, 'Receipt', {Id(4)}, 'Committed', '2026-01-02', '2026-01-02');
+                    INSERT INTO pricing.price_observation
+                        (observation_id, household_id, product_id, price, quantity, unit_id, source, source_ref, observed_at, user_id)
+                    VALUES ({Id(54)}, {Id(1)}, {Id(3)}, 6.00, 0.370, {Id(7)}, 'Purchase', {Id(44)}, '2026-01-02', {Id(4)});
+                    """);
+                if (evidence == "other-session")
+                    await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                        UPDATE intake.import_line SET price_observation_id = {Id(54)} WHERE line_id = {Id(32)}
+                        """);
+                else
+                    await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                        UPDATE pricing.price_observation SET amends_id = {Id(53)} WHERE observation_id = {Id(54)};
+                        UPDATE pricing.price_observation SET superseded_by_id = {Id(54)} WHERE observation_id = {Id(53)}
+                        """);
+                break;
+            case "consumed":
+            case "discarded":
+                var reason = evidence == "consumed" ? "Consumed" : "Discarded";
+                await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE intake.import_line SET quantity = 10 WHERE line_id = {Id(32)};
+                    UPDATE pricing.price_observation SET quantity = 10 WHERE observation_id = {Id(53)};
+                    UPDATE inventory.stock_entry SET quantity = 8 WHERE entry_id = {Id(12)};
+                    UPDATE inventory.stock_journal_entry SET delta = 10 WHERE journal_id = {Id(22)};
+                    INSERT INTO inventory.stock_journal_entry
+                        (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type, occurred_at, user_id)
+                    VALUES ({Id(27)}, {Id(1)}, {Id(3)}, {Id(12)}, -1, {Id(6)}, {reason}, 'Manual', '2026-01-02', {Id(4)})
+                    """);
+                break;
             case "checkpoint":
                 await _db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE inventory.stock_journal_entry SET source_ref = NULL WHERE journal_id = {Id(22)};
@@ -205,12 +242,63 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
         var result = await command.ExecuteAsync();
         Assert.Equal("Intake.UnprovenPurchase", result.Error.Code);
         _db.ChangeTracker.Clear();
-        Assert.Equal(0.150m, (await _db.StockEntries.SingleAsync(l => l.Id == StockEntryId.From(Id(12)))).Quantity);
-        Assert.Equal(evidence == "amendment" ? 7 : 6, await _db.StockMovements.CountAsync());
-        Assert.Equal(evidence == "superseded-price" ? 4 : 3, await _db.PriceObservations.CountAsync());
-        if (evidence is "price" or "superseded-price")
+        var wrongUnit = evidence is "consumed" or "discarded";
+        Assert.Equal(wrongUnit ? 8m : 0.150m, (await _db.StockEntries.SingleAsync(l => l.Id == StockEntryId.From(Id(12)))).Quantity);
+        Assert.Equal(wrongUnit || evidence == "amendment" ? 7 : 6, await _db.StockMovements.CountAsync());
+        var prices = await _db.PriceObservations.ToListAsync();
+        Assert.Equal(evidence is "superseded-price" or "other-session" or "superseded-session" ? 4 : 3, prices.Count);
+        if (evidence is "price" or "superseded-price" or "other-session" or "superseded-session")
             Assert.Contains(_notices, n => n.Contains("price basis discrepancy") && n.Contains(Id(32).ToString()));
+        if (evidence is "other-session" or "superseded-session")
+        {
+            var firstPrice = prices.Single(p => p.Id.Value == Id(53));
+            var otherPrice = prices.Single(p => p.Id.Value == Id(54));
+            Assert.Equal(Id(41), firstPrice.SourceRef);
+            Assert.Equal(Id(44), otherPrice.SourceRef);
+            Assert.Equal(0.370m, firstPrice.Quantity);
+            Assert.Equal(0.370m, otherPrice.Quantity);
+            Assert.Equal(5m, firstPrice.Price);
+            Assert.Equal(6m, otherPrice.Price);
+            Assert.Null(otherPrice.SupersededById);
+        }
+        if (wrongUnit)
+        {
+            var movement = await _db.StockMovements.SingleAsync(m => m.Id == JournalId.From(Id(27)));
+            Assert.Equal(-1m, movement.Delta);
+            Assert.Equal(Id(6), movement.UnitId);
+            Assert.Equal(10m, original.Delta);
+            Assert.Contains(_notices, n => n.Contains("movement unit discrepancy") && n.Contains(Id(27).ToString()));
+            Assert.Contains(_notices, n => n.Contains(Id(12).ToString()) && n.Contains("balance 8.000, movements 10.000"));
+            var aggregate = await new ProductStockRepository(_db).FindWithHistoryAsync(
+                Plantry.SharedKernel.HouseholdId.From(Id(1)), Id(3));
+            Assert.Equal("Inventory.UnprovenMovementUnits",
+                aggregate!.AmendPurchase(StockEntryId.From(Id(12)), 2m, Id(32), Id(4), clock).Error.Code);
+            Assert.False(_db.ChangeTracker.HasChanges());
+        }
         Assert.Null((await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(32)))).AmendedQuantity);
+    }
+
+    [Fact]
+    public async Task SameUnitDeductionAllowsAnAmendmentAndMatchesTheBalance()
+    {
+        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE intake.import_line SET quantity = 10, unit_id = {Id(7)} WHERE line_id = {Id(32)};
+            UPDATE inventory.stock_entry SET quantity = 8 WHERE entry_id = {Id(12)};
+            UPDATE inventory.stock_journal_entry SET delta = 10, occurred_at = '2026-01-05' WHERE journal_id = {Id(22)};
+            INSERT INTO inventory.stock_journal_entry
+                (journal_id, household_id, product_id, entry_id, delta, unit_id, reason, source_type, occurred_at, user_id)
+            VALUES ({Id(27)}, {Id(1)}, {Id(3)}, {Id(12)}, -2, {Id(7)}, 'Consumed', 'Manual', '2026-01-06', {Id(4)})
+            """);
+        await _db.Database.MigrateAsync();
+        _db.SetHouseholdId(Id(1));
+        var line = await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(32)));
+        Assert.Null(line.StockRestriction);
+        Assert.DoesNotContain(_notices, n => n.Contains(Id(12).ToString()) && n.Contains("Historical balance difference"));
+        var stock = await new ProductStockRepository(_db).FindWithHistoryAsync(line.HouseholdId, Id(3));
+        var clock = new FixedClock(new DateOnly(2026, 1, 7));
+        var amendment = stock!.AmendPurchase(StockEntryId.From(Id(12)), 9m, Id(32), Id(4), clock);
+        Assert.Equal(-1m, amendment.Value);
+        Assert.Equal(7m, stock.Entries.Single(l => l.Id.Value == Id(12)).Quantity);
     }
 
     [Fact]
