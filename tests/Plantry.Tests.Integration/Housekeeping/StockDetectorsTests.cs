@@ -369,26 +369,10 @@ public sealed class StockDetectorsTests(PostgresFixture db) : IAsyncLifetime
         return location.Id.Value;
     }
 
-    private async Task EnsureProductStockAsync(Guid productId)
-    {
-        await using var conn = new NpgsqlConnection(db.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO inventory.product_stock (household_id, product_id, created_at, updated_at)
-            VALUES (@hid, @pid, NOW(), NOW())
-            ON CONFLICT (household_id, product_id) DO NOTHING
-            """;
-        cmd.Parameters.AddWithValue("hid", _household.Value);
-        cmd.Parameters.AddWithValue("pid", productId);
-        await cmd.ExecuteNonQueryAsync();
-    }
-
     private async Task SeedStockEntryAsync(
         Guid productId, Guid locationId, decimal quantity, Guid unitId, DateOnly? expiryDate,
         DateOnly? purchasedAt = null, bool depleted = false)
     {
-        await EnsureProductStockAsync(productId);
 
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
@@ -398,7 +382,7 @@ public sealed class StockDetectorsTests(PostgresFixture db) : IAsyncLifetime
         var purchasedObj = purchasedAt.HasValue ? (object)purchasedAt.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value;
 
         cmd.CommandText = """
-            INSERT INTO inventory.stock_entry
+            INSERT INTO inventory.lot
                 (entry_id, household_id, product_id, location_id, quantity, unit_id, expiry_date,
                  is_open, created_at, updated_at, depleted_at, purchased_at)
             VALUES
@@ -419,7 +403,6 @@ public sealed class StockDetectorsTests(PostgresFixture db) : IAsyncLifetime
 
     private async Task SetLowStockThresholdAsync(Guid productId, decimal threshold)
     {
-        await EnsureProductStockAsync(productId);
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();

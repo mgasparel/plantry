@@ -66,6 +66,12 @@ public sealed class CommitSessionCommand(
         if (session.Status != ImportStatus.Ready)
             return Error.Custom("Intake.SessionNotReady", $"Cannot commit a session in status '{session.Status}'.");
 
+        if (session.RequiresPurchaseReview)
+        {
+            logger.LogWarning("Purchase evidence requires review before committing session {SessionId}.", sessionId.Value);
+            return Error.Custom("Intake.PurchaseReviewRequired", "Check the previous stock and price entries before committing this receipt.");
+        }
+
         // Reject conflicting legacy aliases before materializing any products.
         if (session.ValidateStagedProductNames() is { } stagedNameError)
         {
@@ -145,6 +151,12 @@ public sealed class CommitSessionCommand(
                     context.PurchaseStoreId = await ensureStore.EnsureAsync(session.MerchantText, ct);
             }
 
+            var productIds = session.Lines.Where(l => l.Status == LineStatus.Confirmed)
+                .Select(l => l.ProductId ?? (l.StagedProductId is { } stagedId
+                    ? session.FindStagedProduct(stagedId)?.CreatedProductId : null))
+                .OfType<Guid>();
+            await transaction.LockInventoryProductsAsync(session.HouseholdId, productIds, ct);
+
             // EF does not guarantee collection order when materializing the aggregate. Commit receipt
             // lines in their user-visible line-number order so per-line side effects are
             // deterministic across retries and database plans.
@@ -180,9 +192,10 @@ public sealed class CommitSessionCommand(
         // sourceRef = the committing line's own id (receipt-intake-history.md H1) — stamped onto the
         // resulting journal row so the pantry history provenance reader can resolve straight back to the
         // receipt line, mirroring Cook's event-level SourceRef and Amendment's ImportLine.Id choice.
+        var allocation = line.PrepareAllocation(productId);
         var journalId = await addStock.AddStockAsync(
             productId, line.SkuId, line.Quantity!.Value, line.UnitId!.Value, line.LocationId!.Value,
-            line.ExpiryDate, context.PurchasedOn, session.UserId, sourceRef: line.Id.Value, ct: ct);
+            line.ExpiryDate, context.PurchasedOn, session.UserId, sourceRef: line.Id.Value, ct: ct, purchaseAllocationId: allocation.Id);
 
         // Preserve the measured pricing basis even when stock is counted in pieces.
         var weightUnitId = await ResolveWeightUnitAsync(line, context, ct);

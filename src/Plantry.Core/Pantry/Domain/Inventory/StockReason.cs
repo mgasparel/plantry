@@ -1,7 +1,7 @@
 namespace Plantry.Pantry.Domain;
 
 /// <summary>
-/// The why-taxonomy on every <see cref="StockJournalEntry"/> (ADR-011, DM-14). <c>Purchase</c>
+/// The why-taxonomy on every <see cref="StockMovement"/> (ADR-011, DM-14). <c>Purchase</c>
 /// and <c>Correction</c> are the addition reasons (positive delta via <see cref="ProductStock.AddStock"/>);
 /// <c>Consumed</c>, <c>Discarded</c>, and <c>Correction</c> are removal reasons (negative delta
 /// via <see cref="ProductStock.Consume"/>). <c>Correction</c> is bidirectional: a positive
@@ -28,6 +28,7 @@ public enum StockReason
     Correction,
     Amendment,
     Cook,
+    Reversal,
 }
 
 public static class StockReasonExtensions
@@ -40,6 +41,7 @@ public static class StockReasonExtensions
         "Correction" => StockReason.Correction,
         "Amendment" => StockReason.Amendment,
         "Cook" => StockReason.Cook,
+        "Reversal" => StockReason.Reversal,
         _ => throw new ArgumentException($"Unknown stock reason '{value}'.", nameof(value)),
     };
 
@@ -51,6 +53,7 @@ public static class StockReasonExtensions
         StockReason.Correction => "Correction",
         StockReason.Amendment => "Amendment",
         StockReason.Cook => "Cook",
+        StockReason.Reversal => "Reversal",
         _ => throw new ArgumentOutOfRangeException(nameof(reason)),
     };
 

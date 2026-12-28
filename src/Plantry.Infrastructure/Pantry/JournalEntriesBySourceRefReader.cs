@@ -23,7 +23,7 @@ public sealed class JournalEntriesBySourceRefReader(PlantryDbContext db) : IJour
         // Materialise to a list so EF translates the Contains as an ANY(@p) array predicate.
         var wanted = sourceRefs as IReadOnlyList<Guid> ?? sourceRefs.ToList();
 
-        var rows = await db.StockJournalEntries
+        var rows = await db.StockMovements
             .Where(j => j.SourceRef != null && wanted.Contains(j.SourceRef!.Value))
             .Select(j => new { SourceRef = j.SourceRef!.Value, j.Delta, j.OccurredAt, j.UnitId })
             .ToListAsync(ct);

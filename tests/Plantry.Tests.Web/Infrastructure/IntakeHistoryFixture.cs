@@ -132,7 +132,7 @@ public sealed class MultiSessionImportSessionRepository(ITenantContext tenant, p
             .ToList());
 
     public Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
-        HouseholdId householdId, IReadOnlyCollection<Guid> lineIds, IReadOnlyCollection<Guid> legacyJournalIds,
+        HouseholdId householdId, IReadOnlyCollection<Guid> movementIds,
         CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<ImportLineProvenanceRow>>([]);
     public Task<ImportLine?> FindLineAsync(HouseholdId householdId, ImportLineId lineId, CancellationToken ct = default) => Task.FromResult<ImportLine?>(null);

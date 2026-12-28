@@ -4,11 +4,8 @@ using Plantry.SharedKernel.Domain;
 namespace Plantry.Pantry.Domain;
 
 /// <summary>
-/// The Inventory aggregate root (inventory.md, ADR-010) — one per product per household, keyed
-/// <c>(household_id, product_id)</c>. Owns its <see cref="StockEntry"/> lots and emits the immutable
-/// <see cref="StockJournalEntry"/> rows for every quantity movement. It is the concurrency anchor:
-/// a multi-lot FEFO consume serializes on this one row (<c>FOR UPDATE</c> in the repository), with
-/// <c>xmin</c> as the optimistic backstop.
+/// A household product's working set of lots and movements. The repository locks the
+/// catalog product before a write and each lot carries its own optimistic concurrency token.
 ///
 /// All stock removal flows through the single <see cref="Consume"/> primitive (ADR-011); intake
 /// flows through <see cref="AddStock"/>. <see cref="MarkOpened"/>/<see cref="UnmarkOpened"/>
@@ -28,9 +25,28 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
     // and gains nothing.
 
     private readonly List<StockEntry> _entries = [];
-    private readonly List<StockJournalEntry> _journal = [];
+    private readonly List<StockMovement> _journal = [];
     public IReadOnlyList<StockEntry> Entries => _entries.AsReadOnly();
-    public IReadOnlyList<StockJournalEntry> Journal => _journal.AsReadOnly();
+    public IReadOnlyList<StockMovement> Journal => _journal.AsReadOnly();
+
+    /// <summary>Preserve the complete journal for history, excluding reversed deductions from consumption.</summary>
+    internal IEnumerable<StockMovement> UnreversedMovements()
+    {
+        var reversed = _journal.Where(j => j.ReversesJournalEntryId is not null)
+            .Select(j => j.ReversesJournalEntryId!.Value).ToHashSet();
+        return _journal.Where(j => !reversed.Contains(j.Id));
+    }
+
+    internal decimal? ConsumedFrom(StockEntry lot)
+    {
+        // A historical posting in another unit cannot establish an amendment floor.
+        if (_journal.Any(j => j.StockEntryId == lot.Id && j.UnitId != lot.UnitId))
+            return null;
+
+        return UnreversedMovements()
+            .Where(j => j.StockEntryId == lot.Id && j.Reason != StockReason.Amendment && j.Delta < 0m)
+            .Sum(j => -j.Delta);
+    }
 
     private ProductStock() { } // EF
 
@@ -42,6 +58,15 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         CreatedAt = now;
         UpdatedAt = now;
     }
+
+    internal static decimal PostedQuantity(decimal quantity) =>
+        decimal.Round(quantity, 6, MidpointRounding.AwayFromZero);
+
+    // Legacy movements can carry the complete token without known provenance.
+    // Matching a token is a write safeguard and never supplies a missing source.
+    private IEnumerable<StockMovement> TokenMovements(Guid? sourceRef, Guid token, StockSourceType? sourceType) =>
+        _journal.Where(j => j.SourceLineRef == token && j.SourceRef == sourceRef
+            && (j.SourceType == sourceType || j.SourceType is null));
 
     /// <summary>Begins tracking stock for a product in a household (no lots yet).</summary>
     public static ProductStock Start(HouseholdId householdId, Guid productId, IClock clock) =>
@@ -77,7 +102,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         decimal quantity, Guid unitId, Guid locationId, Guid userId, IClock clock,
         Guid? skuId = null, DateOnly? expiryDate = null, DateOnly? purchasedAt = null,
         StockSourceType sourceType = StockSourceType.Manual, Guid? sourceRef = null,
-        StockReason reason = StockReason.Purchase, Guid? sourceLineRef = null)
+        StockReason reason = StockReason.Purchase, Guid? sourceLineRef = null, Guid? purchaseAllocationId = null)
     {
         if (quantity <= 0m)
             throw new ArgumentOutOfRangeException(nameof(quantity), "Intake quantity must be positive.");
@@ -94,7 +119,10 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // Callers with no token (manual/intake add) pass null and are unaffected.
         if (sourceLineRef is { } token)
         {
-            var priorRow = _journal.FirstOrDefault(j => j.SourceLineRef == token && j.SourceRef == sourceRef);
+            // Early cook yields could carry the Purchase reason, including zero postings.
+            var priorRow = TokenMovements(sourceRef, token, sourceType)
+                .FirstOrDefault(j => j.Delta >= 0m && (j.Reason == reason
+                    || (reason == StockReason.Cook && j.Reason == StockReason.Purchase)));
             if (priorRow is not null)
             {
                 var existing = _entries.FirstOrDefault(e => e.Id == priorRow.StockEntryId);
@@ -103,12 +131,18 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             }
         }
 
+        if (purchaseAllocationId is not null && (reason != StockReason.Purchase || sourceType != StockSourceType.Intake || sourceRef is null))
+            throw new ArgumentException("Only an Intake purchase can link an allocation.", nameof(purchaseAllocationId));
+
+        quantity = PostedQuantity(quantity);
+        if (quantity == 0m)
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Intake quantity is below stock precision.");
         var now = clock.UtcNow;
         var entry = StockEntry.Create(HouseholdId, ProductId, skuId, quantity, unitId, locationId, expiryDate, purchasedAt, now);
         _entries.Add(entry);
-        _journal.Add(StockJournalEntry.Record(
+        _journal.Add(StockMovement.Record(
             HouseholdId, ProductId, entry.Id, +quantity, unitId,
-            reason, sourceType, sourceRef, sourceLineRef: sourceLineRef, now, userId));
+            reason, sourceType, sourceRef, sourceLineRef: sourceLineRef, now, userId, purchaseAllocationId));
         UpdatedAt = now;
         return entry;
     }
@@ -161,7 +195,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         decimal amount, Guid unitId, StockReason reason, IQuantityConverter converter,
         Guid userId, IClock clock, Guid? sourceRef = null, StockSourceType? sourceType = null,
         StockEntryId? targetEntry = null, Guid? sourceLineRef = null, Guid? locationId = null,
-        int? dueDaysAfterOpening = null)
+        int? dueDaysAfterOpening = null, decimal? countTarget = null)
     {
         if (amount <= 0m)
             return Error.Custom("Inventory.InvalidConsumeAmount", "Consume amount must be positive.");
@@ -182,8 +216,8 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // already committed.
         if (sourceLineRef is { } token)
         {
-            var priorRows = _journal
-                .Where(j => j.SourceLineRef == token && j.SourceRef == sourceRef)
+            var priorRows = TokenMovements(sourceRef, token, sourceType)
+                .Where(j => j.Reason == reason && j.Delta <= 0m)
                 .ToList();
             if (priorRows.Count > 0)
             {
@@ -199,8 +233,16 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
                     var converted = converter.Convert(Math.Abs(row.Delta), row.UnitId, unitId);
                     satisfied += converted.IsSuccess ? converted.Value : Math.Abs(row.Delta);
                 }
-                var recomputedShortfall = Math.Max(0m, amount - satisfied);
-                return new ConsumeOutcome([], recomputedShortfall, unitId, []);
+                // Only evidence recorded at posting distinguishes a covered rounding
+                // residual from a real shortage. Keep the original calculation for legacy rows.
+                var recomputedShortfall = priorRows.Any(row => row.RequestCovered == true)
+                    ? 0m
+                    : Math.Max(0m, amount - satisfied);
+                return new ConsumeOutcome([], recomputedShortfall, unitId, [])
+                {
+                    ReplayedDeduction = priorRows.Any(row => row.Delta < 0m),
+                    AppliedAmount = satisfied,
+                };
             }
         }
 
@@ -219,20 +261,45 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // Planning pass — resolve conversions and decide the per-lot split without mutating anything.
         var plan = new List<(StockEntry Lot, decimal TakeInLotUnit, decimal TakeInRequestUnit)>();
         var remaining = amount; // in the requested unit
-        foreach (var lot in candidates)
+        for (var index = 0; index < candidates.Count && remaining > 0m; index++)
         {
-            if (remaining <= 0m) break;
+            var lot = candidates[index];
 
             var neededInLot = converter.Convert(remaining, unitId, lot.UnitId);
             if (neededInLot.IsFailure) return neededInLot.Error;
 
-            var takeInLot = Math.Min(lot.Quantity, neededInLot.Value);
+            var coversRequest = lot.Quantity >= neededInLot.Value;
+            var takeInLot = lot.Quantity;
+            if (coversRequest)
+            {
+                takeInLot = PostedQuantity(neededInLot.Value);
+                if (countTarget is { } balance)
+                {
+                    // Convert the absolute target for this lot. Subtracting a converted
+                    // deduction from its balance can move a repeating ratio across a midpoint.
+                    for (var next = index + 1; next < candidates.Count; next++)
+                    {
+                        var survivor = candidates[next];
+                        var converted = converter.Convert(survivor.Quantity, survivor.UnitId, unitId);
+                        if (converted.IsFailure) return converted.Error;
+                        balance -= converted.Value;
+                    }
+                    var lotTarget = converter.Convert(Math.Max(0m, balance), unitId, lot.UnitId);
+                    if (lotTarget.IsFailure) return lotTarget.Error;
+                    takeInLot = lot.Quantity - Math.Min(lot.Quantity, PostedQuantity(lotTarget.Value));
+                }
+            }
+            if (takeInLot == 0m)
+            {
+                remaining = 0m;
+                break;
+            }
 
             var takeInRequest = converter.Convert(takeInLot, lot.UnitId, unitId);
             if (takeInRequest.IsFailure) return takeInRequest.Error;
 
             plan.Add((lot, takeInLot, takeInRequest.Value));
-            remaining -= takeInRequest.Value;
+            remaining = coversRequest ? 0m : remaining - takeInRequest.Value;
         }
 
         // Apply pass — mutate lots and append journal rows.
@@ -244,9 +311,10 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         {
             var wasSealed = !lot.IsOpen;
             lot.Deduct(takeInLot, clock);
-            _journal.Add(StockJournalEntry.Record(
+            _journal.Add(StockMovement.Record(
                 HouseholdId, ProductId, lot.Id, -takeInLot, lot.UnitId,
-                reason, sourceType, sourceRef, sourceLineRef, now, userId));
+                reason, sourceType, sourceRef, sourceLineRef, now, userId,
+                requestCovered: sourceLineRef is null ? null : remaining <= 0m));
             deductions.Add(new LotDeduction(lot.Id, takeInLot, lot.UnitId));
 
             // Rule 5 (gated to Consumed per plantry-3gyb): a partial deduction from a still-sealed
@@ -256,22 +324,24 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             // opened.
             if (wasSealed && lot.IsActive && reason == StockReason.Consumed)
             {
-                var newExpiry = ApplyOpeningClamp(lot.ExpiryDate, today, dueDaysAfterOpening);
-                lot.MarkOpen(newExpiry, clock);
-                autoOpened.Add(new MarkOpenedOutcome(lot.Id, newExpiry, DefaultApplied: dueDaysAfterOpening is not null));
+                lot.MarkOpen(dueDaysAfterOpening is { } days ? today.AddDays(days) : null, clock);
+                autoOpened.Add(new MarkOpenedOutcome(lot.Id, lot.ExpiryDate, DefaultApplied: dueDaysAfterOpening is not null));
             }
         }
 
         if (plan.Count > 0) UpdatedAt = now;
 
         var shortfall = remaining > 0m ? remaining : 0m;
-        return new ConsumeOutcome(deductions, shortfall, unitId, autoOpened);
+        return new ConsumeOutcome(deductions, shortfall, unitId, autoOpened)
+        {
+            AppliedAmount = plan.Sum(item => item.TakeInRequestUnit),
+        };
     }
 
     /// <summary>
     /// Marks a sealed lot as opened (plantry-1le6 UI spec §1) — flips <see cref="StockEntry.IsOpen"/>
     /// and recomputes its expiry anchored at today (DM-11 materialize-at-event-time), via
-    /// <see cref="ApplyOpeningClamp"/>. Not consumption (rule 6): writes no journal row and changes no
+    /// the lot’s opening limit. Not consumption (rule 6): writes no journal row and changes no
     /// quantity. <paramref name="dueDaysAfterOpening"/> is the product's already-resolved after-opening
     /// default (Catalog fact resolved by the caller — Inventory must not reach into Catalog); null means
     /// no default is configured anywhere, so the flag flips but the expiry is left untouched (rule 4).
@@ -287,10 +357,9 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             return Error.Custom("Inventory.LotAlreadyOpen", "This lot is already marked opened.");
 
         var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
-        var newExpiry = ApplyOpeningClamp(lot.ExpiryDate, today, dueDaysAfterOpening);
-        lot.MarkOpen(newExpiry, clock);
+        lot.MarkOpen(dueDaysAfterOpening is { } days ? today.AddDays(days) : null, clock);
         UpdatedAt = clock.UtcNow;
-        return new MarkOpenedOutcome(lot.Id, newExpiry, DefaultApplied: dueDaysAfterOpening is not null);
+        return new MarkOpenedOutcome(lot.Id, lot.ExpiryDate, DefaultApplied: dueDaysAfterOpening is not null);
     }
 
     /// <summary>
@@ -329,23 +398,6 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         lot.SetExpiry(expiryDate, clock);
         UpdatedAt = clock.UtcNow;
         return new SetLotExpiryOutcome(lot.Id, lot.ExpiryDate);
-    }
-
-    /// <summary>
-    /// The DM-11 opening clamp (plantry-1le6 rule 2) shared by <see cref="MarkOpened"/> and
-    /// <see cref="Consume"/>'s auto-open step: opening never <b>extends</b> a printed date — the new
-    /// expiry is <c>min(existingExpiry, today + dueDaysAfterOpening)</c>, deliberately the opposite of
-    /// freezing's replace-outright rule (plantry-6owm), because "use within N days of opening" can
-    /// never push a date later than what's already printed. A null <paramref name="existingExpiry"/>
-    /// takes the candidate outright (nothing to clamp against). A null
-    /// <paramref name="dueDaysAfterOpening"/> (rule 4 — no default configured anywhere) leaves
-    /// <paramref name="existingExpiry"/> untouched.
-    /// </summary>
-    private static DateOnly? ApplyOpeningClamp(DateOnly? existingExpiry, DateOnly today, int? dueDaysAfterOpening)
-    {
-        if (dueDaysAfterOpening is not { } days) return existingExpiry;
-        var candidate = today.AddDays(days);
-        return existingExpiry is { } existing && existing < candidate ? existing : candidate;
     }
 
     /// <summary>
@@ -394,6 +446,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             return Error.Custom("Inventory.LotNotFound", $"No lot '{entryId}' to move.");
         if (!lot.IsActive)
             return Error.Custom("Inventory.LotNotActive", "A depleted lot cannot be moved.");
+        quantity = PostedQuantity(quantity);
         if (quantity <= 0m)
             return Error.Custom("Inventory.InvalidTransferQuantity", "Quantity must be greater than zero.");
         if (quantity > lot.Quantity)
@@ -415,15 +468,21 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
             _ => (lot.ExpiryDate, new TransferExpiryEffect.Unchanged()),
         };
 
+        var policy = kind switch
+        {
+            TransferKind.Freeze => afterFreezingPolicy,
+            TransferKind.Thaw => afterThawingPolicy,
+            _ => null,
+        };
         StockEntryId? splitEntryId = null;
         if (quantity == lot.Quantity)
         {
-            lot.MoveTo(destinationLocationId, newExpiry, kind, now);
+            lot.MoveTo(destinationLocationId, newExpiry, kind, now, policy);
         }
         else
         {
             lot.ReduceForSplit(quantity, clock);
-            var newLot = StockEntry.CreateSplit(lot, quantity, destinationLocationId, newExpiry, kind, now);
+            var newLot = StockEntry.CreateSplit(lot, quantity, destinationLocationId, newExpiry, kind, now, policy);
             _entries.Add(newLot);
             splitEntryId = newLot.Id;
         }
@@ -458,7 +517,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
     /// <list type="number">
     /// <item><paramref name="correctedQuantity"/> must be positive.</item>
     /// <item>It must be at least the total already consumed from this lot (Σ of every negative
-    /// <see cref="StockJournalEntry.Delta"/> recorded against this <see cref="StockEntryId"/>, any
+    /// <see cref="StockMovement.Delta"/> recorded against this <see cref="StockEntryId"/>, any
     /// reason) — an amendment can never drive the lot negative
     /// (<c>Inventory.AmendBelowConsumed</c>).</item>
     /// <item>The lot must be active (not depleted) — resurrecting a depleted lot is out of scope
@@ -477,6 +536,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
     public Result<decimal> AmendPurchase(
         StockEntryId entryId, decimal correctedQuantity, Guid importLineId, Guid userId, IClock clock)
     {
+        correctedQuantity = PostedQuantity(correctedQuantity);
         if (correctedQuantity <= 0m)
             return Error.Custom("Inventory.InvalidAmendQuantity", "Corrected quantity must be greater than zero.");
 
@@ -495,9 +555,9 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         // A prior downward Amendment is a correction to the purchased quantity, not consumption,
         // so it must be excluded or a repeat downward amendment (A3 explicitly allows repeats)
         // would be wrongly rejected against its own prior compensating delta.
-        var consumedTotal = _journal
-            .Where(j => j.StockEntryId == entryId && j.Reason != StockReason.Amendment && j.Delta < 0m)
-            .Sum(j => -j.Delta);
+        var consumedTotal = ConsumedFrom(lot);
+        if (consumedTotal is null)
+            return Error.Custom("Inventory.UnprovenMovementUnits", "The lot has movements in a different unit.");
         if (correctedQuantity < consumedTotal)
             return Error.Custom(
                 "Inventory.AmendBelowConsumed",
@@ -527,7 +587,7 @@ public sealed class ProductStock : AggregateRoot<ProductStockId>
         else
             lot.Deduct(-delta, clock);
 
-        _journal.Add(StockJournalEntry.Record(
+        _journal.Add(StockMovement.Record(
             HouseholdId, ProductId, lot.Id, delta, lot.UnitId,
             StockReason.Amendment, StockSourceType.Intake, importLineId, sourceLineRef: null, now, userId));
         UpdatedAt = now;

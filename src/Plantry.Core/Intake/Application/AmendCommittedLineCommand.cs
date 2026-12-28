@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Plantry.Intake.Domain;
+using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 using Plantry.SharedKernel.Tenancy;
@@ -15,9 +16,8 @@ namespace Plantry.Intake.Application;
 /// stock (Inventory) → supersede price (Pricing, only when it is actually fed by the corrected quantity,
 /// A8) → <see cref="ImportLine.MarkAmended"/> → save. Each step is idempotent under retry (A10): a
 /// zero-delta stock amend is a no-op success (<c>ProductStock.AmendPurchase</c>'s own delta-zero guard),
-/// and the price leg's own port (<see cref="IAmendPricePort"/>, backed by
-/// <c>Plantry.Intake.Services.IntakeAmendPriceService</c>) resolves the TRUE live observation before superseding and
-/// skips when it already matches the corrected quantity — because <c>ImportLine.PriceObservationId</c> is
+/// and the purchase lookup verifies the live observation before stock changes.
+/// The price port skips supersession when the quantity already matches — because <c>ImportLine.PriceObservationId</c> is
 /// this line's own bookkeeping copy and can go stale across a cross-context save boundary (ADR-014): a
 /// prior attempt may have superseded the observation in Pricing before a later step failed to save on the
 /// Intake side. <see cref="ImportLine.MarkAmended"/> advances <see cref="ImportLine.PriceObservationId"/> to
@@ -61,6 +61,14 @@ public sealed class AmendCommittedLineCommand(
             logger.LogWarning("AmendCommittedLine failed — line {LineId} is not committed (status: {Status}).", lineId, line.Status);
             return Error.Custom("Intake.LineNotCommitted", "Only a committed line can be amended.");
         }
+        if (line.StockRestriction is { } restriction)
+        {
+            logger.LogWarning("Stock amendment blocked for line {LineId}. Restriction: {Restriction}.", lineId, restriction);
+            return restriction == StockAmendmentRestriction.LegacyCorrection
+                ? Error.Custom("Inventory.AmendmentClosedByCorrection", "This product has been recounted since the purchase.")
+                : Error.Custom("Intake.UnprovenPurchase", "The original stock quantity cannot be verified for this purchase.");
+        }
+
         if (line.JournalId is not { } stockEntryId)
         {
             logger.LogWarning("AmendCommittedLine failed — line {LineId} has no linked purchase lot.", lineId);
@@ -77,9 +85,34 @@ public sealed class AmendCommittedLineCommand(
             return Error.Custom("Intake.LineMissingProduct", "This line has no resolved product.");
         }
 
+        // Resolve the commercial unit before Inventory can post a correction. A measured
+        // sale may legitimately use a different unit from the counted stock.
+        Guid? livePriceId = null;
+        if (line.PriceObservationId is not null)
+        {
+            var basis = line.UnitId is { } unit && line.Quantity is { } quantity
+                ? LineCommitDecision.PriceBasis(quantity, unit, line.ReceiptWeight, line.ReceiptWeightUnitId)
+                : null;
+            if (basis is null)
+            {
+                logger.LogWarning("Unknown price basis for line {LineId}.", lineId);
+                return Error.Custom("Intake.UnprovenPriceBasis", "The unit used to price this purchase is unknown.");
+            }
+
+            livePriceId = await sessions.FindOwnedPriceAsync(line, productId.Value, basis.Value.UnitId, ct);
+            if (livePriceId is null)
+            {
+                logger.LogWarning("Cannot verify exclusive price ownership for line {LineId}.", lineId);
+                return Error.Custom("Intake.UnprovenPriceBasis", "The linked price is shared or does not match this purchase.");
+            }
+        }
+
+        // Use the same posted quantity for Inventory, Pricing and the receipt, including on retry.
+        var postedQuantity = ProductStock.PostedQuantity(correctedQuantity);
+
         // ── Amend stock (Inventory) — ADR-023 A2/A3/A4 ──────────────────────────────────────────────────
         var stockResult = await amendStock.AmendAsync(
-            productId.Value, stockEntryId, correctedQuantity, line.Id.Value, userId, ct);
+            productId.Value, stockEntryId, postedQuantity, line.Id.Value, userId, ct);
         if (stockResult.IsFailure)
         {
             logger.LogWarning(
@@ -93,9 +126,9 @@ public sealed class AmendCommittedLineCommand(
         // observation untouched. The port itself absorbs the A10 retry idempotency (chains off the true
         // live row and no-ops when it already matches) — see IntakeAmendPriceService. ────────────────────────────
         Guid? newPriceObservationId = null;
-        if (LineCommitDecision.DecidePriceAmendment(line, correctedQuantity) is AmendPriceDecision.Amend amend)
+        if (LineCommitDecision.DecidePriceAmendment(line, postedQuantity) is AmendPriceDecision.Amend amend)
         {
-            var priceResult = await amendPrice.AmendAsync(line.PriceObservationId!.Value, amend.CorrectedQuantity, userId, ct);
+            var priceResult = await amendPrice.AmendAsync(livePriceId!.Value, amend.CorrectedQuantity, userId, ct);
             if (priceResult.IsFailure)
             {
                 logger.LogWarning(
@@ -108,7 +141,7 @@ public sealed class AmendCommittedLineCommand(
 
         // ── Stamp the line's own record of the correction (A9) and save. PriceObservationId is advanced to
         // the new live row so a subsequent amendment (or a stale retry) chains off the right one. ──────────
-        var mark = line.MarkAmended(correctedQuantity, clock.UtcNow, newPriceObservationId);
+        var mark = line.MarkAmended(postedQuantity, clock.UtcNow, newPriceObservationId);
         if (mark.IsFailure)
             return mark.Error;
 
@@ -116,7 +149,7 @@ public sealed class AmendCommittedLineCommand(
 
         logger.LogInformation(
             "Line {LineId} amended to {CorrectedQuantity} (stock delta {Delta}).",
-            lineId, correctedQuantity, stockResult.Value);
+            lineId, postedQuantity, stockResult.Value);
 
         return Result.Success();
     }

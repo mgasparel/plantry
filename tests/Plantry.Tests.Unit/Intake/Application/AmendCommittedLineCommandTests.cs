@@ -78,8 +78,10 @@ public sealed class AmendCommittedLineCommandTests
         Assert.Equal(1, repo.SaveChangesCalls);
     }
 
-    [Fact]
-    public async Task Skips_The_Price_Leg_For_A_WeightPriced_Lines_EachCount_Fix_ADR_023_A8()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WeightPricedLineRequiresKnownSaleUnitAndLeavesPriceUntouched(bool resolved)
     {
         var session = ReadySession();
         var productId = Guid.CreateVersion7();
@@ -90,7 +92,7 @@ public sealed class AmendCommittedLineCommandTests
         line.Confirm(productId, null, 7m, _unitId, _locationId, null, price: 0.79m);
         var stockEntryId = Guid.CreateVersion7();
         var priceObservationId = Guid.CreateVersion7();
-        line.MarkCommitted(stockEntryId, priceObservationId);
+        line.MarkCommitted(stockEntryId, priceObservationId, receiptWeightUnitId: resolved ? Guid.CreateVersion7() : null);
         var repo = new FakeImportSessionRepository();
         repo.Sessions.Add(session);
 
@@ -98,6 +100,15 @@ public sealed class AmendCommittedLineCommandTests
         var price = new FakeAmendPricePort();
 
         var result = await Amend(line.Id.Value, 9m, repo, stock, price).ExecuteAsync();
+
+        if (!resolved)
+        {
+            Assert.Equal("Intake.UnprovenPriceBasis", result.Error.Code);
+            Assert.Empty(stock.Calls);
+            Assert.Empty(price.Calls);
+            Assert.Null(line.AmendedQuantity);
+            return;
+        }
 
         Assert.True(result.IsSuccess);
         Assert.Single(stock.Calls);   // stock still amends the each-count

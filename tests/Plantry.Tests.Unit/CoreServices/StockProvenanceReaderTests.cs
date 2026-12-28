@@ -13,7 +13,7 @@ namespace Plantry.Tests.Unit.CoreServices;
 /// <summary>
 /// L2 tests for <see cref="StockProvenanceReader"/> — receipt-intake-history.md H4: the composition
 /// join that resolves a batch of journal rows to a display chip. Covers the new-style Intake row (SourceRef
-/// = the line's own id), the legacy fallback (SourceRef null, reverse-resolved off the line's JournalId),
+/// = the line's own id), the legacy purchase with no SourceRef but a proven allocation,
 /// the Cook row (recipe name via CookEvent → Recipe), and the degrade-chip-less cases (deleted recipe,
 /// foreign-household session, unresolvable line).
 /// </summary>
@@ -37,11 +37,12 @@ public sealed class StockProvenanceReaderTests
         session.MarkReady("Costco", Clock.UtcNow, new ReceiptMetadata(PurchaseDate: new DateOnly(2026, 7, 18)));
         line.Confirm(Guid.CreateVersion7(), null, 1m, Guid.CreateVersion7(), Guid.CreateVersion7(), null, 5m);
         var journalId = Guid.NewGuid();
-        line.MarkCommitted(journalId, null);
+        line.MarkCommitted(Guid.CreateVersion7(), null);
         session.MarkCommitted(Clock.UtcNow);
 
         var sessions = new FakeImportSessionRepository();
         sessions.Sessions.Add(session);
+        sessions.MovementLineIds.Add(journalId, line.Id.Value);
 
         var chips = await Adapter(sessions, new TestCookEventRepository(), new TestRecipeRepository())
             .ResolveAsync([(journalId, StockSourceType.Intake, line.Id.Value)]);
@@ -62,11 +63,12 @@ public sealed class StockProvenanceReaderTests
         session.MarkReady(null, Clock.UtcNow); // blank merchant
         line.Confirm(Guid.CreateVersion7(), null, 1m, Guid.CreateVersion7(), Guid.CreateVersion7(), null, 5m);
         var journalId = Guid.NewGuid();
-        line.MarkCommitted(journalId, null);
+        line.MarkCommitted(Guid.CreateVersion7(), null);
         session.MarkCommitted(Clock.UtcNow);
 
         var sessions = new FakeImportSessionRepository();
         sessions.Sessions.Add(session);
+        sessions.MovementLineIds.Add(journalId, line.Id.Value);
 
         var chips = await Adapter(sessions, new TestCookEventRepository(), new TestRecipeRepository())
             .ResolveAsync([(journalId, StockSourceType.Intake, line.Id.Value)]);
@@ -74,24 +76,24 @@ public sealed class StockProvenanceReaderTests
         Assert.Contains("Unknown store", Assert.Single(chips).Value.Label);
     }
 
-    // ── Intake — legacy fallback (SourceRef null, reverse-resolved off JournalId) ───────────────────
+    // ── Intake — legacy purchase with a proven allocation ───────────────────
 
     [Fact]
-    public async Task Resolves_a_legacy_intake_row_via_the_lines_own_JournalId()
+    public async Task Resolves_a_legacy_intake_row_via_its_allocation()
     {
         var session = ImportSession.Start(HouseholdId.From(_householdId), ImportSourceType.Receipt, _userId, Clock);
         var line = session.AddLine(1, "Eggs", SuggestedConfidence.High, null);
         session.MarkReady("Loblaws", Clock.UtcNow);
         line.Confirm(Guid.CreateVersion7(), null, 1m, Guid.CreateVersion7(), Guid.CreateVersion7(), null, 4m);
         var journalId = Guid.NewGuid();
-        line.MarkCommitted(journalId, null); // pre-H1 semantics: journal's own SourceRef would have been null
+        line.MarkCommitted(Guid.CreateVersion7(), null); // pre-H1 semantics: journal's own SourceRef would have been null
         session.MarkCommitted(Clock.UtcNow);
 
         var sessions = new FakeImportSessionRepository();
         sessions.Sessions.Add(session);
+        sessions.MovementLineIds.Add(journalId, line.Id.Value);
 
-        // SourceRef is null (as a pre-H1 journal row would be) — resolution falls back to matching the
-        // journal row's own id against the line's JournalId column.
+        // The purchase link survives even when the action reference is missing.
         var chips = await Adapter(sessions, new TestCookEventRepository(), new TestRecipeRepository())
             .ResolveAsync([(journalId, StockSourceType.Intake, null)]);
 
@@ -156,11 +158,12 @@ public sealed class StockProvenanceReaderTests
         session.MarkReady("Costco", Clock.UtcNow);
         line.Confirm(Guid.CreateVersion7(), null, 1m, Guid.CreateVersion7(), Guid.CreateVersion7(), null, 5m);
         var journalId = Guid.NewGuid();
-        line.MarkCommitted(journalId, null);
+        line.MarkCommitted(Guid.CreateVersion7(), null);
         session.MarkCommitted(Clock.UtcNow);
 
         var sessions = new FakeImportSessionRepository();
         sessions.Sessions.Add(session);
+        sessions.MovementLineIds.Add(journalId, line.Id.Value);
 
         // Reading as _householdId (a different household than the session's owner).
         var chips = await Adapter(sessions, new TestCookEventRepository(), new TestRecipeRepository())

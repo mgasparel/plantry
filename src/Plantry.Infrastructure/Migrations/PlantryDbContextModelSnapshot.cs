@@ -405,8 +405,8 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("amended_at");
 
                     b.Property<decimal?>("AmendedQuantity")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
                         .HasColumnName("amended_quantity");
 
                     b.Property<int?>("ApprovedPerCase")
@@ -511,8 +511,8 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("product_id");
 
                     b.Property<decimal?>("Quantity")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
                         .HasColumnName("quantity");
 
                     b.Property<bool?>("QuantityEntered")
@@ -561,6 +561,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<string>("StockRestriction")
+                        .HasColumnType("text")
+                        .HasColumnName("stock_restriction");
+
                     b.Property<bool?>("StoreItemApproved")
                         .HasColumnType("boolean")
                         .HasColumnName("store_item_approved");
@@ -604,6 +608,9 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("unit_id");
 
                     b.HasKey("Id");
+
+                    b.HasAlternateKey("HouseholdId", "Id")
+                        .HasName("uq_import_line_household_line");
 
                     b.HasIndex("SessionId")
                         .HasDatabaseName("ix_import_line_session");
@@ -720,6 +727,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("receipt_number");
 
+                    b.Property<bool>("RequiresPurchaseReview")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_purchase_review");
+
                     b.Property<Guid?>("ReviewToken")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid")
@@ -779,6 +790,65 @@ namespace Plantry.Infrastructure.Migrations
                         .HasDatabaseName("ix_import_session_household");
 
                     b.ToTable("import_session", "intake");
+                });
+
+            modelBuilder.Entity("Plantry.Intake.Domain.PurchaseAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_id");
+
+                    b.Property<string>("AcquisitionCondition")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("acquisition_condition");
+
+                    b.Property<Guid>("DestinationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("destination_id");
+
+                    b.Property<string>("ExpiryBasis")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("expiry_basis");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiry_date");
+
+                    b.Property<int?>("ExpiryDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("expiry_days");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("household_id");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("line_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("HouseholdId", "ProductId", "Id")
+                        .HasName("uq_allocation_household_product_id");
+
+                    b.HasIndex("HouseholdId", "LineId");
+
+                    b.ToTable("purchase_allocation", "intake");
                 });
 
             modelBuilder.Entity("Plantry.Intake.Domain.StagedProduct", b =>
@@ -1143,8 +1213,8 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("product_id");
 
                     b.Property<decimal>("Quantity")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
                         .HasColumnName("quantity");
 
                     b.Property<Guid?>("SkuId")
@@ -1572,23 +1642,11 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
                     b.HasKey("HouseholdId", "ProductId");
 
-                    b.ToTable("product_stock", "inventory");
+                    b.ToTable((string)null);
+
+                    b.ToSqlQuery("SELECT DISTINCT household_id, product_id FROM inventory.lot");
                 });
 
             modelBuilder.Entity("Plantry.Pantry.Domain.StockEntry", b =>
@@ -1596,6 +1654,15 @@ namespace Plantry.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("entry_id");
+
+                    b.Property<string>("AcquisitionCondition")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("acquisition_condition");
+
+                    b.Property<DateOnly?>("BaseExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("base_expiry_date");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1605,9 +1672,18 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("depleted_at");
 
+                    b.Property<string>("ExpiryBasis")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("expiry_basis");
+
                     b.Property<DateOnly?>("ExpiryDate")
                         .HasColumnType("date")
                         .HasColumnName("expiry_date");
+
+                    b.Property<int?>("ExpiryDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("expiry_days");
 
                     b.Property<DateTimeOffset?>("FrozenAt")
                         .HasColumnType("timestamp with time zone")
@@ -1625,6 +1701,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("location_id");
 
+                    b.Property<DateOnly?>("OpeningLimit")
+                        .HasColumnType("date")
+                        .HasColumnName("opening_limit");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
@@ -1634,8 +1714,8 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("purchased_at");
 
                     b.Property<decimal>("Quantity")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
                         .HasColumnName("quantity");
 
                     b.Property<Guid?>("SkuId")
@@ -1654,7 +1734,16 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
+
+                    b.HasAlternateKey("HouseholdId", "ProductId", "Id")
+                        .HasName("uq_lot_household_product_entry");
 
                     b.HasIndex("HouseholdId", "LocationId", "ProductId")
                         .HasDatabaseName("ix_stock_entry_by_location")
@@ -1663,7 +1752,7 @@ namespace Plantry.Infrastructure.Migrations
                     b.HasIndex("HouseholdId", "ProductId", "ExpiryDate", "CreatedAt")
                         .HasDatabaseName("ix_stock_entry_fefo");
 
-                    b.ToTable("stock_entry", "inventory");
+                    b.ToTable("lot", "inventory");
                 });
 
             modelBuilder.Entity("Plantry.Pantry.Domain.StockJournalEntry", b =>
@@ -1671,11 +1760,6 @@ namespace Plantry.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("journal_id");
-
-                    b.Property<decimal>("Delta")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
-                        .HasColumnName("delta");
 
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid")
@@ -1688,12 +1772,6 @@ namespace Plantry.Infrastructure.Migrations
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("reason");
 
                     b.Property<Guid?>("SourceLineRef")
                         .HasColumnType("uuid")
@@ -1712,13 +1790,14 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("entry_id");
 
-                    b.Property<Guid>("UnitId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("unit_id");
-
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
+
+                    b.Property<string>("kind")
+                        .IsRequired()
+                        .HasMaxLength(21)
+                        .HasColumnType("character varying(21)");
 
                     b.HasKey("Id");
 
@@ -1728,10 +1807,16 @@ namespace Plantry.Infrastructure.Migrations
 
                     b.HasIndex("HouseholdId", "ProductId");
 
+                    b.HasIndex("HouseholdId", "ProductId", "StockEntryId");
+
                     b.HasIndex("HouseholdId", "SourceRef", "SourceLineRef")
                         .HasDatabaseName("ix_stock_journal_idempotency");
 
                     b.ToTable("stock_journal_entry", "inventory");
+
+                    b.HasDiscriminator<string>("kind").HasValue("StockJournalEntry");
+
+                    b.UseTphMappingStrategy();
                 });
 
             modelBuilder.Entity("Plantry.Pantry.Domain.Store", b =>
@@ -2320,13 +2405,13 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("product_id");
 
                     b.Property<decimal>("Quantity")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
                         .HasColumnName("quantity");
 
                     b.Property<decimal>("Shortfall")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
                         .HasColumnName("shortfall");
 
                     b.Property<Guid?>("SourceRecipeId")
@@ -2416,8 +2501,8 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnName("product_id");
 
                     b.Property<decimal>("Quantity")
-                        .HasPrecision(12, 3)
-                        .HasColumnType("numeric(12,3)")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
                         .HasColumnName("quantity");
 
                     b.Property<string>("Status")
@@ -2796,6 +2881,72 @@ namespace Plantry.Infrastructure.Migrations
                     b.ToTable("tag", "recipes");
                 });
 
+            modelBuilder.Entity("Plantry.Pantry.Domain.LotLifecycleChange", b =>
+                {
+                    b.HasBaseType("Plantry.Pantry.Domain.StockJournalEntry");
+
+                    b.Property<string>("LifecycleAction")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("lifecycle_action");
+
+                    b.Property<DateOnly?>("PreviousExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("previous_expiry_date");
+
+                    b.Property<DateOnly?>("ResultingExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("resulting_expiry_date");
+
+                    b.HasDiscriminator().HasValue("Lifecycle");
+                });
+
+            modelBuilder.Entity("Plantry.Pantry.Domain.StockMovement", b =>
+                {
+                    b.HasBaseType("Plantry.Pantry.Domain.StockJournalEntry");
+
+                    b.Property<decimal>("Delta")
+                        .HasPrecision(15, 6)
+                        .HasColumnType("numeric(15,6)")
+                        .HasColumnName("delta");
+
+                    b.Property<Guid?>("PurchaseAllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("reason");
+
+                    b.Property<bool?>("RequestCovered")
+                        .HasColumnType("boolean")
+                        .HasColumnName("request_covered");
+
+                    b.Property<Guid?>("ReversesJournalEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reverses_journal_id");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.HasIndex("PurchaseAllocationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_movement_allocation")
+                        .HasFilter("allocation_id IS NOT NULL");
+
+                    b.HasIndex("ReversesJournalEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_movement_reversal")
+                        .HasFilter("reverses_journal_id IS NOT NULL");
+
+                    b.HasIndex("HouseholdId", "ProductId", "PurchaseAllocationId");
+
+                    b.HasDiscriminator().HasValue("Movement");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -2873,6 +3024,17 @@ namespace Plantry.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Plantry.Intake.Domain.PurchaseAllocation", b =>
+                {
+                    b.HasOne("Plantry.Intake.Domain.ImportLine", null)
+                        .WithMany("Allocations")
+                        .HasForeignKey("HouseholdId", "LineId")
+                        .HasPrincipalKey("HouseholdId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_allocation_line");
+                });
+
             modelBuilder.Entity("Plantry.Intake.Domain.StagedProduct", b =>
                 {
                     b.HasOne("Plantry.Intake.Domain.ImportSession", null)
@@ -2919,7 +3081,7 @@ namespace Plantry.Infrastructure.Migrations
                     b.HasOne("Plantry.Pantry.Domain.ProductStock", null)
                         .WithMany("Entries")
                         .HasForeignKey("HouseholdId", "ProductId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
@@ -2927,15 +3089,11 @@ namespace Plantry.Infrastructure.Migrations
                 {
                     b.HasOne("Plantry.Pantry.Domain.StockEntry", null)
                         .WithMany()
-                        .HasForeignKey("StockEntryId")
+                        .HasForeignKey("HouseholdId", "ProductId", "StockEntryId")
+                        .HasPrincipalKey("HouseholdId", "ProductId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("Plantry.Pantry.Domain.ProductStock", null)
-                        .WithMany("Journal")
-                        .HasForeignKey("HouseholdId", "ProductId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("fk_journal_lot");
                 });
 
             modelBuilder.Entity("Plantry.Planning.Domain.HouseholdPlanningSettings", b =>
@@ -3160,6 +3318,27 @@ namespace Plantry.Infrastructure.Migrations
                         .HasForeignKey("RecipeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Plantry.Pantry.Domain.StockMovement", b =>
+                {
+                    b.HasOne("Plantry.Pantry.Domain.ProductStock", null)
+                        .WithMany("Journal")
+                        .HasForeignKey("HouseholdId", "ProductId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Plantry.Intake.Domain.PurchaseAllocation", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId", "ProductId", "PurchaseAllocationId")
+                        .HasPrincipalKey("HouseholdId", "ProductId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_movement_allocation");
+                });
+
+            modelBuilder.Entity("Plantry.Intake.Domain.ImportLine", b =>
+                {
+                    b.Navigation("Allocations");
                 });
 
             modelBuilder.Entity("Plantry.Intake.Domain.ImportSession", b =>

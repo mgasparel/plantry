@@ -59,7 +59,7 @@ public sealed class ArchivedProductVisibilityTests(PostgresFixture db) : IAsyncL
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(250m, _unitId, _locationId, _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -79,7 +79,7 @@ public sealed class ArchivedProductVisibilityTests(PostgresFixture db) : IAsyncL
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(250m, _unitId, _locationId, _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -99,7 +99,7 @@ public sealed class ArchivedProductVisibilityTests(PostgresFixture db) : IAsyncL
         {
             var stock = InventoryProductStock.Start(_household, orphanProductId, Clock);
             stock.AddStock(10m, _unitId, _locationId, _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 

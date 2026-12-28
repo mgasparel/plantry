@@ -1,3 +1,4 @@
+using Plantry.Pantry.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
 
@@ -156,6 +157,20 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     public LineStatus Status { get; private set; }
 
+    private readonly List<PurchaseAllocation> _allocations = [];
+    public IReadOnlyList<PurchaseAllocation> Allocations => _allocations.AsReadOnly();
+    public StockAmendmentRestriction? StockRestriction { get; private set; }
+
+    internal PurchaseAllocation PrepareAllocation(Guid productId)
+    {
+        if (Status != LineStatus.Confirmed || _allocations.Count != 0)
+            throw new InvalidOperationException("A confirmed line can prepare its purchase only once.");
+
+        var allocation = new PurchaseAllocation(this, productId);
+        _allocations.Add(allocation);
+        return allocation;
+    }
+
     // Linkage written by CommitSessionCommand
     public Guid? JournalId { get; private set; }
     public Guid? PriceObservationId { get; private set; }
@@ -270,6 +285,10 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status == LineStatus.Committed)
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
 
+        quantity = ProductStock.PostedQuantity(quantity);
+        if (quantity <= 0m)
+            return Error.Custom("Intake.InvalidQuantity", "Quantity must be greater than zero.");
+
         if (format?.UnitsPerCase is <= 0)
             return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
 
@@ -337,6 +356,10 @@ public sealed class ImportLine : Entity<ImportLineId>
             return Error.Custom("Intake.LineAlreadyCommitted", "Cannot re-confirm an already committed line.");
         if (string.IsNullOrWhiteSpace(newProductName))
             return Error.Custom("Intake.MissingProductName", "A new product needs a name.");
+
+        quantity = ProductStock.PostedQuantity(quantity);
+        if (quantity <= 0m)
+            return Error.Custom("Intake.InvalidQuantity", "Quantity must be greater than zero.");
 
         if (format?.UnitsPerCase is <= 0)
             return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");

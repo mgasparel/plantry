@@ -55,7 +55,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
             stock.AddStock(500m, _unitId, _locA, _userId, SystemClock.Instance); // second lot — stays active
             // Consuming exactly 200m depletes the first lot only (FEFO takes from earliest-created first).
             stock.Consume(200m, _unitId, StockReason.Consumed, new IdentityConverter(), _userId, SystemClock.Instance);
-            await seedDb.ProductStocks.AddAsync(stock);
+            seedDb.AddStock(stock);
             await seedDb.SaveChangesAsync();
         }
 
@@ -65,7 +65,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT COUNT(*) FROM inventory.stock_entry
+            SELECT COUNT(*) FROM inventory.lot
             WHERE household_id = @hid
               AND location_id   = @loc
               AND product_id    = @pid
@@ -89,7 +89,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
             var stock = ProductStock.Start(_household, _productA, SystemClock.Instance);
             stock.AddStock(300m, _unitId, _locA, _userId, SystemClock.Instance);
             stock.AddStock(200m, _unitId, _locA, _userId, SystemClock.Instance);
-            await seedDb.ProductStocks.AddAsync(stock);
+            seedDb.AddStock(stock);
             await seedDb.SaveChangesAsync();
         }
 
@@ -113,7 +113,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
             var stock = ProductStock.Start(_household, _productA, SystemClock.Instance);
             stock.AddStock(100m, _unitId, _locA, _userId, SystemClock.Instance);
             stock.AddStock(200m, _unitId, _locB, _userId, SystemClock.Instance);
-            await seedDb.ProductStocks.AddAsync(stock);
+            seedDb.AddStock(stock);
             await seedDb.SaveChangesAsync();
         }
 
@@ -139,7 +139,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
         {
             var stockA = ProductStock.Start(_household, _productA, SystemClock.Instance);
             stockA.AddStock(100m, _unitId, _locA, _userId, SystemClock.Instance);
-            await seedA.ProductStocks.AddAsync(stockA);
+            seedA.AddStock(stockA);
             await seedA.SaveChangesAsync();
         }
 
@@ -147,7 +147,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
         {
             var stockB = ProductStock.Start(householdB, _productB, SystemClock.Instance);
             stockB.AddStock(999m, _unitId, _locA, _userId, SystemClock.Instance);
-            await seedB.ProductStocks.AddAsync(stockB);
+            seedB.AddStock(stockB);
             await seedB.SaveChangesAsync();
         }
 
@@ -170,7 +170,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
         {
             var stockA = ProductStock.Start(_household, _productA, SystemClock.Instance);
             stockA.AddStock(100m, _unitId, _locA, _userId, SystemClock.Instance);
-            await seedA.ProductStocks.AddAsync(stockA);
+            seedA.AddStock(stockA);
             await seedA.SaveChangesAsync();
         }
 
@@ -178,7 +178,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
         {
             var stockB = ProductStock.Start(householdB, _productB, SystemClock.Instance);
             stockB.AddStock(999m, _unitId, _locA, _userId, SystemClock.Instance);
-            await seedB.ProductStocks.AddAsync(stockB);
+            seedB.AddStock(stockB);
             await seedB.SaveChangesAsync();
         }
 
@@ -194,7 +194,7 @@ public sealed class TakeStockIndexTests(PostgresFixture db) : IAsyncLifetime
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT household_id FROM inventory.stock_entry
+            SELECT household_id FROM inventory.lot
             WHERE location_id = @loc AND depleted_at IS NULL
             """;
         cmd.Parameters.AddWithValue("loc", _locA);

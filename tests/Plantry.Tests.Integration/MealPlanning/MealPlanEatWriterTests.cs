@@ -30,7 +30,7 @@ namespace Plantry.Tests.Integration.MealPlanning;
 [Collection(nameof(PostgresCollection))]
 public sealed class MealPlanEatWriterTests(PostgresFixture db) : IAsyncLifetime
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new FixedClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private HouseholdId _household;
     private readonly Guid _userId = Guid.CreateVersion7();
     private Guid _productId;
@@ -234,16 +234,28 @@ public sealed class MealPlanEatWriterTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, productId, Clock);
             stock.AddStock(lotQuantity, lotUnit.Id.Value, locationId, _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
         var plannedDishId = Guid.CreateVersion7();
         var adapter = BuildAdapter();
 
+        if (!defaultUnitIsLarger)
+        {
+            // 0.0004 g is below the posting precision of a kilogram lot.
+            Assert.False(await adapter.EatAsync(plannedDishId, productId, 0.0004m, gram.Id.Value, _userId));
+            var unchanged = await LoadStockDirectAsync(productId);
+            var lot = Assert.Single(unchanged.Entries);
+            Assert.Equal(lotQuantity, lot.Quantity);
+            Assert.False(lot.IsOpen);
+            Assert.Empty(EatRows(unchanged));
+            Assert.Single(unchanged.Journal);
+        }
+
         // Eat 2000 g worth, expressed in the product's DEFAULT unit (2 kg or 2000 g).
         var eatQuantity = defaultUnitIsLarger ? 2m : 2000m;
-        await adapter.EatAsync(plannedDishId, productId, eatQuantity, defaultUnit.Id.Value, _userId);
+        Assert.True(await adapter.EatAsync(plannedDishId, productId, eatQuantity, defaultUnit.Id.Value, _userId));
 
         var loaded = await LoadStockDirectAsync(productId);
         var eatRow = Assert.Single(EatRows(loaded));
@@ -350,7 +362,7 @@ public sealed class MealPlanEatWriterTests(PostgresFixture db) : IAsyncLifetime
     // ── Helpers ────────────────────────────────────────────────────────────────
 
     /// <summary>Journal rows written by the Eat/Undo write path itself — excludes the seed AddStock's own Manual-sourced row.</summary>
-    private static List<StockJournalEntry> EatRows(InventoryProductStock stock) =>
+    private static List<StockMovement> EatRows(InventoryProductStock stock) =>
         stock.Journal.Where(j => j.SourceType == StockSourceType.Eat).ToList();
 
     private async Task SeedStockAsync(decimal quantity)
@@ -358,7 +370,7 @@ public sealed class MealPlanEatWriterTests(PostgresFixture db) : IAsyncLifetime
         await using var invDb = NewInventoryDb();
         var stock = InventoryProductStock.Start(_household, _productId, Clock);
         stock.AddStock(quantity, _unitId, _locationId, _userId, Clock);
-        await invDb.ProductStocks.AddAsync(stock);
+        invDb.AddStock(stock);
         await invDb.SaveChangesAsync();
     }
 

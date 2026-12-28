@@ -66,7 +66,7 @@ public sealed class InventoryConsumerTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(500m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -110,7 +110,7 @@ public sealed class InventoryConsumerTests(PostgresFixture db) : IAsyncLifetime
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(100m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock, expiryDate: laterExpiry);
             stock.AddStock(100m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock, expiryDate: soonExpiry);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -151,7 +151,7 @@ public sealed class InventoryConsumerTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(100m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 
@@ -208,7 +208,7 @@ public sealed class InventoryConsumerTests(PostgresFixture db) : IAsyncLifetime
         {
             var stock = InventoryProductStock.Start(_household, _productId, Clock);
             stock.AddStock(500m, _unitId, locationId: Guid.CreateVersion7(), _userId, Clock);
-            await invDb.ProductStocks.AddAsync(stock);
+            invDb.AddStock(stock);
             await invDb.SaveChangesAsync();
         }
 

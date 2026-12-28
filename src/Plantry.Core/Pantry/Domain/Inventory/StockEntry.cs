@@ -3,6 +3,9 @@ using Plantry.SharedKernel.Domain;
 
 namespace Plantry.Pantry.Domain;
 
+public enum ExpiryBasis { Unknown, Explicit, Purchase, Frozen, Thawed, Never }
+public enum AcquisitionCondition { Unknown, Frozen, Unfrozen }
+
 /// <summary>
 /// A single lot of stock — the child of <see cref="ProductStock"/> (inventory.md). Carries the
 /// remaining <see cref="Quantity"/> in <see cref="UnitId"/>, its <see cref="LocationId"/>, and the
@@ -22,6 +25,11 @@ public sealed class StockEntry : Entity<StockEntryId>
     public decimal Quantity { get; private set; }
     public Guid UnitId { get; private set; }
     public Guid LocationId { get; private set; }
+    public DateOnly? BaseExpiryDate { get; private set; }
+    public ExpiryBasis ExpiryBasis { get; private set; }
+    public int? ExpiryDays { get; private set; }
+    public DateOnly? OpeningLimit { get; private set; }
+    public AcquisitionCondition AcquisitionCondition { get; private set; }
     public DateOnly? ExpiryDate { get; private set; }
     public bool IsOpen { get; private set; }
     public DateTimeOffset? FrozenAt { get; private set; }
@@ -44,7 +52,8 @@ public sealed class StockEntry : Entity<StockEntryId>
         Quantity = quantity;
         UnitId = unitId;
         LocationId = locationId;
-        ExpiryDate = expiryDate;
+        BaseExpiryDate = expiryDate;
+        RecalculateExpiry();
         PurchasedAt = purchasedAt;
         CreatedAt = now;
         UpdatedAt = now;
@@ -98,14 +107,18 @@ public sealed class StockEntry : Entity<StockEntryId>
     }
 
     /// <summary>
-    /// Flips the lot open and applies <paramref name="expiryDate"/> — the already-clamped value
-    /// <see cref="ProductStock.MarkOpened"/> (or the auto-open step of <see cref="ProductStock.Consume"/>,
-    /// plantry-1le6 rule 5) computed. Called only by the root, keeping the aggregate boundary intact.
+    /// Records the opening limit even when the base date wins.
     /// </summary>
-    internal void MarkOpen(DateOnly? expiryDate, IClock clock)
+    private void RecalculateExpiry() =>
+        ExpiryDate = OpeningLimit is { } limit && (BaseExpiryDate is null || limit < BaseExpiryDate)
+            ? limit
+            : BaseExpiryDate;
+
+    internal void MarkOpen(DateOnly? openingLimit, IClock clock)
     {
         IsOpen = true;
-        ExpiryDate = expiryDate;
+        OpeningLimit = openingLimit;
+        RecalculateExpiry();
         UpdatedAt = clock.UtcNow;
     }
 
@@ -116,6 +129,15 @@ public sealed class StockEntry : Entity<StockEntryId>
     internal void UnmarkOpen(IClock clock)
     {
         IsOpen = false;
+        // The existing correction keeps the displayed date.
+        if (OpeningLimit is not null && ExpiryDate != BaseExpiryDate)
+        {
+            BaseExpiryDate = ExpiryDate;
+            ExpiryBasis = ExpiryBasis.Unknown;
+            ExpiryDays = null;
+        }
+        OpeningLimit = null;
+        RecalculateExpiry();
         UpdatedAt = clock.UtcNow;
     }
 
@@ -127,7 +149,11 @@ public sealed class StockEntry : Entity<StockEntryId>
     /// </summary>
     internal void SetExpiry(DateOnly? expiryDate, IClock clock)
     {
-        ExpiryDate = expiryDate;
+        BaseExpiryDate = expiryDate;
+        ExpiryBasis = expiryDate is null ? ExpiryBasis.Unknown : ExpiryBasis.Explicit;
+        ExpiryDays = null;
+        OpeningLimit = null;
+        RecalculateExpiry();
         UpdatedAt = clock.UtcNow;
     }
 
@@ -140,10 +166,18 @@ public sealed class StockEntry : Entity<StockEntryId>
     /// without touching <see cref="ThawedAt"/>, and vice versa for <see cref="TransferKind.Thaw"/>; a
     /// plain <see cref="TransferKind.Move"/> touches neither. Called only by the root.
     /// </summary>
-    internal void MoveTo(Guid locationId, DateOnly? expiryDate, TransferKind kind, DateTimeOffset now)
+    internal void MoveTo(Guid locationId, DateOnly? expiryDate, TransferKind kind, DateTimeOffset now, ExpiryTransitionPolicy? policy)
     {
         LocationId = locationId;
-        ExpiryDate = expiryDate;
+        if (policy is not null)
+        {
+            BaseExpiryDate = expiryDate;
+            OpeningLimit = null;
+            ExpiryDays = (policy as ExpiryTransitionPolicy.Days)?.Value;
+            ExpiryBasis = policy is ExpiryTransitionPolicy.Never ? ExpiryBasis.Never
+                : kind == TransferKind.Freeze ? ExpiryBasis.Frozen : ExpiryBasis.Thawed;
+            RecalculateExpiry();
+        }
         if (kind == TransferKind.Freeze) FrozenAt = now;
         else if (kind == TransferKind.Thaw) ThawedAt = now;
         UpdatedAt = now;
@@ -169,33 +203,26 @@ public sealed class StockEntry : Entity<StockEntryId>
     }
 
     /// <summary>
-    /// Creates the new lot a partial transfer's moved portion becomes (plantry-6owm rule 1) —
-    /// inherits <paramref name="source"/>'s household/product/sku/unit/PurchasedAt, lands at
-    /// <paramref name="destinationLocationId"/> with the already-recomputed <paramref name="expiryDate"/>,
-    /// and sets FrozenAt/ThawedAt/IsOpen per <paramref name="kind"/>: <see cref="TransferKind.Freeze"/>
-    /// and <see cref="TransferKind.Thaw"/> are state transitions, so the new lot starts with neither
-    /// FrozenAt/ThawedAt set (mirroring <see cref="MoveTo"/>) and picks up only the one this transfer's
-    /// kind implies, with IsOpen left at its default false. <see cref="TransferKind.Move"/> is NOT a
-    /// state transition — the moved portion is the same physical stuff as the remainder — so it instead
-    /// inherits the source lot's FrozenAt, ThawedAt, AND IsOpen verbatim (plantry-xw4m). Called only by
-    /// the root, keeping the aggregate boundary intact.
+    /// A split preserves the source opening state and applies the same transition as a whole move.
     /// </summary>
     internal static StockEntry CreateSplit(
         StockEntry source, decimal quantity, Guid destinationLocationId, DateOnly? expiryDate,
-        TransferKind kind, DateTimeOffset now)
+        TransferKind kind, DateTimeOffset now, ExpiryTransitionPolicy? policy)
     {
         var entry = new StockEntry(
             source.HouseholdId, source.ProductId, source.SkuId, quantity, source.UnitId,
-            destinationLocationId, expiryDate, source.PurchasedAt, now);
-        if (kind == TransferKind.Freeze) entry.FrozenAt = now;
-        else if (kind == TransferKind.Thaw) entry.ThawedAt = now;
-        else if (kind == TransferKind.Move)
+            destinationLocationId, source.BaseExpiryDate, source.PurchasedAt, now)
         {
-            // Move is not a transition — the moved portion carries the source lot's provenance.
-            entry.FrozenAt = source.FrozenAt;
-            entry.ThawedAt = source.ThawedAt;
-            entry.IsOpen = source.IsOpen;
-        }
+            ExpiryBasis = source.ExpiryBasis,
+            ExpiryDays = source.ExpiryDays,
+            OpeningLimit = source.OpeningLimit,
+            AcquisitionCondition = source.AcquisitionCondition,
+            IsOpen = source.IsOpen,
+            FrozenAt = kind == TransferKind.Move ? source.FrozenAt : null,
+            ThawedAt = kind == TransferKind.Move ? source.ThawedAt : null,
+        };
+        entry.RecalculateExpiry();
+        entry.MoveTo(destinationLocationId, expiryDate, kind, now, policy);
         return entry;
     }
 }

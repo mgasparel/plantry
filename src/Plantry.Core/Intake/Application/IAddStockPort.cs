@@ -17,5 +17,5 @@ public interface IAddStockPort
         DateOnly? purchasedAt,
         Guid userId,
         Guid? sourceRef = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default, Guid? purchaseAllocationId = null);
 }

@@ -22,7 +22,7 @@ namespace Plantry.Tests.Unit.Inventory.Application;
 /// </summary>
 public sealed class SaveLotAdjustmentsCommandTests
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new FixedClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly Guid _household = Guid.NewGuid();
     private readonly Guid _productId = Guid.CreateVersion7();
     private readonly Guid _locationId = Guid.CreateVersion7();
@@ -199,6 +199,17 @@ public sealed class SaveLotAdjustmentsCommandTests
         Assert.Single(result.Value.Results);
         Assert.False(result.Value.Results[0].IsSuccess);
         Assert.Equal("Inventory.InvalidLotAmount", result.Value.Results[0].FailureReason?.Code);
+    }
+
+    [Fact]
+    public async Task FoundStockBelowPostingPrecisionReturnsValidationWithoutAddingStock()
+    {
+        var (stocks, _) = StocksWithLot(1m);
+        var result = await Command(stocks, [new LotAdjustItem(null, 0.0000004m, _unitId)]).ExecuteAsync();
+
+        Assert.Equal("Inventory.InvalidLotAmount", Assert.Single(result.Value.Results).FailureReason?.Code);
+        Assert.Equal(1m, Assert.Single(stocks.Items.Single().Entries).Quantity);
+        Assert.Single(stocks.Items.Single().Journal);
     }
 
     [Fact(DisplayName = "FoundStock: zero amount returns an error result")]

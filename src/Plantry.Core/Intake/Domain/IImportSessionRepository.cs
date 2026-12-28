@@ -2,21 +2,11 @@ using Plantry.SharedKernel;
 
 namespace Plantry.Intake.Domain;
 
-/// <summary>
-/// Lean projection of one <see cref="ImportLine"/> for provenance-chip resolution (receipt-intake-history.md
-/// H2/H4) — just enough to build the chip label/href without loading the full session/line aggregates.
-/// </summary>
-/// <param name="ImportLineId">The line's own id — the new-style (post-H1) correlation key and the deep-link anchor.</param>
-/// <param name="SessionId">The owning session's id — the chip's link target.</param>
-/// <param name="JournalId">The line's own <c>JournalId</c> column (the value stamped by <c>MarkCommitted</c>) — the
-/// legacy (pre-H1) correlation key: a journal row with a null <c>SourceRef</c> is matched by this value instead.</param>
-/// <param name="MerchantText">The owning session's merchant name, or null (renders as "Unknown store").</param>
-/// <param name="PurchaseDate">The owning session's (possibly user-corrected) purchase date, or null.</param>
-/// <param name="SessionCreatedAt">The owning session's creation time — the display-date fallback when <see cref="PurchaseDate"/> is null.</param>
+/// <summary>History chip for a movement with a proven receipt line.</summary>
 public sealed record ImportLineProvenanceRow(
     Guid ImportLineId,
     Guid SessionId,
-    Guid JournalId,
+    Guid MovementId,
     string? MerchantText,
     DateOnly? PurchaseDate,
     DateTimeOffset SessionCreatedAt);
@@ -98,18 +88,10 @@ public interface IImportSessionRepository
         int take,
         CancellationToken ct = default);
 
-    /// <summary>
-    /// Batch-resolves <see cref="ImportLineProvenanceRow"/> projections for provenance-chip resolution
-    /// (receipt-intake-history.md H2/H4): lines whose own id is in <paramref name="lineIds"/> (the new-style,
-    /// post-H1 correlation — a journal row's <c>SourceRef</c> IS the line's id) unioned with lines whose own
-    /// <c>JournalId</c> column is in <paramref name="legacyJournalIds"/> (the H2 legacy fallback for a
-    /// pre-H1 row whose journal <c>SourceRef</c> is null — reverse-resolved off the line's own committed
-    /// <c>JournalId</c>). Household-scoped; either list may be empty.
-    /// </summary>
+    /// <summary>Resolve purchase movements through allocations and other Intake actions through their source references.</summary>
     Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
         HouseholdId householdId,
-        IReadOnlyCollection<Guid> lineIds,
-        IReadOnlyCollection<Guid> legacyJournalIds,
+        IReadOnlyCollection<Guid> movementIds,
         CancellationToken ct = default);
 
     /// <summary>
@@ -120,6 +102,10 @@ public interface IImportSessionRepository
     /// that mutates it (e.g. <see cref="ImportLine.MarkAmended"/>) can save through this repository.
     /// </summary>
     Task<ImportLine?> FindLineAsync(HouseholdId householdId, ImportLineId lineId, CancellationToken ct = default);
+
+    /// <summary>Resolve a live, exclusive receipt price after checking every linked observation.</summary>
+    Task<Guid?> FindOwnedPriceAsync(ImportLine line, Guid productId, Guid saleUnitId, CancellationToken ct) =>
+        Task.FromResult<Guid?>(null);
 
     /// <summary>
     /// Reverse-lookup read for the web layer (ADR-023 §6, ADR-021 cross-schema read model): resolves the

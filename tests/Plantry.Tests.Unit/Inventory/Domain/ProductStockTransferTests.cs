@@ -30,6 +30,27 @@ public sealed class ProductStockTransferTests
     private static ExpiryTransitionPolicy Days(int value) => new ExpiryTransitionPolicy.Days(value);
     private static ExpiryTransitionPolicy Never() => new ExpiryTransitionPolicy.Never();
 
+    [Fact]
+    public void PartialFreezeRetainsOpeningAndReplacesOnlyMovedExpiryInputs()
+    {
+        var stock = NewStock(out var clock);
+        var source = stock.AddStock(5m, Unit, Fridge, User, clock, expiryDate: Day(5));
+        stock.MarkOpened(source.Id, 10, clock);
+        Assert.Equal(Day(10), source.OpeningLimit);
+        Assert.Equal(Day(5), source.ExpiryDate);
+
+        stock.Transfer(source.Id, Freezer, false, true, 2m, clock, Days(90), Days(2));
+
+        var moved = stock.Entries.Single(l => l.Id != source.Id);
+        Assert.True(moved.IsOpen);
+        Assert.Equal(ExpiryBasis.Frozen, moved.ExpiryBasis);
+        Assert.Equal(90, moved.ExpiryDays);
+        Assert.Null(moved.OpeningLimit);
+        Assert.Equal(Day(90), moved.ExpiryDate);
+        Assert.Equal(Day(10), source.OpeningLimit);
+        Assert.Equal(Day(5), source.BaseExpiryDate);
+    }
+
     // ── Full-lot freeze / thaw ───────────────────────────────────────────────────
 
     [Fact(DisplayName = "Full-lot freeze moves the lot, sets FrozenAt, and replaces the expiry outright (may extend)")]

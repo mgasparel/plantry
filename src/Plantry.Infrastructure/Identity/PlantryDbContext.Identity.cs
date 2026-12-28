@@ -94,7 +94,7 @@ public sealed partial class PlantryDbContext
             b.Property(i => i.AcceptedByUserId).HasColumnName("accepted_by_user_id");
 
             // Single-use backstop (plantry-bmfg): Postgres' xmin system column as an optimistic-concurrency
-            // token, mirroring inventory.product_stock. No stored column, no migration, no app-side
+            // token, mirroring inventory.lot. No stored column, no migration, no app-side
             // increment — Npgsql maps this uint shadow property to the system column and composes it into
             // the concurrency-guarded UPDATE. Two concurrent accepts of the same token both read the same
             // xmin; the winner's commit bumps it, so the loser's UPDATE (…WHERE xmin = old) matches zero

@@ -43,11 +43,11 @@ public sealed class PantryBaselineSchemaConstraintTests(PostgresFixture db) : IA
             "FK_product_skus_products_household_id_product_id", "catalog.product_skus", "f",
             new[] { "household_id", "product_id" }, "c",
         },
-        new object[] { "uq_stock_entry_household_entry", "inventory.stock_entry", "u", new[] { "household_id", "entry_id" }, null! },
+        new object[] { "uq_stock_entry_household_entry", "inventory.lot", "u", new[] { "household_id", "entry_id" }, null! },
         new object[]
         {
-            "fk_stock_journal_entry_stock_entry", "inventory.stock_journal_entry", "f",
-            new[] { "household_id", "entry_id" }, "a",
+            "fk_journal_lot", "inventory.stock_journal_entry", "f",
+            new[] { "household_id", "product_id", "entry_id" }, "a",
         },
     };
 

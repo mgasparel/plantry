@@ -14,6 +14,7 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
     public ImportSourceType SourceType { get; private set; }
     public Guid UserId { get; private set; }
     public ImportStatus Status { get; private set; }
+    public bool RequiresPurchaseReview { get; private set; }
     public string? OriginalMerchantText { get; private set; }
     public string? MerchantText { get; private set; }
     public Guid? EffectiveStoreId { get; private set; }

@@ -17,7 +17,7 @@ namespace Plantry.Tests.Integration.Housekeeping;
 /// L3 RLS isolation test for <see cref="StockFactsReadModel"/> (ADR-021 rule 4): two households, one
 /// read model, no leakage — proves the household-wide facts load (no caller-supplied id set to narrow
 /// by, unlike <c>MealPlanWeekReadModel</c>) is still Postgres-RLS-isolated on the raw
-/// <c>inventory.product_stock</c>/<c>inventory.stock_entry</c> tables it scans without a WHERE
+/// <c>inventory.lot</c> tables it scans without a WHERE
 /// household_id clause of its own.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
@@ -131,21 +131,9 @@ public sealed class StockFactsReadModelRlsIsolationTests(PostgresFixture db) : I
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
 
-        await using (var psCmd = conn.CreateCommand())
-        {
-            psCmd.CommandText = """
-                INSERT INTO inventory.product_stock (household_id, product_id, created_at, updated_at)
-                VALUES (@hid, @pid, NOW(), NOW())
-                ON CONFLICT (household_id, product_id) DO NOTHING
-                """;
-            psCmd.Parameters.AddWithValue("hid", household.Value);
-            psCmd.Parameters.AddWithValue("pid", productId);
-            await psCmd.ExecuteNonQueryAsync();
-        }
-
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO inventory.stock_entry
+            INSERT INTO inventory.lot
                 (entry_id, household_id, product_id, location_id, quantity, unit_id, is_open, created_at, updated_at)
             VALUES
                 (@id, @hid, @pid, @lid, 1, @uid, false, NOW(), NOW())

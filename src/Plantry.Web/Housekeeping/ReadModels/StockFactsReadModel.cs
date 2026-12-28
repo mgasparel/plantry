@@ -50,16 +50,13 @@ public sealed class StockFactsReadModel(
             await armCmd.ExecuteNonQueryAsync(ct);
         }
 
-        // ── Query 1: product_stock roots (inventory) — the household's whole stock list ──────────
-        // The threshold itself no longer lives on product_stock (plantry-oh27.1) — this query only
-        // enumerates which products currently hold stock; Query 1b below joins the LowStockRule value
-        // onto that set.
+        // Include products with depleted lots in the household stock list.
         var thresholdByProduct = new Dictionary<Guid, decimal?>();
         await using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = """
-                SELECT product_id
-                FROM inventory.product_stock
+                SELECT DISTINCT product_id
+                FROM inventory.lot
                 WHERE household_id = @household_id
                 """;
             cmd.Parameters.AddWithValue("household_id", tenant.HouseholdId ?? Guid.Empty);
@@ -95,7 +92,7 @@ public sealed class StockFactsReadModel(
             }
         }
 
-        // ── Query 2: every stock_entry lot (inventory) — ALL lots, not just active ones. D4 (staple
+        // ── Query 2: every lot (inventory) — ALL lots, not just active ones. D4 (staple
         // no-low-stock-alert) counts purchase history across active AND depleted lots; D1/D3/D6 filter
         // to IsActive themselves once loaded (mirrors ProductStock.ActiveLotsFefo's own predicate:
         // depleted_at IS NULL AND quantity > 0). ─────────────────────────────────────────────────────
@@ -104,7 +101,7 @@ public sealed class StockFactsReadModel(
         {
             cmd.CommandText = """
                 SELECT entry_id, product_id, unit_id, quantity, expiry_date, purchased_at, depleted_at
-                FROM inventory.stock_entry
+                FROM inventory.lot
                 WHERE household_id = @household_id
                 """;
             cmd.Parameters.AddWithValue("household_id", tenant.HouseholdId ?? Guid.Empty);
@@ -263,14 +260,14 @@ public sealed class StockFactsBag(
 
 // ── Fact records ─────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>One household's stock for one product — the <c>inventory.product_stock</c> root plus its
-/// <c>inventory.stock_entry</c> lots, ALL of them (active and depleted alike; see <see cref="StockLotFact.IsActive"/>).</summary>
+/// <summary>One household's stock for one product — the product and its
+/// <c>inventory.lot</c> lots, ALL of them (active and depleted alike; see <see cref="StockLotFact.IsActive"/>).</summary>
 public sealed record StockProductFact(
     Guid ProductId,
     decimal? LowStockThreshold,
     IReadOnlyList<StockLotFact> Entries);
 
-/// <summary>One lot from <c>inventory.stock_entry</c>. <see cref="IsActive"/> mirrors
+/// <summary>One lot from <c>inventory.lot</c>. <see cref="IsActive"/> mirrors
 /// <c>StockEntry.IsActive</c> exactly: <c>depleted_at IS NULL AND quantity &gt; 0</c>.</summary>
 public sealed record StockLotFact(
     Guid EntryId,

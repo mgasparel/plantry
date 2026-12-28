@@ -95,7 +95,7 @@ public sealed record StockLotRow(
 /// <param name="JournalId">
 /// The journal row's own id (receipt-intake-history.md H3) — the provenance-chip correlation key: the
 /// composition-side <c>StockProvenanceReader</c> keys its resolved chip dictionary by this value, and it
-/// also doubles as the legacy-row reverse-lookup key (H2) when <see cref="SourceRef"/> is null.
+/// resolves purchase provenance through the allocation even when <see cref="SourceRef"/> is null.
 /// </param>
 /// <param name="SourceRef">
 /// The orthogonal "what triggered this" reference (DM-14) — an <c>ImportLine.Id</c> for a post-H1 Intake
@@ -118,7 +118,8 @@ public sealed record StockJournalRow(
     /// exactly the value <c>ImportLine.JournalId</c> was stamped with by <c>CommitSessionCommand</c>
     /// (confusingly named — see <c>AmendCommittedLineCommand</c>'s interpretation note, plantry-hitc).
     /// </summary>
-    Guid StockEntryId);
+    Guid StockEntryId,
+    Guid? PurchaseAllocationId = null);
 
 /// <summary>
 /// One row in the expiring-soon widget on the Today page (SPEC Page 0 §0d).
@@ -582,7 +583,8 @@ public class InventoryQueryService(
                 j.SourceType,
                 j.SourceRef,
                 j.OccurredAt,
-                j.StockEntryId.Value))
+                j.StockEntryId.Value,
+                j.PurchaseAllocationId))
             .ToList();
 
         return new ProductStockDetail(
@@ -671,20 +673,14 @@ public class InventoryQueryService(
         if (purchaseRow is null)
             return null;
 
-        var consumedTotal = stock.Journal
-            .Where(j => j.StockEntryId == id && j.Reason != StockReason.Amendment && j.Delta < 0m)
-            .Sum(j => -j.Delta);
+        var lot = stock.Entries.FirstOrDefault(e => e.Id == id);
+        if (lot is null || stock.ConsumedFrom(lot) is not { } consumedTotal)
+            return null;
 
         var closedByCorrection = stock.Journal.Any(j =>
             j.Reason == StockReason.Correction && j.OccurredAt > purchaseRow.OccurredAt);
 
-        // A depleted lot (consumed to zero) is out of scope for v1 (spec acceptance #8, A4-iii) — a
-        // missing lot record counts as depleted too, since ProductStock.AmendPurchase's own
-        // Inventory.LotNotFound guard would otherwise be the only thing catching it, and only at submit.
-        var lot = stock.Entries.FirstOrDefault(e => e.Id == id);
-        var depleted = lot is null || !lot.IsActive;
-
-        return new AmendEligibility(consumedTotal, closedByCorrection, depleted);
+        return new AmendEligibility(consumedTotal, closedByCorrection, !lot.IsActive);
     }
 
     /// <summary>
@@ -754,7 +750,7 @@ public class InventoryQueryService(
     {
         var windowStart = new DateTimeOffset(
             today.AddDays(-VelocityWindowDays).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var journals = sources.SelectMany(s => s.Stock.Journal).ToList();
+        var journals = sources.SelectMany(s => s.Stock.UnreversedMovements()).ToList();
         var firstJournalDate = journals.Count == 0
             ? (DateOnly?)null
             : journals.Min(j => DateOnly.FromDateTime(j.OccurredAt.UtcDateTime));
@@ -815,7 +811,7 @@ public class InventoryQueryService(
     /// that row's stock-product converter. A nonzero conversion failure is reported for parent completeness
     /// checks; leaves continue to sum successful conversions as before. Zero rows require no conversion.</summary>
     private static decimal SumConvertedAbsolute(
-        IEnumerable<StockJournalEntry> rows,
+        IEnumerable<StockMovement> rows,
         Guid displayUnitId,
         IReadOnlyDictionary<Guid, IQuantityConverter> convertersByProduct,
         bool requireCompleteConversions,

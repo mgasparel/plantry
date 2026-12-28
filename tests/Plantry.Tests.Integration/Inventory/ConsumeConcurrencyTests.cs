@@ -13,8 +13,7 @@ namespace Plantry.Tests.Integration.Inventory;
 /// <summary>
 /// The headline L3 test for Slice 2 (PHASE-1-PLAN.md Stage B; DM-13): two concurrent
 /// <see cref="ProductStock.Consume"/> calls competing for one shared lot must never over-deduct.
-/// The repository's <c>SELECT … FOR UPDATE</c> on the <c>product_stock</c> root serializes the
-/// writers, and the <c>xmin</c> token is the optimistic backstop on the lock-free read path.
+/// The repository locks the catalog product and existing lots before reading their balances.
 /// </summary>
 [Collection(nameof(PostgresCollection))]
 public sealed class ConsumeConcurrencyTests(PostgresFixture db) : IAsyncLifetime
@@ -34,7 +33,7 @@ public sealed class ConsumeConcurrencyTests(PostgresFixture db) : IAsyncLifetime
         await using var seedDb = NewInventoryDb();
         var stock = ProductStock.Start(_household, _productId, SystemClock.Instance);
         stock.AddStock(100m, _unitId, _locationId, _userId, SystemClock.Instance);
-        await seedDb.ProductStocks.AddAsync(stock);
+        seedDb.AddStock(stock);
         await seedDb.SaveChangesAsync();
     }
 
@@ -109,7 +108,7 @@ public sealed class ConsumeConcurrencyTests(PostgresFixture db) : IAsyncLifetime
         var rootB = await ctxB.ProductStocks.Include(p => p.Entries)
             .SingleAsync(p => p.HouseholdId == _household && p.ProductId == _productId);
 
-        // A commits first, bumping the root's xmin.
+        // A commits first, bumping the lot's xmin.
         rootA.Consume(10m, _unitId, StockReason.Consumed, _converter, _userId, SystemClock.Instance);
         await ctxA.SaveChangesAsync();
 

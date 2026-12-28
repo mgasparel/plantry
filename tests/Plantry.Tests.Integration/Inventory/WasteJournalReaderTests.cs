@@ -45,7 +45,7 @@ public sealed class WasteJournalReaderTests(PostgresFixture db) : IAsyncLifetime
             stock.AddStock(3m, _unitId, _locationId, _userId, clock); // Purchase — not waste
             stock.Consume(1m, _unitId, StockReason.Consumed, _converter, _userId, clock); // used — not waste
             stock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock); // wasted
-            await write.ProductStocks.AddAsync(stock);
+            write.AddStock(stock);
             await write.SaveChangesAsync();
         }
 
@@ -71,7 +71,7 @@ public sealed class WasteJournalReaderTests(PostgresFixture db) : IAsyncLifetime
             stock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock); // old discard (Jan)
             clock.Set(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
             stock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock); // recent discard (Jun)
-            await write.ProductStocks.AddAsync(stock);
+            write.AddStock(stock);
             await write.SaveChangesAsync();
         }
 
@@ -97,7 +97,7 @@ public sealed class WasteJournalReaderTests(PostgresFixture db) : IAsyncLifetime
             var stock = ProductStock.Start(_household, product, clock);
             stock.AddStock(1m, _unitId, _locationId, _userId, clock);
             stock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock);
-            await mine.ProductStocks.AddAsync(stock);
+            mine.AddStock(stock);
             await mine.SaveChangesAsync();
         }
 
@@ -107,7 +107,7 @@ public sealed class WasteJournalReaderTests(PostgresFixture db) : IAsyncLifetime
             stock.AddStock(2m, _unitId, _locationId, _userId, clock);
             stock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock);
             stock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock);
-            await theirs.ProductStocks.AddAsync(stock);
+            theirs.AddStock(stock);
             await theirs.SaveChangesAsync();
         }
 
@@ -132,7 +132,7 @@ public sealed class WasteJournalReaderTests(PostgresFixture db) : IAsyncLifetime
             var stock = ProductStock.Start(_household, product, clock);
             stock.AddStock(1m, _unitId, _locationId, _userId, clock);
             stock.Consume(1m, _unitId, StockReason.Consumed, _converter, _userId, clock); // used, never discarded
-            await write.ProductStocks.AddAsync(stock);
+            write.AddStock(stock);
             await write.SaveChangesAsync();
         }
 
@@ -156,13 +156,13 @@ public sealed class WasteJournalReaderTests(PostgresFixture db) : IAsyncLifetime
             var milkStock = ProductStock.Start(_household, milk, clock);
             milkStock.AddStock(1m, _unitId, _locationId, _userId, clock);
             milkStock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock); // earlier discard
-            await write.ProductStocks.AddAsync(milkStock);
+            write.AddStock(milkStock);
 
             clock.Set(latest);
             var eggStock = ProductStock.Start(_household, eggs, clock);
             eggStock.AddStock(1m, _unitId, _locationId, _userId, clock);
             eggStock.Consume(1m, _unitId, StockReason.Discarded, _converter, _userId, clock); // latest discard
-            await write.ProductStocks.AddAsync(eggStock);
+            write.AddStock(eggStock);
 
             await write.SaveChangesAsync();
         }

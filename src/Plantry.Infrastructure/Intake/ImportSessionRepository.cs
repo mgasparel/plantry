@@ -175,7 +175,7 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
 
     public Task<ImportSession?> FindAsync(ImportSessionId sessionId, CancellationToken ct = default) =>
         db.ImportSessions
-            .Include(s => s.Lines)
+            .Include(s => s.Lines).ThenInclude(l => l.Allocations)
             .Include(s => s.StagedProducts)
             .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
 
@@ -250,7 +250,7 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
 
     public Task<List<ImportSession>> ListPendingAsync(HouseholdId householdId, CancellationToken ct = default) =>
         db.ImportSessions
-            .Include(s => s.Lines)
+            .Include(s => s.Lines).ThenInclude(l => l.Allocations)
             .Include(s => s.StagedProducts)
             .Where(s => s.HouseholdId == householdId && s.Status == ImportStatus.Ready)
             .ToListAsync(ct);
@@ -322,57 +322,81 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
-        HouseholdId householdId,
-        IReadOnlyCollection<Guid> lineIds,
-        IReadOnlyCollection<Guid> legacyJournalIds,
-        CancellationToken ct = default)
+        HouseholdId householdId, IReadOnlyCollection<Guid> movementIds, CancellationToken ct = default)
     {
-        if (lineIds.Count == 0 && legacyJournalIds.Count == 0)
+        if (movementIds.Count == 0 || householdId.Value != db.CurrentHouseholdId)
             return [];
 
-        // EF translates Contains against a value-converted id column as a SQL IN (...) clause (mirrors
-        // RecipeRepository.GetRecipeNamesByIdAsync).
-        var wantedLineIds = lineIds.Select(ImportLineId.From).ToHashSet();
-        var wantedJournalIds = legacyJournalIds.ToHashSet();
-
-        var lines = await db.ImportLines
-            .Where(l => l.HouseholdId == householdId &&
-                        (wantedLineIds.Contains(l.Id) ||
-                         (l.JournalId != null && wantedJournalIds.Contains(l.JournalId.Value))))
-            .Select(l => new { l.Id, l.SessionId, l.JournalId })
-            .ToListAsync(ct);
-
-        if (lines.Count == 0)
-            return [];
-
-        var sessionIds = lines.Select(l => l.SessionId).Distinct().ToList();
-        var sessionsById = await db.ImportSessions
-            .Where(s => sessionIds.Contains(s.Id))
-            .Select(s => new { s.Id, s.MerchantText, s.PurchaseDate, s.CreatedAt })
-            .ToDictionaryAsync(s => s.Id, ct);
-
-        return lines
-            // Defensive: a line matched via the new-style lineIds branch is expected to already carry its
-            // own committed JournalId, but a session removed underneath us or a not-actually-committed line
-            // must not NRE — both are simply unresolvable (fall back to plain source text at the page).
-            .Where(l => l.JournalId is not null && sessionsById.ContainsKey(l.SessionId))
-            .Select(l =>
-            {
-                var session = sessionsById[l.SessionId];
-                return new ImportLineProvenanceRow(
-                    l.Id.Value, l.SessionId.Value, l.JournalId!.Value,
-                    session.MerchantText, session.PurchaseDate, session.CreatedAt);
-            })
-            .ToList();
+        // Purchase identity comes from the movement's allocation. A checkpoint is a lot
+        // ID and a source reference alone can be ambiguous. Amendments own their line reference.
+        return await db.Database.SqlQuery<ImportLineProvenanceRow>($"""
+            SELECT l.line_id AS "ImportLineId", s.session_id AS "SessionId", m.journal_id AS "MovementId",
+                   s.merchant_text AS "MerchantText", s.purchase_date AS "PurchaseDate",
+                   s.created_at AS "SessionCreatedAt"
+            FROM inventory.stock_journal_entry m
+            LEFT JOIN intake.purchase_allocation a
+              ON a.household_id = m.household_id AND a.product_id = m.product_id
+             AND a.allocation_id = m.allocation_id
+            JOIN intake.import_line l ON l.household_id = m.household_id
+             AND l.line_id = CASE WHEN m.reason = 'Purchase' THEN a.line_id
+                                  WHEN m.source_type = 'Intake' THEN m.source_ref END
+             AND coalesce(l.product_id, l.created_product_id) = m.product_id
+            JOIN intake.import_session s ON s.household_id = l.household_id AND s.session_id = l.session_id
+            WHERE m.household_id = {householdId.Value} AND m.journal_id = ANY({movementIds.ToArray()})
+              AND m.kind = 'Movement' AND l.status = 'Committed'
+            """).ToListAsync(ct);
     }
 
     public Task<ImportLine?> FindLineAsync(HouseholdId householdId, ImportLineId lineId, CancellationToken ct = default) =>
-        db.ImportLines.FirstOrDefaultAsync(l => l.HouseholdId == householdId && l.Id == lineId, ct);
+        db.ImportLines.Include(l => l.Allocations).FirstOrDefaultAsync(l => l.HouseholdId == householdId && l.Id == lineId, ct);
+
+    public async Task<Guid?> FindOwnedPriceAsync(ImportLine line, Guid productId, Guid saleUnitId, CancellationToken ct)
+    {
+        if (line.HouseholdId.Value != db.CurrentHouseholdId || line.PriceObservationId is not { } observationId)
+            return null;
+
+        var householdId = line.HouseholdId.Value;
+        // Follow the requested chain, then walk back to every possible claimant.
+        // UNION deduplicates IDs, including in a malformed cycle with no live tail.
+        return await db.Database.SqlQuery<Guid?>($"""
+            WITH RECURSIVE chain(id) AS (
+                SELECT i.price_observation_id
+                FROM intake.import_line i
+                WHERE i.household_id = {householdId} AND i.line_id = {line.Id.Value}
+                  AND i.status = 'Committed' AND i.price_observation_id = {observationId}
+                UNION
+                SELECT p.superseded_by_id FROM chain c
+                JOIN pricing.price_observation p ON p.household_id = {householdId} AND p.observation_id = c.id
+                WHERE p.superseded_by_id IS NOT NULL
+            ), ancestors(id) AS (
+                SELECT id FROM chain
+                UNION
+                SELECT p.observation_id FROM ancestors a
+                JOIN pricing.price_observation p ON p.household_id = {householdId} AND p.superseded_by_id = a.id
+            )
+            SELECT live.observation_id AS "Value"
+            FROM chain c
+            JOIN pricing.price_observation live ON live.household_id = {householdId} AND live.observation_id = c.id
+            WHERE live.superseded_by_id IS NULL
+              AND NOT EXISTS (
+                  SELECT FROM chain target
+                  JOIN pricing.price_observation p ON p.household_id = {householdId} AND p.observation_id = target.id
+                  WHERE p.source <> 'Purchase' OR p.source_ref IS DISTINCT FROM {line.SessionId.Value}
+                     OR p.product_id <> {productId} OR p.unit_id <> {saleUnitId}
+              )
+              AND NOT EXISTS (
+                  SELECT FROM intake.import_line other
+                  JOIN ancestors a ON a.id = other.price_observation_id
+                  WHERE other.household_id = {householdId} AND other.line_id <> {line.Id.Value}
+              )
+            """).SingleOrDefaultAsync(ct);
+    }
 
     public Task<ImportLine?> FindCommittedLineByJournalIdAsync(
         HouseholdId householdId, Guid journalId, CancellationToken ct = default) =>
         db.ImportLines.FirstOrDefaultAsync(
-            l => l.HouseholdId == householdId && l.Status == LineStatus.Committed && l.JournalId == journalId, ct);
+            l => l.HouseholdId == householdId && l.Status == LineStatus.Committed && l.JournalId == journalId
+                && l.StockRestriction == null, ct);
 
     public async Task<IReadOnlyDictionary<Guid, Guid>> FindCommittedLineIdsByJournalIdsAsync(
         HouseholdId householdId, IReadOnlyCollection<Guid> journalIds, CancellationToken ct = default)
@@ -380,15 +404,15 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
         if (journalIds.Count == 0)
             return new Dictionary<Guid, Guid>();
 
-        // EF translates Contains against a value-converted id column as a SQL IN (...) clause (mirrors
-        // FindLinesForProvenanceAsync above).
         var wanted = journalIds.ToHashSet();
         var rows = await db.ImportLines
             .Where(l => l.HouseholdId == householdId && l.Status == LineStatus.Committed &&
-                        l.JournalId != null && wanted.Contains(l.JournalId.Value))
+                        l.StockRestriction == null && l.JournalId != null && wanted.Contains(l.JournalId.Value))
             .Select(l => new { l.Id, JournalId = l.JournalId!.Value })
             .ToListAsync(ct);
 
-        return rows.ToDictionary(r => r.JournalId, r => r.Id.Value);
+        return rows.GroupBy(r => r.JournalId)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().Id.Value);
     }
 }

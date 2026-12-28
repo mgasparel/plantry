@@ -262,7 +262,7 @@ public sealed partial class PlantryDbContext
             // via an inclusion; null for direct lines and ad-hoc added products. No FK (DM-3, bare soft-ref).
             b.Property(l => l.SourceRecipeId).HasColumnName("source_recipe_id");
             b.Property(l => l.ProductId).HasColumnName("product_id").IsRequired();
-            b.Property(l => l.Quantity).HasColumnName("quantity").HasPrecision(12, 3).IsRequired();
+            b.Property(l => l.Quantity).HasColumnName("quantity").HasPrecision(15, 6).IsRequired();
             b.Property(l => l.UnitId).HasColumnName("unit_id").IsRequired();
             b.Property(l => l.Status)
                 .HasConversion(
@@ -270,7 +270,7 @@ public sealed partial class PlantryDbContext
                     v => CookConsumeLineStatusExtensions.Parse(v))
                 .HasColumnName("status")
                 .IsRequired();
-            b.Property(l => l.Shortfall).HasColumnName("shortfall").HasPrecision(12, 3).IsRequired();
+            b.Property(l => l.Shortfall).HasColumnName("shortfall").HasPrecision(15, 6).IsRequired();
 
             // Index to support 292c reconciliation: find Pending lines for a given cook event.
             b.HasIndex(l => new { l.HouseholdId, l.CookEventId, l.Status })
@@ -295,7 +295,7 @@ public sealed partial class PlantryDbContext
                 .HasColumnName("cook_event_id")
                 .IsRequired();
             b.Property(l => l.ProductId).HasColumnName("product_id").IsRequired();
-            b.Property(l => l.Quantity).HasColumnName("quantity").HasPrecision(12, 3).IsRequired();
+            b.Property(l => l.Quantity).HasColumnName("quantity").HasPrecision(15, 6).IsRequired();
             b.Property(l => l.UnitId).HasColumnName("unit_id").IsRequired();
             b.Property(l => l.ExpiryDate).HasColumnName("expiry_date");
             b.Property(l => l.Status)

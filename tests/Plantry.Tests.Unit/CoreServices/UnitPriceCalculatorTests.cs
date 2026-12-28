@@ -65,6 +65,17 @@ public sealed class UnitPriceCalculatorTests
     }
 
     [Fact]
+    public async Task NormalizationChecksThePostgresRangeAfterRounding()
+    {
+        var grams = CatalogUnit.Create(HouseholdId.New(), "g", "grams", Dimension.Mass, 1m, isBase: true);
+        var calculator = new UnitPriceCalculator(new CountingUnitRepository(grams));
+
+        Assert.Equal(999_999.99999949m, await calculator.TryNormalizeAsync(999_999.99999949m, 1m, grams.Id.Value));
+        Assert.Null(await calculator.TryNormalizeAsync(999_999.9999995m, 1m, grams.Id.Value));
+        Assert.Null(await calculator.TryNormalizeAsync(1_000_000m, 1m, grams.Id.Value));
+    }
+
+    [Fact]
     public async Task Receipt_batch_loads_all_units_once_including_missing_unit_handling()
     {
         var household = HouseholdId.New();

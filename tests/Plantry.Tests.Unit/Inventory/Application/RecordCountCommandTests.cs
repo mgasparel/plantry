@@ -12,7 +12,7 @@ namespace Plantry.Tests.Unit.Inventory.Application;
 /// </summary>
 public sealed class RecordCountCommandTests
 {
-    private static readonly IClock Clock = SystemClock.Instance;
+    private static readonly IClock Clock = new FixedClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly Guid _household = Guid.NewGuid();
     private readonly Guid _productId = Guid.CreateVersion7();
     private readonly Guid _unitId = Guid.CreateVersion7();
@@ -22,6 +22,13 @@ public sealed class RecordCountCommandTests
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private FakeProductStockRepository EmptyStocks() => new();
+
+    private static IQuantityConverter MassConverter(Guid kg, Guid grams) =>
+        new FactorQuantityConverter(new Dictionary<(Guid, Guid), decimal>
+        {
+            [(kg, grams)] = 1000m,
+            [(grams, kg)] = 0.001m,
+        });
 
     private FakeProductStockRepository StocksWithLot(
         decimal quantity, Guid? unitId = null, Guid? locationId = null)
@@ -40,7 +47,9 @@ public sealed class RecordCountCommandTests
         decimal countedValue = 10m,
         Guid? countedUnitId = null,
         Guid? locationId = null,
-        StockReason reason = StockReason.Correction) =>
+        StockReason reason = StockReason.Correction,
+        DateOnly? expiryDate = null,
+        IClock? clock = null) =>
         new(_productId,
             locationId ?? _locationId,
             countedValue,
@@ -49,8 +58,9 @@ public sealed class RecordCountCommandTests
             _userId,
             stocks,
             new FakeConversionProvider(converter),
-            Clock,
-            new FakeTenantContext(household ?? _household));
+            clock ?? Clock,
+            new FakeTenantContext(household ?? _household),
+            expiryDate: expiryDate);
 
     // ── direction: Up (counted > recorded) ───────────────────────────────────
 
@@ -200,6 +210,52 @@ public sealed class RecordCountCommandTests
         Assert.Equal(0, stocks.SaveChangesCalls); // SaveChanges not called on no-op
     }
 
+    [Fact]
+    public async Task CountWithinPostingPrecisionLeavesStockUnchanged()
+    {
+        var stocks = StocksWithLot(1m);
+        var result = await Command(stocks, new IdentityQuantityConverter(), countedValue: 0.9999999m).ExecuteAsync();
+
+        Assert.Equal(CountDirection.NoOp, result.Value.Direction);
+        Assert.Equal(1m, Assert.Single(stocks.Items.Single().Entries).Quantity);
+        Assert.Single(stocks.Items.Single().Journal);
+        Assert.Equal(0, stocks.SaveChangesCalls);
+    }
+
+    [Theory]
+    [InlineData(9999995, 1000000, CountDirection.NoOp)]
+    [InlineData(10000005, 1000001, CountDirection.Up)]
+    [InlineData(9999985, 999999, CountDirection.Down)]
+    public async Task SameUnitMidpointsRoundTheBalanceAndStayStable(
+        int countedTenMillionths, int postedMillionths, CountDirection direction)
+    {
+        var stocks = StocksWithLot(1m);
+        var count = countedTenMillionths / 10_000_000m;
+        var balance = postedMillionths / 1_000_000m;
+        var command = Command(stocks, new IdentityQuantityConverter(), countedValue: count);
+
+        var result = await command.ExecuteAsync();
+        Assert.Equal(new RecordCountOutcome(direction, Math.Abs(balance - 1m), 0m), result.Value);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(balance, stock.Entries.Sum(lot => lot.Quantity));
+        Assert.Equal(balance - 1m, stock.Journal.Where(j => j.Reason == StockReason.Correction).Sum(j => j.Delta));
+        Assert.Equal(new RecordCountOutcome(CountDirection.NoOp, 0m, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(direction == CountDirection.Up ? 2 : 1, stock.Entries.Count);
+        Assert.Equal(direction == CountDirection.NoOp ? 1 : 2, stock.Journal.Count);
+        Assert.Equal(direction == CountDirection.NoOp ? 0 : 1, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task FirstCountBelowPostingPrecisionDoesNotCreateStock()
+    {
+        var stocks = EmptyStocks();
+        var result = await Command(stocks, new IdentityQuantityConverter(), countedValue: 0.0000004m).ExecuteAsync();
+
+        Assert.Equal(CountDirection.NoOp, result.Value.Direction);
+        Assert.Empty(stocks.Items);
+        Assert.Equal(0, stocks.SaveChangesCalls);
+    }
+
     // ── TS-7: set-to-N idempotency ────────────────────────────────────────────
 
     [Fact(DisplayName = "TS-7: re-driving with same counted value is a NoOp after first apply")]
@@ -251,6 +307,283 @@ public sealed class RecordCountCommandTests
         var newLot = stocks.Items.Single().Entries.Last();
         Assert.Equal(0.1m, newLot.Quantity);
         Assert.Equal(kgUnit, newLot.UnitId);
+    }
+
+    [Theory]
+    [InlineData("0.9999996", "0.000400")]
+    [InlineData("0.9999994", "0.000600")]
+    public async Task ReductionRoundsOnlyAfterConversionToTheLotUnit(string countedKg, string deductedGrams)
+    {
+        var kgUnit = Guid.CreateVersion7();
+        var converter = MassConverter(kgUnit, _unitId);
+        var stocks = StocksWithLot(1000m);
+        var counted = decimal.Parse(countedKg, System.Globalization.CultureInfo.InvariantCulture);
+        var deducted = decimal.Parse(deductedGrams, System.Globalization.CultureInfo.InvariantCulture);
+
+        var result = await Command(stocks, converter, countedValue: counted, countedUnitId: kgUnit).ExecuteAsync();
+
+        Assert.Equal(CountDirection.Down, result.Value.Direction);
+        Assert.Equal(1m - counted, result.Value.AppliedDelta);
+        Assert.Equal(0m, result.Value.Shortfall);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(1000m - deducted, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(-deducted, Assert.Single(stock.Journal, j => j.Reason == StockReason.Correction).Delta);
+        var retry = await Command(stocks, converter, countedValue: counted, countedUnitId: kgUnit).ExecuteAsync();
+        Assert.Equal(CountDirection.NoOp, retry.Value.Direction);
+        Assert.Single(stock.Entries);
+        Assert.Equal(2, stock.Journal.Count);
+        Assert.Equal(1, stocks.SaveChangesCalls);
+    }
+
+    [Theory]
+    [InlineData(9999994, 999999)]
+    [InlineData(9999995, 1000000)]
+    [InlineData(9999996, 1000000)]
+    public async Task ConvertedCountUsesTheLotQuantumAndReportsPostedGrams(int countedTenThousandths, int postedMillionths)
+    {
+        var grams = Guid.CreateVersion7();
+        var converter = MassConverter(_unitId, grams);
+        var stocks = StocksWithLot(1m);
+        var balance = postedMillionths / 1_000_000m;
+        var count = countedTenThousandths / 10_000m;
+        var command = Command(stocks, converter, countedValue: count, countedUnitId: grams);
+
+        var result = await command.ExecuteAsync();
+        var direction = balance == 1m ? CountDirection.NoOp : CountDirection.Down;
+        Assert.Equal(new RecordCountOutcome(direction, (1m - balance) * 1000m, 0m), result.Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(balance, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(balance - 1m, stock.Journal.Where(j => j.Reason == StockReason.Correction).Sum(j => j.Delta));
+        Assert.Equal(balance == 1m ? 1 : 2, stock.Journal.Count);
+        Assert.Equal(balance == 1m ? 0 : 1, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task ConvertedReductionCrossesLotsAndReportsBothPostedDeductions()
+    {
+        var kg = Guid.CreateVersion7();
+        var converter = MassConverter(kg, _unitId);
+        var stocks = StocksWithLot(50m);
+        var stock = Assert.Single(stocks.Items);
+        stock.SetLotExpiry(stock.Entries[0].Id, new DateOnly(2026, 2, 1), Clock);
+        stock.AddStock(1m, kg, _locationId, _userId, Clock);
+        var command = Command(stocks, converter, countedValue: 999.9994m);
+
+        Assert.Equal(new RecordCountOutcome(CountDirection.Down, 50.001m, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        Assert.Equal(0m, stock.Entries[0].Quantity);
+        Assert.Equal(0.999999m, stock.Entries[1].Quantity);
+        Assert.Equal(new[] { -50m, -0.000001m }, stock.Journal.Where(j => j.Reason == StockReason.Correction).Select(j => j.Delta));
+        Assert.Equal(2, stock.Entries.Count);
+        Assert.Equal(4, stock.Journal.Count);
+        Assert.Equal(1, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task ConvertedIncreaseAfterManualUseStillCreatesACountedUnitLot()
+    {
+        var grams = Guid.CreateVersion7();
+        var converter = MassConverter(_unitId, grams);
+        var stocks = StocksWithLot(2m);
+        var stock = Assert.Single(stocks.Items);
+        stock.Consume(1m, _unitId, StockReason.Consumed, converter, _userId, Clock, sourceType: StockSourceType.Manual);
+        var command = Command(stocks, converter, countedValue: 1000.0006m, countedUnitId: grams);
+
+        Assert.Equal(new RecordCountOutcome(CountDirection.Up, 0.0006m, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        Assert.Equal(2, stock.Entries.Count);
+        Assert.Equal(grams, stock.Entries[1].UnitId);
+        Assert.Equal(0.0006m, stock.Entries[1].Quantity);
+        Assert.Equal(3, stock.Journal.Count);
+        Assert.Equal(1, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task WholeLotMoveLeavesTheOriginalLocationFreeToRecordNewStock()
+    {
+        var grams = Guid.CreateVersion7();
+        var converter = MassConverter(_unitId, grams);
+        var stocks = StocksWithLot(1m);
+        var stock = Assert.Single(stocks.Items);
+        var otherLocation = Guid.CreateVersion7();
+        var transfer = stock.TransferWithoutCatalogProduct(stock.Entries[0].Id, otherLocation, false, false, 1m, Clock);
+        Assert.True(transfer.IsSuccess);
+        var command = Command(stocks, converter, countedValue: 0.0004m, countedUnitId: grams);
+
+        Assert.Equal(new RecordCountOutcome(CountDirection.Up, 0.0004m, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        Assert.Equal(1m, stock.Entries[0].Quantity);
+        Assert.Equal(otherLocation, stock.Entries[0].LocationId);
+        Assert.Equal(grams, stock.Entries[1].UnitId);
+        Assert.Equal(0.0004m, stock.Entries[1].Quantity);
+        Assert.Equal(2, stock.Entries.Count);
+        Assert.Equal(2, stock.Journal.Count);
+        Assert.Equal(1, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task ConvertedReductionAfterNewStockKeepsPrecisionInTheLotUnit()
+    {
+        var kg = Guid.CreateVersion7();
+        var converter = MassConverter(kg, _unitId);
+        var stocks = EmptyStocks();
+        var add = Command(stocks, converter, countedValue: 1000m);
+        Assert.Equal(CountDirection.Up, (await add.ExecuteAsync()).Value.Direction);
+        var command = Command(stocks, converter, countedValue: 0.9999996m, countedUnitId: kg);
+
+        Assert.Equal(new RecordCountOutcome(CountDirection.Down, 0.0000004m, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(999.9996m, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(2, stock.Journal.Count);
+        Assert.Equal(-0.0004m, stock.Journal[1].Delta);
+        Assert.Equal(2, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task PositiveCountSurvivesWhenLastLotRoundsToZero()
+    {
+        var grams = Guid.CreateVersion7();
+        var stocks = StocksWithLot(1m);
+        var command = Command(stocks, MassConverter(_unitId, grams), countedValue: 0.0004m, countedUnitId: grams);
+
+        Assert.Equal(new RecordCountOutcome(CountDirection.Down, 999.9996m, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(0m, stock.Entries[0].Quantity);
+        Assert.Equal(grams, stock.Entries[1].UnitId);
+        Assert.Equal(0.0004m, stock.Entries[1].Quantity);
+        Assert.Equal(2, stock.Entries.Count);
+        Assert.Equal(3, stock.Journal.Count);
+        Assert.Equal(-1m, stock.Journal[1].Delta);
+        Assert.Equal(0.0004m, stock.Journal[2].Delta);
+        Assert.Equal(1, stocks.SaveChangesCalls);
+    }
+
+    [Theory]
+    [InlineData(6, 0, false)]
+    [InlineData(16, 1, false)]
+    [InlineData(16, 1, true)]
+    public async Task CoarseAdditionDoesNotOvershootByADeductibleQuantity(
+        int extraTenMillionths, int postedMillionths, bool dated)
+    {
+        var kg = Guid.CreateVersion7();
+        var stocks = StocksWithLot(1000m);
+        var count = 1m + extraTenMillionths / 10_000_000m;
+        var command = Command(stocks, MassConverter(kg, _unitId), countedValue: count, countedUnitId: kg,
+            expiryDate: dated ? new DateOnly(2026, 2, 1) : null,
+            clock: new FixedClock(Clock.UtcNow.AddMinutes(1)));
+
+        var posted = postedMillionths / 1_000_000m;
+        var direction = posted == 0m ? CountDirection.NoOp : CountDirection.Up;
+        Assert.Equal(new RecordCountOutcome(direction, posted, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(1000m, stock.Entries[0].Quantity);
+        Assert.Equal(posted, stock.Entries.Where(lot => lot.UnitId == kg).Sum(lot => lot.Quantity));
+        Assert.Equal(1 + postedMillionths, stock.Entries.Count);
+        Assert.Equal(1 + postedMillionths, stock.Journal.Count);
+        Assert.Equal(postedMillionths, stocks.SaveChangesCalls);
+        Assert.Equal(dated ? kg : _unitId, stock.ActiveLotsFefo().First().UnitId);
+    }
+
+    [Theory]
+    [InlineData(6, 0)]
+    [InlineData(16, 1)]
+    [InlineData(20, 2)]
+    public async Task DatedCountedUnitLotCannotHideTheConvertedLotPrecision(int extraTenMillionths, int postedMillionths)
+    {
+        var kg = Guid.CreateVersion7();
+        var stocks = StocksWithLot(1000m);
+        var stock = Assert.Single(stocks.Items);
+        stock.AddStock(0.000001m, kg, _locationId, _userId, Clock, expiryDate: new DateOnly(2026, 2, 1));
+        var count = 1.000001m + extraTenMillionths / 10_000_000m;
+        var command = Command(stocks, MassConverter(kg, _unitId), countedValue: count, countedUnitId: kg);
+
+        var posted = postedMillionths / 1_000_000m;
+        var direction = posted == 0m ? CountDirection.NoOp : CountDirection.Up;
+        Assert.Equal(new RecordCountOutcome(direction, posted, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        Assert.Equal(kg, stock.ActiveLotsFefo().First().UnitId);
+        Assert.Equal(1000m, stock.Entries[0].Quantity);
+        Assert.Equal(0.000001m + posted, stock.Entries.Where(lot => lot.UnitId == kg).Sum(lot => lot.Quantity));
+        Assert.Equal(posted, stock.Journal.Where(row => row.Reason == StockReason.Correction).Sum(row => row.Delta));
+        Assert.Equal(posted == 0m ? 2 : 3, stock.Entries.Count);
+        Assert.Equal(posted == 0m ? 2 : 3, stock.Journal.Count);
+        Assert.Equal(posted == 0m ? 0 : 1, stocks.SaveChangesCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RoundedDepletionUsesTheSurvivingLotsPrecision(bool kgFirst)
+    {
+        var kg = Guid.CreateVersion7();
+        var stocks = StocksWithLot(1000m);
+        var stock = Assert.Single(stocks.Items);
+        var expiry = new DateOnly(2026, 2, 1);
+        if (!kgFirst)
+            stock.SetLotExpiry(stock.Entries[0].Id, expiry, Clock);
+        stock.AddStock(0.000001m, kg, _locationId, _userId, Clock, expiryDate: kgFirst ? expiry : null);
+        var command = Command(stocks, MassConverter(kg, _unitId), countedValue: 1000.0004m);
+
+        Assert.Equal(new RecordCountOutcome(CountDirection.Down, 0.0006m, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        Assert.Equal(kgFirst ? 1000m : 999.9994m, stock.Entries[0].Quantity);
+        Assert.Equal(kgFirst ? 0m : 0.000001m, stock.Entries[1].Quantity);
+        Assert.Equal(kgFirst ? 3 : 2, stock.Entries.Count);
+        Assert.Equal(kgFirst ? 4 : 3, stock.Journal.Count);
+        Assert.Equal(kgFirst ? -0.000001m : -0.0006m, stock.Journal[2].Delta);
+        if (kgFirst)
+        {
+            Assert.Equal(0.0004m, stock.Entries[2].Quantity);
+            Assert.Equal(0.0004m, stock.Journal[3].Delta);
+        }
+        Assert.Equal(1, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task RepeatingRatioRoundsTheAbsoluteLotTargetAtTheMidpoint()
+    {
+        var countedUnit = Guid.CreateVersion7();
+        var converter = new FactorQuantityConverter(new Dictionary<(Guid, Guid), decimal>
+        {
+            [(_unitId, countedUnit)] = 1m / 3m,
+            [(countedUnit, _unitId)] = 3m,
+        });
+        var stocks = StocksWithLot(1m);
+        var command = Command(stocks, converter, countedValue: 0.0000005m, countedUnitId: countedUnit);
+
+        Assert.Equal(CountDirection.Down, (await command.ExecuteAsync()).Value.Direction);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(0.000002m, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(-0.999998m, stock.Journal[1].Delta);
+        Assert.Equal(2, stock.Journal.Count);
+        Assert.Equal(1, stocks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task FractionalConversionFactorReportsActualDeductionWithoutASecondPosting()
+    {
+        var otherUnit = Guid.CreateVersion7();
+        const decimal factor = 3.1415926535897932384626m;
+        var converter = new FactorQuantityConverter(new Dictionary<(Guid, Guid), decimal>
+        {
+            [(_unitId, otherUnit)] = factor,
+            [(otherUnit, _unitId)] = 1m / factor,
+        });
+        var stocks = StocksWithLot(1m);
+        var command = Command(stocks, converter, countedValue: 0.9999994m * factor, countedUnitId: otherUnit);
+
+        Assert.Equal(new RecordCountOutcome(CountDirection.Down, 0.000001m * factor, 0m), (await command.ExecuteAsync()).Value);
+        Assert.Equal(CountDirection.NoOp, (await command.ExecuteAsync()).Value.Direction);
+        var stock = Assert.Single(stocks.Items);
+        Assert.Equal(0.999999m, Assert.Single(stock.Entries).Quantity);
+        Assert.Equal(-0.000001m, stock.Journal[1].Delta);
+        Assert.Equal(2, stock.Journal.Count);
+        Assert.Equal(1, stocks.SaveChangesCalls);
     }
 
     [Fact(DisplayName = "TS-5: conversion failure fails the command and leaves stock untouched")]

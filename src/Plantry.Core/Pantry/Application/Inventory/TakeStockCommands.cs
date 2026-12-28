@@ -202,10 +202,11 @@ public sealed class SaveLotAdjustmentsCommand(
                 if (item.IsFoundStock)
                 {
                     // FoundStock: AddStock with Correction reason and optional expiry (TS-4).
-                    if (item.Amount <= 0m)
+                    if (ProductStock.PostedQuantity(item.Amount) <= 0m)
                     {
+                        logger?.LogWarning("Invalid found-stock amount for product {ProductId}.", productId);
                         results.Add(LotAdjustResult.Fail(null,
-                            Error.Custom("Inventory.InvalidLotAmount", "Found-stock quantity must be positive.")));
+                            Error.Custom("Inventory.InvalidLotAmount", "Found-stock quantity must be positive at stock precision.")));
                         continue;
                     }
 
@@ -319,9 +320,31 @@ public sealed class RecordCountCommand(
     /// Optional expiry stamped on the opening-balance lot minted when the resulting delta is an
     /// increase (plantry-4onl). Unused on a Down or NoOp outcome — see <see cref="CountItem.ExpiryDate"/>.
     /// </summary>
-    DateOnly? expiryDate = null)
+    DateOnly? expiryDate = null,
+    ILogger<RecordCountCommand>? logger = null)
 {
     public async Task<Result<RecordCountOutcome>> ExecuteAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await ReconcileAsync(ct);
+            if (result.IsFailure)
+                logger?.LogWarning("Count rejected for product {ProductId} at location {LocationId}. Error: {ErrorCode}.",
+                    productId, locationId, result.Error.Code);
+            else if (result.Value.Direction != CountDirection.NoOp)
+                logger?.LogInformation(
+                    "Count posted for product {ProductId} at location {LocationId}. Direction: {Direction}, applied: {AppliedDelta} in unit {UnitId}.",
+                    productId, locationId, result.Value.Direction, result.Value.AppliedDelta, countedUnitId);
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Count failed for product {ProductId} at location {LocationId}.", productId, locationId);
+            throw;
+        }
+    }
+
+    private async Task<Result<RecordCountOutcome>> ReconcileAsync(CancellationToken ct)
     {
         if (tenant.HouseholdId is not { } householdId)
             return Error.Unauthorized;
@@ -348,12 +371,13 @@ public sealed class RecordCountCommand(
             // NoOp (nothing to reconcile; no root created).
             if (stock is null)
             {
-                if (countedValue == 0m)
+                var posted = ProductStock.PostedQuantity(countedValue);
+                if (posted == 0m)
                     return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
 
                 stock = ProductStock.Start(household, productId, clock);
                 stock.AddStock(
-                    countedValue, countedUnitId, locationId, userId, clock,
+                    posted, countedUnitId, locationId, userId, clock,
                     expiryDate: expiryDate,
                     sourceType: StockSourceType.Manual, reason: StockReason.Correction);
 
@@ -365,7 +389,7 @@ public sealed class RecordCountCommand(
                     return await ApplyDeltaAsync(stock, converter, innerCt);
                 }
 
-                return new RecordCountOutcome(CountDirection.Up, countedValue, 0m);
+                return new RecordCountOutcome(CountDirection.Up, posted, 0m);
             }
 
             return await ApplyDeltaAsync(stock, converter, innerCt);
@@ -376,8 +400,9 @@ public sealed class RecordCountCommand(
         ProductStock stock, IQuantityConverter converter, CancellationToken ct)
     {
         // TS-5: compute the recorded sum at locationId in the counted unit.
+        var lots = stock.ActiveLotsFefo().Where(lot => lot.LocationId == locationId).ToList();
         var recorded = 0m;
-        foreach (var lot in stock.Entries.Where(e => e.IsActive && e.LocationId == locationId))
+        foreach (var lot in lots)
         {
             var inCounted = converter.Convert(lot.Quantity, lot.UnitId, countedUnitId);
             if (inCounted.IsFailure)
@@ -385,7 +410,17 @@ public sealed class RecordCountCommand(
             recorded += inCounted.Value;
         }
 
-        var delta = countedValue - recorded;
+        // Keep a converted count at full precision until it reaches the lot unit.
+        var convertedLot = lots.FirstOrDefault(lot => lot.UnitId != countedUnitId);
+        var target = convertedLot is null ? ProductStock.PostedQuantity(countedValue) : countedValue;
+        var delta = target - recorded;
+        if (delta > 0m)
+        {
+            var addition = ResolveAddition(delta, convertedLot, converter);
+            if (addition.IsFailure)
+                return addition.Error;
+            delta = addition.Value;
+        }
 
         if (delta == 0m)
             return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
@@ -412,14 +447,62 @@ public sealed class RecordCountCommand(
 
             var outcome = stock.Consume(
                 consumeAmount, countedUnitId, consumeReason, converter, userId, clock,
-                sourceType: StockSourceType.Manual, locationId: locationId);
+                sourceType: StockSourceType.Manual, locationId: locationId, countTarget: target);
 
             if (outcome.IsFailure)
                 return outcome.Error;
 
+            if (!outcome.Value.ConsumedStock && !outcome.Value.HasShortfall)
+                return new RecordCountOutcome(CountDirection.NoOp, 0m, 0m);
+
+            // When the final deduction depletes its lot, the next FEFO lot may
+            // have a different precision. Resolve the remainder as a retry would.
+            var applied = outcome.Value.AppliedAmount;
+            var residual = target - (recorded - applied);
+            if (residual > 0m)
+            {
+                var nextConverted = lots.FirstOrDefault(lot => lot.IsActive && lot.UnitId != countedUnitId);
+                var remainder = ResolveAddition(residual, nextConverted, converter);
+                if (remainder.IsFailure)
+                    return remainder.Error;
+                if (remainder.Value > 0m)
+                {
+                    stock.AddStock(remainder.Value, countedUnitId, locationId, userId, clock,
+                        sourceType: StockSourceType.Manual, reason: StockReason.Correction);
+                    applied -= remainder.Value;
+                }
+            }
+
             await stocks.SaveChangesAsync(ct);
-            return new RecordCountOutcome(CountDirection.Down, consumeAmount, outcome.Value.ShortfallAmount);
+            return new RecordCountOutcome(CountDirection.Down, applied, outcome.Value.ShortfallAmount);
         }
+    }
+
+    private Result<decimal> ResolveAddition(decimal delta, StockEntry? convertedLot, IQuantityConverter converter)
+    {
+        var posted = ProductStock.PostedQuantity(delta);
+        if (posted == 0m || convertedLot is null)
+            return posted;
+
+        // A new counted-unit lot can lead FEFO on retry. Keep the same
+        // conversion boundary even when the counted unit comes first.
+        var projected = converter.Convert(delta, countedUnitId, convertedLot.UnitId);
+        if (projected.IsFailure)
+            return projected.Error;
+        if (ProductStock.PostedQuantity(convertedLot.Quantity + projected.Value) == convertedLot.Quantity)
+            return 0m;
+
+        // Avoid an overshoot that the first converted lot could deduct.
+        if (posted > delta)
+        {
+            var excess = converter.Convert(posted - delta, countedUnitId, convertedLot.UnitId);
+            if (excess.IsFailure)
+                return excess.Error;
+            if (ProductStock.PostedQuantity(convertedLot.Quantity - excess.Value) < convertedLot.Quantity)
+                return decimal.Round(delta, 6, MidpointRounding.ToZero);
+        }
+
+        return posted;
     }
 }
 
@@ -465,7 +548,8 @@ public sealed class AddCountedItemCommand(
     /// <see cref="RecordCountCommand"/> needs the conversion in place to accept the counted unit.
     /// </summary>
     decimal? conversionFactor = null,
-    ILogger<AddCountedItemCommand>? logger = null)
+    ILogger<AddCountedItemCommand>? logger = null,
+    ILogger<RecordCountCommand>? countLogger = null)
 {
     /// <summary>
     /// Creates the tracked product and records the opening-balance count.
@@ -521,7 +605,7 @@ public sealed class AddCountedItemCommand(
             var countCmd = new RecordCountCommand(
                 productId, locationId, countedValue, countedUnitId,
                 StockReason.Correction, userId, stocks, conversions, clock, tenant,
-                expiryDate: expiryDate);
+                expiryDate: expiryDate, logger: countLogger);
 
             var countResult = await countCmd.ExecuteAsync(ct);
             if (countResult.IsFailure)
@@ -547,7 +631,8 @@ public sealed class SaveCountsCommand(
     IProductStockRepository stocks,
     IProductConversionProvider conversions,
     IClock clock,
-    ITenantContext tenant)
+    ITenantContext tenant,
+    ILogger<RecordCountCommand>? countLogger = null)
 {
     public async Task<Result<IReadOnlyList<CountItemResult>>> ExecuteAsync(CancellationToken ct = default)
     {
@@ -569,7 +654,7 @@ public sealed class SaveCountsCommand(
                 conversions,
                 clock,
                 tenant,
-                expiryDate: item.ExpiryDate);
+                expiryDate: item.ExpiryDate, logger: countLogger);
 
             var result = await cmd.ExecuteAsync(ct);
 

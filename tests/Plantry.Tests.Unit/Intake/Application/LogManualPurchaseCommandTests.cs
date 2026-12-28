@@ -227,11 +227,15 @@ public sealed class LogManualPurchaseCommandTests
         Assert.Empty(repo.Sessions);
     }
 
-    [Fact]
-    public async Task Rejects_A_Non_Positive_Quantity()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(4)]
+    public async Task Rejects_A_Non_Positive_Quantity(int tenMillionths)
     {
         var productId = Guid.CreateVersion7();
-        var lines = new List<ManualPurchaseLineInput> { new(productId, null, null, 0m, _unitId, _locationId) };
+        var quantity = tenMillionths / 10_000_000m;
+        var lines = new List<ManualPurchaseLineInput> { new(productId, null, null, quantity, _unitId, _locationId) };
         var repo = new FakeImportSessionRepository();
 
         var result = await Command(lines, repo).ExecuteAsync();

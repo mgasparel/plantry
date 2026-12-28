@@ -97,7 +97,7 @@ public sealed class TransferHouseholdExpiryDefaultsTests(PostgresFixture db) : I
         {
             var stock = ProductStock.Start(_household, _productId, Clock);
             stock.AddStock(2m, _unitId, _fridgeId, Guid.CreateVersion7(), Clock, expiryDate: Today.AddDays(5));
-            await inventoryDb.ProductStocks.AddAsync(stock);
+            inventoryDb.AddStock(stock);
             await inventoryDb.SaveChangesAsync();
         }
     }

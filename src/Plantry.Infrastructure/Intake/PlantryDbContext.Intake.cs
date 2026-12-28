@@ -11,6 +11,7 @@ public sealed partial class PlantryDbContext
 {
     public DbSet<ImportSession> ImportSessions => Set<ImportSession>();
     public DbSet<ImportLine> ImportLines => Set<ImportLine>();
+    public DbSet<PurchaseAllocation> PurchaseAllocations => Set<PurchaseAllocation>();
     public DbSet<StagedProduct> StagedProducts => Set<StagedProduct>();
     public DbSet<ImportReceipt> ImportReceipts => Set<ImportReceipt>();
 
@@ -20,6 +21,7 @@ public sealed partial class PlantryDbContext
         {
             b.ToTable("import_session", "intake");
             b.HasKey(s => s.Id);
+            b.Property(s => s.RequiresPurchaseReview).HasColumnName("requires_purchase_review");
             // Every child FK carries the household discriminator as well as the session id. The
             // alternate key is already present in the initial migration (it was added there via SQL
             // while the original EF model still used single-column relationships).
@@ -91,6 +93,14 @@ public sealed partial class PlantryDbContext
         {
             b.ToTable("import_line", "intake");
             b.HasKey(l => l.Id);
+            b.HasAlternateKey(l => new { l.HouseholdId, l.Id }).HasName("uq_import_line_household_line");
+            b.Property(l => l.StockRestriction).HasColumnName("stock_restriction").HasConversion<string>();
+            b.HasMany(l => l.Allocations).WithOne()
+                .HasForeignKey(a => new { a.HouseholdId, a.LineId })
+                .HasPrincipalKey(l => new { l.HouseholdId, l.Id })
+                .HasConstraintName("fk_allocation_line")
+                .OnDelete(DeleteBehavior.NoAction);
+            b.Navigation(l => l.Allocations).HasField("_allocations").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.Property(l => l.Id)
                 .HasConversion(id => id.Value, v => ImportLineId.From(v))
                 .HasColumnName("line_id")
@@ -162,7 +172,7 @@ public sealed partial class PlantryDbContext
                         l => l == null ? null : l.ToList()));
             b.Property(l => l.ProductId).HasColumnName("product_id");
             b.Property(l => l.SkuId).HasColumnName("sku_id");
-            b.Property(l => l.Quantity).HasColumnName("quantity").HasPrecision(12, 3);
+            b.Property(l => l.Quantity).HasColumnName("quantity").HasPrecision(15, 6);
             b.Property(l => l.UnitId).HasColumnName("unit_id");
             b.Property(l => l.LocationId).HasColumnName("location_id");
             b.Property(l => l.ExpiryDate).HasColumnName("expiry_date");
@@ -180,7 +190,7 @@ public sealed partial class PlantryDbContext
             b.Property(l => l.JournalId).HasColumnName("journal_id");
             b.Property(l => l.PriceObservationId).HasColumnName("price_observation_id");
             b.Property(l => l.CreatedProductId).HasColumnName("created_product_id");
-            b.Property(l => l.AmendedQuantity).HasColumnName("amended_quantity").HasPrecision(12, 3);
+            b.Property(l => l.AmendedQuantity).HasColumnName("amended_quantity").HasPrecision(15, 6);
             b.Property(l => l.AmendedAt).HasColumnName("amended_at");
 
             b.HasIndex(l => l.SessionId).HasDatabaseName("ix_import_line_session");
@@ -198,6 +208,27 @@ public sealed partial class PlantryDbContext
             // schema, so the index gives complete legacy coverage without a backfill migration.
             b.HasIndex(l => new { l.HouseholdId, l.JournalId }).HasDatabaseName("ix_import_line_household_journal");
             b.HasQueryFilter(l => l.HouseholdId == HouseholdId.From(_householdId));
+        });
+
+        builder.Entity<PurchaseAllocation>(b =>
+        {
+            b.ToTable("purchase_allocation", "intake");
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Id).HasColumnName("allocation_id").ValueGeneratedNever();
+            b.Property(a => a.HouseholdId)
+                .HasConversion(id => id.Value, v => HouseholdId.From(v)).HasColumnName("household_id");
+            b.Property(a => a.LineId)
+                .HasConversion(id => id.Value, v => ImportLineId.From(v)).HasColumnName("line_id");
+            b.Property(a => a.ProductId).HasColumnName("product_id");
+            b.Property(a => a.Quantity).HasColumnName("quantity").HasPrecision(15, 6);
+            b.Property(a => a.UnitId).HasColumnName("unit_id");
+            b.Property(a => a.DestinationId).HasColumnName("destination_id");
+            b.Property(a => a.ExpiryDate).HasColumnName("expiry_date");
+            b.Property(a => a.ExpiryBasis).HasColumnName("expiry_basis").HasConversion<string>();
+            b.Property(a => a.ExpiryDays).HasColumnName("expiry_days");
+            b.Property(a => a.AcquisitionCondition).HasColumnName("acquisition_condition").HasConversion<string>();
+            b.HasAlternateKey(a => new { a.HouseholdId, a.ProductId, a.Id }).HasName("uq_allocation_household_product_id");
+            b.HasQueryFilter(a => a.HouseholdId == HouseholdId.From(_householdId));
         });
 
         builder.Entity<StagedProduct>(b =>

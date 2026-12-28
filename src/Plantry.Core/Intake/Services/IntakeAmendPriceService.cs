@@ -14,20 +14,11 @@ public sealed class IntakeAmendPriceService(
     ILogger<RecordAmendedObservationCommand> logger) : IAmendPricePort
 {
     public async Task<Result<Guid>> AmendAsync(
-        Guid originalObservationId, decimal correctedQuantity, Guid userId, CancellationToken ct = default)
+        Guid liveObservationId, decimal correctedQuantity, Guid userId, CancellationToken ct = default)
     {
-        var live = await repository.FindAsync(PriceObservationId.From(originalObservationId), ct);
+        var live = await repository.FindAsync(PriceObservationId.From(liveObservationId), ct);
         if (live is null)
             return RecordAmendedObservationCommand.OriginalNotFound;
-
-        // Walk forward to the true live (not-yet-superseded) tail — the id we were handed may be stale.
-        while (live.SupersededById is { } nextId)
-        {
-            var next = await repository.FindAsync(nextId, ct);
-            if (next is null)
-                return RecordAmendedObservationCommand.OriginalNotFound;
-            live = next;
-        }
 
         // Idempotent re-drive (A10): a prior attempt's price leg already landed at this corrected quantity.
         if (live.Quantity == correctedQuantity)

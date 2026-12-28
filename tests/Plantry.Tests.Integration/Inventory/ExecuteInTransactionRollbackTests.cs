@@ -14,7 +14,7 @@ namespace Plantry.Tests.Integration.Inventory;
 /// must roll back a write that flushed inside its delegate when the delegate's own return value is a
 /// failed <see cref="Result"/>/<see cref="Result{T}"/> — not just on a thrown exception. Commands return
 /// failures rather than throwing, so the pre-fix unconditional CommitAsync left a durable partial effect
-/// (a stock_entry/stock_journal_entry pair) behind a response the caller saw as an error. A unit test
+/// (a lot/stock_journal_entry pair) behind a response the caller saw as an error. A unit test
 /// against the in-memory <c>FakeProductStockRepository</c> cannot catch this — that fake's
 /// <c>ExecuteInTransactionAsync</c> just invokes the delegate inline (see its doc comment); this defect
 /// lives in the real EF/Postgres transaction boundary, so it needs a real database.
@@ -49,7 +49,7 @@ public sealed class ExecuteInTransactionRollbackTests(PostgresFixture db) : IAsy
             // followed by a downstream failure the caller reports back as an error.
             var stock = ProductStock.Start(_household, _productId, SystemClock.Instance);
             stock.AddStock(12m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await ctx.ProductStocks.AddAsync(stock, ct);
+            ctx.AddStock(stock);
             await ctx.SaveChangesAsync(ct);
 
             return Result<int>.Failure(Error.Custom("Test.Simulated", "downstream failure after a flushed write"));
@@ -64,7 +64,7 @@ public sealed class ExecuteInTransactionRollbackTests(PostgresFixture db) : IAsy
             .SingleOrDefaultAsync(p => p.HouseholdId == _household && p.ProductId == _productId);
 
         // The whole aggregate — root, lot, and journal row — must be gone; nothing survives a
-        // rolled-back transaction (plantry-bxzh's reported symptom: a stock_entry +
+        // rolled-back transaction (plantry-bxzh's reported symptom: a lot +
         // stock_journal_entry committed despite the command reporting failure).
         Assert.Null(persisted);
     }
@@ -79,7 +79,7 @@ public sealed class ExecuteInTransactionRollbackTests(PostgresFixture db) : IAsy
         {
             var stock = ProductStock.Start(_household, _productId, SystemClock.Instance);
             stock.AddStock(12m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await ctx.ProductStocks.AddAsync(stock, ct);
+            ctx.AddStock(stock);
             await ctx.SaveChangesAsync(ct);
             return Result<int>.Success(1);
         });
@@ -106,7 +106,7 @@ public sealed class ExecuteInTransactionRollbackTests(PostgresFixture db) : IAsy
             {
                 var stock = ProductStock.Start(_household, _productId, SystemClock.Instance);
                 stock.AddStock(12m, _unitId, _locationId, _userId, SystemClock.Instance);
-                await ctx.ProductStocks.AddAsync(stock, ct);
+                ctx.AddStock(stock);
                 await ctx.SaveChangesAsync(ct);
                 throw new InvalidOperationException("boom");
             }));
@@ -127,7 +127,7 @@ public sealed class ExecuteInTransactionRollbackTests(PostgresFixture db) : IAsy
         {
             var stock = ProductStock.Start(_household, _productId, SystemClock.Instance);
             stock.AddStock(12m, _unitId, _locationId, _userId, SystemClock.Instance);
-            await ctx.ProductStocks.AddAsync(stock, ct);
+            ctx.AddStock(stock);
             await ctx.SaveChangesAsync(ct);
             return Result.Failure(Error.Custom("Test.Simulated", "downstream failure"));
         });
@@ -140,17 +140,13 @@ public sealed class ExecuteInTransactionRollbackTests(PostgresFixture db) : IAsy
         Assert.Null(persisted);
     }
 
-    [Fact(DisplayName = "TryAddAndSaveAsync's savepoint lets the ambient transaction survive a duplicate-key INSERT")]
-    public async Task TryAddAndSaveAsync_Savepoint_Survives_Duplicate_Key_Insert_Inside_Ambient_Transaction()
+    [Fact(DisplayName = "TryAddAndSaveAsync leaves the ambient transaction usable when stock already exists")]
+    public async Task TryAddAndSaveAsync_ExistingStock_LeavesAmbientTransactionUsable()
     {
-        // Pre-existing root for (household, productId) — the primary key is (household_id,
-        // product_id) (see the InitialPantrySchema migration), so a second INSERT for the same
-        // pair is a duplicate-key violation, exactly the race RecordCountCommand's first-ever-
-        // stock branch handles by falling back to the delta path.
         await using var seedDb = NewInventoryDb();
         var existing = ProductStock.Start(_household, _productId, SystemClock.Instance);
         existing.AddStock(5m, _unitId, _locationId, _userId, SystemClock.Instance);
-        await seedDb.ProductStocks.AddAsync(existing);
+        seedDb.AddStock(existing);
         await seedDb.SaveChangesAsync();
 
         await using var ctx = NewInventoryDb();
@@ -161,9 +157,6 @@ public sealed class ExecuteInTransactionRollbackTests(PostgresFixture db) : IAsy
             var racer = ProductStock.Start(_household, _productId, SystemClock.Instance);
             racer.AddStock(99m, _unitId, _locationId, _userId, SystemClock.Instance);
 
-            // Without the savepoint fix, this failed INSERT aborts the whole Postgres
-            // transaction (25P02) and the FindForUpdateAsync below throws instead of returning
-            // the pre-existing root.
             var inserted = await repo.TryAddAndSaveAsync(racer, ct);
             Assert.False(inserted);
 

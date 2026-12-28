@@ -79,21 +79,17 @@ internal sealed class FakeImportSessionRepository : IImportSessionRepository
             .Take(take)
             .ToList());
 
-    public Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
-        HouseholdId householdId, IReadOnlyCollection<Guid> lineIds, IReadOnlyCollection<Guid> legacyJournalIds,
-        CancellationToken ct = default)
-    {
-        var lineIdSet = lineIds.ToHashSet();
-        var journalIdSet = legacyJournalIds.ToHashSet();
+    public Dictionary<Guid, Guid> MovementLineIds { get; } = [];
 
+    public Task<IReadOnlyList<ImportLineProvenanceRow>> FindLinesForProvenanceAsync(
+        HouseholdId householdId, IReadOnlyCollection<Guid> movementIds, CancellationToken ct = default)
+    {
         var rows = Sessions
             .Where(s => s.HouseholdId == householdId)
             .SelectMany(s => s.Lines.Select(l => (Session: s, Line: l)))
-            .Where(x => lineIdSet.Contains(x.Line.Id.Value) ||
-                        (x.Line.JournalId is { } jid && journalIdSet.Contains(jid)))
-            .Select(x => new ImportLineProvenanceRow(
-                x.Line.Id.Value, x.Session.Id.Value, x.Line.JournalId!.Value,
-                x.Session.MerchantText, x.Session.PurchaseDate, x.Session.CreatedAt))
+            .SelectMany(x => movementIds.Where(id => MovementLineIds.GetValueOrDefault(id) == x.Line.Id.Value)
+                .Select(id => new ImportLineProvenanceRow(x.Line.Id.Value, x.Session.Id.Value, id,
+                    x.Session.MerchantText, x.Session.PurchaseDate, x.Session.CreatedAt)))
             .ToList();
 
         return Task.FromResult<IReadOnlyList<ImportLineProvenanceRow>>(rows);
@@ -104,6 +100,9 @@ internal sealed class FakeImportSessionRepository : IImportSessionRepository
             .Where(s => s.HouseholdId == householdId)
             .SelectMany(s => s.Lines)
             .SingleOrDefault(l => l.Id == lineId));
+
+    public Task<Guid?> FindOwnedPriceAsync(ImportLine line, Guid productId, Guid saleUnitId, CancellationToken ct) =>
+        Task.FromResult(line.PriceObservationId);
 
     public Task<ImportLine?> FindCommittedLineByJournalIdAsync(
         HouseholdId householdId, Guid journalId, CancellationToken ct = default) =>
@@ -204,7 +203,7 @@ internal sealed class FakeAddStockPort : IAddStockPort
 
     public Task<Guid> AddStockAsync(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default)
+        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default, Guid? purchaseAllocationId = null)
     {
         if (FailOnCall == ProductIds.Count + 1)
             throw new InvalidOperationException("simulated mid-batch stock failure");
