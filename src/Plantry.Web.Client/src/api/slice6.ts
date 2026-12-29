@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query';
 type Schema = components['schemas'];
 export type IntakeOptions = Schema['IntakeOptions'];
 export type PurchaseLine = Schema['ManualIntakeLine'];
+export type PurchasePortion = Schema['PurchasePortion'];
 export type Review = Schema['IntakeReviewResponse'];
 export type ReviewRow = Schema['LineHydration'];
 export type StagedProduct = Schema['StagedProductHydration'];

@@ -218,8 +218,7 @@ public sealed class CommitSessionCommand(
         if (line.Breakdown is { } breakdown)
         {
             context.Reference ??= await referenceData.GetAsync(ct);
-            if (!context.Reference.ValidOptions(line.UnitId, line.LocationId, null, null, null) ||
-                breakdown.Portions?.Any(p => p is null || context.Reference.Locations.All(l => l.Id != p.LocationId)) == true)
+            if (!context.Reference.ValidOptions(line.UnitId, line.LocationId, null, null, null, breakdown))
             {
                 var invalid = Error.Custom("Intake.InvalidBreakdown", "Choose a valid household unit and location for every pack or portion.");
                 logger.LogWarning("Purchase destination validation failed for session {SessionId}, line {LineId}: {ErrorCode}.",

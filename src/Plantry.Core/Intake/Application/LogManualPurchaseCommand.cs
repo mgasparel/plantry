@@ -162,11 +162,8 @@ public sealed class LogManualPurchaseCommand(
         {
             var input = lines[i];
             if (!reference.ValidOptions(input.UnitId, input.LocationId, input.NewProductDefaultUnitId,
-                input.NewProductDefaultLocationId, input.NewProductCategoryId))
+                input.NewProductDefaultLocationId, input.NewProductCategoryId, input.Breakdown))
                 return Error.Custom("Intake.InvalidLineOptions", "Choose a valid unit, location and product details from this household.");
-            if (input.Breakdown?.Portions is { } portions && portions.Any(p => p is null ||
-                reference.Locations.All(l => l.Id != p.LocationId)))
-                return Error.Custom("Intake.InvalidBreakdown", "Choose an active household location for every portion.");
             if (input.ProductId is { } pid && !productNames.ContainsKey(pid))
                 return Error.Custom("Intake.UnknownProduct",
                     $"Line {i + 1}: that product no longer exists — pick another or add it as a new product.");

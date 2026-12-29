@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { IntakeOptions, ReviewRow, StagedProduct } from '../../api/slice6';
+import type { IntakeOptions, PurchasePortion, ReviewRow, StagedProduct } from '../../api/slice6';
 import { Badge, SegmentedControl, uiStyles as ui } from '../../components/ui/Primitives';
 import { approvedSizeFor, differsFromBaseline, selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
 import { ghost, secondary } from './IntakeCommon';
@@ -405,13 +405,15 @@ export function LineFields({
           value={draft.unitId}
           onChange={(unitId) => update({ unitId })}
         />
-        <Picker
-          title="Location"
-          optional={clearing}
-          choices={options.locations}
-          value={draft.locationId}
-          onChange={(locationId) => update({ locationId })}
-        />
+        {!draft.breakdown?.portions && (
+          <Picker
+            title="Location"
+            optional={clearing}
+            choices={options.locations}
+            value={draft.locationId}
+            onChange={(locationId) => update({ locationId })}
+          />
+        )}
         <label className={ui.field}>
           Price
           <input
@@ -423,15 +425,17 @@ export function LineFields({
             onChange={(e) => update({ price: e.target.value || null })}
           />
         </label>
-        <label className={ui.field}>
-          Expiry
-          <input
-            type="date"
-            className={ui.input}
-            value={draft.expiryDate ?? ''}
-            onChange={(e) => update({ expiryDate: e.target.value || null })}
-          />
-        </label>
+        {!draft.breakdown?.portions && (
+          <label className={ui.field}>
+            Expiry
+            <input
+              type="date"
+              className={ui.input}
+              value={draft.expiryDate ?? ''}
+              onChange={(e) => update({ expiryDate: e.target.value || null })}
+            />
+          </label>
+        )}
       </div>
       {!clearing && draft.unitId && draft.locationId && (Number(draft.quantity) > 0 || draft.breakdown) && (
         <PurchaseLots draft={draft} options={options} onChange={update}
@@ -439,6 +443,19 @@ export function LineFields({
       )}
     </div>
   );
+}
+
+export function PortionSummary({ portions, locations, unit }: {
+  portions: PurchasePortion[];
+  locations: IntakeOptions['locations'];
+  unit?: string;
+}) {
+  return portions.map((portion, index) => (
+    <span key={index}>
+      {portion.quantity} {unit} · {locations.find(l => l.id === portion.locationId)?.name}
+      {portion.expiryDate && ' · Expires ' + portion.expiryDate}
+    </span>
+  ));
 }
 
 // Match the server's transaction working-set budget before allocating editor rows.
@@ -503,7 +520,7 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
             onChange={locationId => onChange({ breakdown: { ...uniform, portions: portions.map((p, i) =>
               i === index ? { ...p, locationId } : p) } })} />
           <label className={ui.field}>
-            Expiry
+            {uniform ? 'Pack ' : 'Portion '}{index + 1} expiry
             <input className={ui.input} type="date" value={part.expiryDate ?? ''}
               onChange={event => onChange({ breakdown: { ...uniform, portions: portions.map((p, i) =>
                 i === index ? { ...p, expiryDate: event.target.value || null } : p) } })} />
@@ -546,7 +563,7 @@ export function complete(draft: Draft) {
   return Boolean(
     !draft.needsReview && Number(draft.quantity) > 0 &&
     draft.unitId &&
-    draft.locationId &&
+    (portions || draft.locationId) &&
     (draft.createNew
       ? draft.newProductName?.trim() && draft.newProductDefaultUnitId
       : draft.productId),

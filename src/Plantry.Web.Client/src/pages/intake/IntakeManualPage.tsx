@@ -5,7 +5,7 @@ import { ApiError } from '../../api/client';
 import { intakeApi, refreshIntake } from '../../api/slice6';
 import { Card, PageHeader, Sheet, uiStyles as ui } from '../../components/ui/Primitives';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
-import { complete, LineFields, StoreField, type StoreSelection } from './IntakeFields';
+import { complete, LineFields, PortionSummary, StoreField, type StoreSelection } from './IntakeFields';
 import { draftFor, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
@@ -97,6 +97,7 @@ export function IntakeManualPage() {
             {rows.map((row, index) => {
               const name =
                 row.newProductName ?? ref.products.find((p) => p.id === row.productId)?.name;
+              const unit = ref.units.find((u) => u.id === row.unitId)?.code;
               return (
                 <div key={index} className={styles.row}>
                   <button
@@ -105,12 +106,14 @@ export function IntakeManualPage() {
                     onClick={() => setEdit({ index, draft: row })}
                   >
                     <strong>{name}</strong>
-                    <span>
-                      {row.quantity} {ref.units.find((u) => u.id === row.unitId)?.code} ·{' '}
-                      {row.breakdown?.portions?.map((portion) =>
-                        ref.locations.find((l) => l.id === portion.locationId)?.name).join(', ') ??
-                        ref.locations.find((l) => l.id === row.locationId)?.name}
-                    </span>
+                    <span>{row.quantity} {unit}</span>
+                    {row.breakdown?.portions ? (
+                      <PortionSummary portions={row.breakdown.portions} locations={ref.locations} unit={unit} />
+                    ) : (
+                      <span>{ref.locations.find((l) => l.id === row.locationId)?.name}
+                        {row.expiryDate && ' · Expires ' + row.expiryDate}
+                      </span>
+                    )}
                     <span>{money(row.price, data.currencySymbol)}</span>
                   </button>
                   <button

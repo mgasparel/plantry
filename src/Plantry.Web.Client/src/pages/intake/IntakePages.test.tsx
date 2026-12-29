@@ -169,7 +169,15 @@ describe('Intake', () => {
     fireEvent.change(screen.getByLabelText('Quantity per pack'), { target: { value: '12' } });
     fireEvent.click(screen.getByText('Choose locations by pack'));
     fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    expect(screen.queryByLabelText('Location')).toBeNull();
+    expect(screen.queryByLabelText('Expiry')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
     fireEvent.change(screen.getByLabelText('Price'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Save line'));
+    expect(screen.getByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
+    fireEvent.click(screen.getByText('Milk'));
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
     fireEvent.click(screen.getByText('Save line'));
     fireEvent.click(screen.getByText('Log purchase'));
     await screen.findByText('Connection lost');
@@ -180,7 +188,10 @@ describe('Intake', () => {
     expect(first.purchaseDate).toBe('2026-08-15');
     expect(first.lines?.[0]).toMatchObject({ price: '12',
       quantity: 24, breakdown: { saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
-        portions: [{ locationId: 'fridge', quantity: 12 }, { locationId: 'garage', quantity: 12 }] },
+        portions: [
+          { locationId: 'fridge', quantity: 12, expiryDate: '2026-08-21' },
+          { locationId: 'garage', quantity: 12, expiryDate: '2026-08-24' },
+        ] },
     });
     vi.setSystemTime(Date.parse('2026-08-16T00:00:01.123Z'));
     await act(async () => {
@@ -211,29 +222,70 @@ describe('Intake', () => {
     expect(submit.mock.calls[3]![0].sessionId).not.toBe(first.sessionId);
   });
 
-  it('shows each saved destination once when a confirmed review is reloaded', async () => {
+  it('reloads and edits per-pack destinations and dates without displaying unused line defaults', async () => {
     const locations = [...ref.locations, { id: 'garage', name: 'Garage' }];
     const saved = {
       ...row,
-      line: { ...row.line, status: 'Confirmed', quantity: 24, locationId: 'fridge' },
-      prefill: { ...row.prefill, quantity: 24 },
+      line: { ...row.line, status: 'Confirmed', quantity: 24, locationId: 'archived', expiryDate: '2026-08-21' },
+      prefill: { ...row.prefill, quantity: 24, locationId: 'archived' },
       observedCases: 2,
       approvedPerCase: 12,
       breakdown: {
         saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
         portions: [
-          { quantity: 12, unitId: 'l', locationId: 'fridge' },
-          { quantity: 12, unitId: 'l', locationId: 'garage' },
+          { quantity: 12, unitId: 'l', locationId: 'fridge', expiryDate: '2026-08-22' },
+          { quantity: 12, unitId: 'l', locationId: 'garage', expiryDate: '2026-08-24' },
         ],
       },
     };
     vi.spyOn(intakeApi, 'review').mockResolvedValue({ ...review, locations, lines: [saved] });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Review stopped'));
     display(<IntakeReviewPage />);
-    expect(await screen.findAllByText('12 L · Fridge')).toHaveLength(1);
-    expect(screen.getAllByText('12 L · Garage')).toHaveLength(1);
+    expect(await screen.findAllByText('12 L · Fridge · Expires 2026-08-22')).toHaveLength(1);
+    expect(screen.getAllByText('12 L · Garage · Expires 2026-08-24')).toHaveLength(1);
+    expect(screen.queryByText(/Expires 2026-08-21/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /12 L · Garage/ }));
+    expect(screen.queryByLabelText('Location')).toBeNull();
+    expect(screen.queryByLabelText('Expiry')).toBeNull();
     expect(screen.getByLabelText('Pack 1 location')).toHaveValue('fridge');
     expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
+    expect(screen.getByLabelText('Pack 1 expiry')).toHaveValue('2026-08-22');
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.change(screen.getByLabelText('Pack 1 expiry'), { target: { value: '2026-08-23' } });
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'fridge' } });
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![2].breakdown?.portions).toEqual([
+      { quantity: 12, unitId: 'l', locationId: 'fridge', expiryDate: '2026-08-23' },
+      { quantity: 12, unitId: 'l', locationId: 'fridge', expiryDate: '2026-08-24' },
+    ]);
+    fireEvent.click(screen.getByText('Use one location'));
+    expect(screen.getByLabelText('Expiry')).toHaveValue('2026-08-21');
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'garage' } });
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]![2]).toMatchObject({ locationId: 'garage', expiryDate: '2026-08-21',
+      breakdown: { saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12, portions: null } });
+  });
+
+  it('shows individual expiry dates for measured portions and restores shared fields when cleared', async () => {
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: ref });
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Split into known portions'));
+    expect(screen.queryByLabelText('Location')).toBeNull();
+    expect(screen.queryByLabelText('Expiry')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Portion 1'), { target: { value: '0.4' } });
+    fireEvent.change(screen.getByLabelText('Portion 2'), { target: { value: '0.6' } });
+    fireEvent.change(screen.getByLabelText('Portion 1 expiry'), { target: { value: '2026-08-20' } });
+    fireEvent.click(screen.getByText('Save line'));
+    expect(screen.getByText('0.4 L · Fridge · Expires 2026-08-20')).toBeVisible();
+    expect(screen.getByText('0.6 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Clear breakdown'));
+    expect(screen.getByLabelText('Location')).toHaveValue('fridge');
+    expect(screen.getByLabelText('Expiry')).toHaveValue('2026-08-21');
   });
 
   it('rejects an infeasible manual expansion before creating pack editor rows', async () => {

@@ -13,7 +13,7 @@ import {
   stampOpacity,
 } from '../deals/dealDeckLogic';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
-import { complete, LineFields, StoreField, type StoreSelection } from './IntakeFields';
+import { complete, LineFields, PortionSummary, StoreField, type StoreSelection } from './IntakeFields';
 import { differsFromBaseline, draftFor, priceFor, rebaseDraft, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
@@ -116,14 +116,14 @@ function LineSummary({ row, data }: { row: ReviewRow; data: Review }) {
         <span>{row.observedCases} × {row.approvedPerCase ?? row.pack.unitsPerCase} = {prefill.quantity} {unit?.code}
           {row.approvedPerCase == null && ' · From your purchases'}</span>
       )}
-      {row.breakdown?.portions?.map((portion, i) => (
-        <span key={i}>{portion.quantity} {unit?.code} · {data.locations.find(l => l.id === portion.locationId)?.name}</span>
-      ))}
+      {row.breakdown?.portions && (
+        <PortionSummary portions={row.breakdown.portions} locations={data.locations} unit={unit?.code} />
+      )}
       {!row.quantityEntered && row.estimate?.source === 'PurchaseHistory' && (
         <span>Based on {row.estimate.purchases} {row.estimate.purchases === 1 ? 'purchase' : 'purchases'}</span>
       )}
       {!row.quantityEntered && row.estimate?.source === 'ConfirmedConversion' && <span>Confirmed conversion</span>}
-      {line.expiryDate && <span>Expires {line.expiryDate}</span>}
+      {!row.breakdown?.portions && line.expiryDate && <span>Expires {line.expiryDate}</span>}
       {pct > 0 && (
         <Badge tone={delta < 0 ? 'success' : 'warning'}>
           {delta < 0 ? '▼' : '▲'} {pct}% vs last time

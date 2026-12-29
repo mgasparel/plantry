@@ -1850,6 +1850,54 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         await VerifySinglePurchaseAsync();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Archived_shared_location_is_ignored_when_all_portions_have_active_destinations(bool manual)
+    {
+        await using var context = NewIntakeDb();
+        var old = Location.Create(_household, "Old pantry", LocationType.Ambient);
+        var garage = Location.Create(_household, "Garage", LocationType.Ambient);
+        context.Locations.AddRange(old, garage);
+        var breakdown = new PurchaseBreakdown(2, 1, 12m,
+        [
+            new(12m, _gramsId.Value, _locationId, ReviewDate),
+            new(12m, _gramsId.Value, garage.Id.Value, ReviewDate.AddDays(1))
+        ]);
+        var id = ImportSessionId.New();
+        if (!manual)
+        {
+            var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+            session.MarkReady("Shop", Clock.UtcNow);
+            var line = session.AddLine(1, "Flour", SuggestedConfidence.High, null);
+            Assert.True(line.Confirm(_productId.Value, null, 24m, _gramsId.Value, old.Id.Value,
+                ReviewDate.AddDays(-1), 12m, breakdown: breakdown).IsSuccess);
+            context.ImportSessions.Add(session);
+            id = session.Id;
+        }
+        await context.SaveChangesAsync();
+        old.Archive(Clock);
+        await context.SaveChangesAsync();
+        if (manual)
+        {
+            var input = new ManualPurchaseLineInput(_productId.Value, null, null, 24m, _gramsId.Value, old.Id.Value,
+                12m, ReviewDate.AddDays(-1), breakdown);
+            Assert.Equal(id, (await Manual(context, id, [input]).ExecuteAsync()).Value);
+        }
+        else
+            Assert.True((await ExecuteCommitWithRealAdaptersAsync(id, null)).IsSuccess);
+
+        await using var verify = NewIntakeDb();
+        var lots = await verify.StockEntries.OrderBy(l => l.ExpiryDate).ToListAsync();
+        Assert.Equal(new[] { _locationId, garage.Id.Value }, lots.Select(l => l.LocationId));
+        Assert.Equal(new DateOnly?[] { ReviewDate, ReviewDate.AddDays(1) }, lots.Select(l => l.ExpiryDate));
+        Assert.Equal(2, await verify.StockMovements.CountAsync());
+        Assert.Equal(12m, (await verify.PriceObservations.SingleAsync()).Price);
+        var summary = await new GetCommittedSessionSummaryQuery(id, new ImportSessionRepository(verify),
+            new TestTenant(_household.Value)).ExecuteAsync();
+        Assert.Equal(ReviewDate, summary.Value.SoonestExpiry);
+    }
+
     [Fact]
     public async Task Archived_destination_is_logged_and_blocks_the_entire_purchase()
     {

@@ -100,6 +100,33 @@ public sealed class Slice6ApiTests
     }
 
     [Fact]
+    public async Task Receipt_save_validates_actual_destinations_instead_of_the_unused_shared_location()
+    {
+        using var factory = new ReviewFragmentFactory();
+        using var client = factory.CreateClient();
+        Authenticate(client, ReviewSessionFixture.HouseholdAId);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
+        var line = factory.SessionA.Lines.Single(l => l.LineNo == 2);
+        var url = $"{Root}/sessions/{factory.SessionAId}/lines/{line.Id.Value}";
+        var archived = Guid.NewGuid();
+        var unitId = ReviewSessionFixture.EachUnitId;
+        var first = new PurchasePortion(1m, unitId, ReviewSessionFixture.FridgeLocationId, new DateOnly(2026, 8, 22));
+        var second = first with { Quantity = 2m, ExpiryDate = new DateOnly(2026, 8, 24) };
+        var edit = new
+        {
+            reviewToken = factory.SessionA.ReviewToken, productId = ReviewSessionFixture.EggsProductId,
+            unitId, locationId = archived, quantity = 3,
+            breakdown = new PurchaseBreakdown(Portions: [first, second]),
+        };
+        await AssertProblem(await client.PutAsJsonAsync(url, edit with
+        {
+            breakdown = new PurchaseBreakdown(Portions: [first, second with { LocationId = archived }])
+        }), HttpStatusCode.UnprocessableEntity, "invalid_line_options");
+        (await client.PutAsJsonAsync(url, edit)).EnsureSuccessStatusCode();
+        Assert.Equal(new[] { first, second }, line.Breakdown!.Portions);
+    }
+
+    [Fact]
     public async Task Prepared_review_rejects_omitted_and_superseded_tokens_after_store_change()
     {
         using var factory = new ReviewFragmentFactory();

@@ -161,9 +161,8 @@ internal static class IntakeEndpoints
     {
         var reference = await provider.GetAsync(ct);
         if (!reference.ValidOptions(edit.UnitId, edit.LocationId, edit.NewProductDefaultUnitId,
-                edit.NewProductDefaultLocationId, edit.NewProductCategoryId, allowMissingLocation: edit.Quantity is null))
-            return InvalidOptions();
-        if (edit.Breakdown?.Portions?.Any(p => p is null || reference.Locations.All(l => l.Id != p.LocationId)) == true)
+                edit.NewProductDefaultLocationId, edit.NewProductCategoryId, edit.Breakdown,
+                allowMissingLocation: edit.Quantity is null))
             return InvalidOptions();
         if (!edit.CreateNew && !reference.Products.Any(p => p.Id == edit.ProductId
                 && (edit.SkuId == null || p.Skus.Any(s => s.Id == edit.SkuId))))
