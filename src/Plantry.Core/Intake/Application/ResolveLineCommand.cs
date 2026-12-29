@@ -30,7 +30,8 @@ public sealed class ResolveLineCommand(
     CaseFormat? format = null,
     Guid? reviewToken = null,
     bool? approveStoreItem = null,
-    PurchaseBreakdown? breakdown = null)
+    PurchaseBreakdown? breakdown = null,
+    Guid? stockingUnitId = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -69,11 +70,24 @@ public sealed class ResolveLineCommand(
         }
 
         if (line.Status is LineStatus.Pending or LineStatus.Confirmed && line.ObservedCases is not null
-            && line.ReceiptWeight is null && line.Match is { } match
-            && (match.Pack is null || match.Pack.ProductId != productId))
+            && line.ReceiptWeight is null)
         {
-            var suggestion = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId, productId, ct, sessionId, logger);
-            line.SaveMatch(match with { Pack = suggestion });
+            var proposal = line.Match?.Pack;
+            if (line.Match is not null && proposal?.ProductId != productId)
+                proposal = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId, productId, ct, sessionId, logger);
+
+            // A case preview uses the selected product's stocking unit even without learned packs.
+            // A new product cannot inherit the previous product's unit from a saved breakdown.
+            var expectedUnit = stockingUnitId ?? proposal?.UnitId ?? (line.ProductId == productId ? line.UnitId : null);
+            if (expectedUnit != unitId)
+            {
+                var error = Error.Custom("Intake.InvalidFormat", "Use the product’s stocking unit for this case.");
+                logger?.LogWarning("ResolveLine rejected session {SessionId} line {LineId}. Error: {ErrorCode}.",
+                    sessionId.Value, lineId.Value, error.Code);
+                return error;
+            }
+            if (line.Match is { } match && proposal != match.Pack)
+                line.SaveMatch(match with { Pack = proposal });
         }
 
         if (line.Status is LineStatus.Pending or LineStatus.Confirmed

@@ -1307,6 +1307,77 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     }
 
     [Fact]
+    public async Task Case_rematch_without_pack_history_requires_the_replacement_stock_unit_for_both_lots()
+    {
+        var tenant = new TestTenant(_household.Value);
+        var each = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var litre = CatalogUnit.Create(_household, "L", "litre", Dimension.Volume, 1m, isBase: true);
+        var cartons = Product.Create(_household, "Cartons", each.Id, Clock);
+        var milk = Product.Create(_household, "Milk", litre.Id, Clock);
+        var garage = Location.Create(_household, "Garage", LocationType.Ambient);
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        session.MarkReady("Corner shop", Clock.UtcNow);
+        var line = session.AddLine(1, "MILK", SuggestedConfidence.High, null, cases: 2);
+        var portions = new PurchasePortion[]
+        {
+            new(12m, each.Id.Value, _locationId, new DateOnly(2026, 8, 21)),
+            new(12m, each.Id.Value, garage.Id.Value, new DateOnly(2026, 8, 24)),
+        };
+        var original = new PurchaseBreakdown(2, 1, 12m, portions);
+        Assert.True(line.Confirm(cartons.Id.Value, null, 24m, each.Id.Value, _locationId, null, 12m,
+            format: new(12), breakdown: original).IsSuccess);
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Units.AddRange(each, litre);
+            setup.Products.AddRange(cartons, milk);
+            setup.Locations.Add(garage);
+            setup.ImportSessions.Add(session);
+            await setup.SaveChangesAsync();
+        }
+
+        var corrected = portions.Select(p => p with { UnitId = litre.Id.Value }).ToArray();
+        await using (var review = NewIntakeDb())
+        {
+            var sessions = new ImportSessionRepository(review);
+            var reference = new ReviewReferenceDataProvider(new ProductRepository(review), new UnitRepository(review),
+                new LocationRepository(review), new CategoryRepository(review), new StoreRepository(review));
+            var view = (await new GetSessionForReviewQuery(session.Id, sessions, reference, tenant).ExecuteAsync()).Value;
+            var stockUnit = view.ReferenceData.Products.Single(p => p.Id == milk.Id.Value).DefaultUnitId;
+            Assert.Equal(litre.Id.Value, stockUnit);
+            Assert.Empty(await sessions.PacksAsync(_household, [milk.Id.Value], default));
+
+            Task<Result> Save(Guid unit, PurchaseBreakdown breakdown) =>
+                new ResolveLineCommand(session.Id, line.Id, milk.Id.Value, null, 24m, unit, _locationId, null, 12m,
+                    sessions, tenant, format: new(12), reviewToken: view.ReviewToken, breakdown: breakdown,
+                    stockingUnitId: stockUnit).ExecuteAsync();
+
+            Assert.Equal("Intake.InvalidFormat", (await Save(each.Id.Value, original)).Error.Code);
+            Assert.Equal("Intake.InvalidBreakdown", (await Save(stockUnit, original)).Error.Code);
+            var unchanged = (await sessions.FindAsync(session.Id))!;
+            Assert.Equal(view.ReviewToken, unchanged.ReviewToken);
+            Assert.Equal(cartons.Id.Value, Assert.Single(unchanged.Lines).ProductId);
+            Assert.Equal(portions, unchanged.Lines.Single().Breakdown!.Portions);
+            Assert.True((await Save(stockUnit, original with { Portions = corrected })).IsSuccess);
+        }
+
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(session.Id, null)).IsSuccess);
+        await using var verify = NewIntakeDb();
+        var committed = await verify.ImportLines.Include(l => l.Allocations).SingleAsync();
+        Assert.Equal(milk.Id.Value, committed.ProductId);
+        Assert.Equal(litre.Id.Value, committed.UnitId);
+        Assert.Equal(corrected, committed.Breakdown!.Portions);
+        Assert.Equal(2, committed.Allocations.Count);
+        var lots = await verify.StockEntries.OrderBy(l => l.ExpiryDate).ToListAsync();
+        Assert.Equal(corrected.Select(p => (p.Quantity, p.UnitId, p.LocationId, p.ExpiryDate)),
+            lots.Select(l => (l.Quantity, l.UnitId, l.LocationId, l.ExpiryDate)));
+        var price = await verify.PriceObservations.SingleAsync();
+        Assert.Equal(milk.Id.Value, price.ProductId);
+        Assert.Equal(litre.Id.Value, price.UnitId);
+        Assert.Equal(24m, price.Quantity);
+        Assert.Equal(12m, price.Price);
+    }
+
+    [Fact]
     public async Task Reopening_a_rematch_restores_only_the_original_product_pack_and_measured_basis()
     {
         var tenant = new TestTenant(_household.Value);
@@ -1602,7 +1673,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                 var format = row.LineNo == 1 ? new CaseFormat(12) : null;
                 Assert.True((await new ResolveLineCommand(id, ImportLineId.From(row.LineId), _productId.Value,
                     null, 24, _gramsId.Value, _locationId, null, null, sessions, tenant, format: format,
-                    reviewToken: (await sessions.FindAsync(id))!.ReviewToken)
+                    reviewToken: (await sessions.FindAsync(id))!.ReviewToken,
+                    stockingUnitId: view.ReferenceData.Products.Single(p => p.Id == _productId.Value).DefaultUnitId)
                     .ExecuteAsync()).IsSuccess);
             }
         }

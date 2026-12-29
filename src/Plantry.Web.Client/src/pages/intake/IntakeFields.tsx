@@ -443,7 +443,7 @@ export function LineFields({
       )}
       {!clearing && draft.unitId && draft.locationId && (Number(draft.quantity) > 0 || draft.breakdown) && (
         <PurchaseLots draft={draft} options={options} onChange={update}
-          measured={!!row?.measured} cases={row?.observedCases} size={size} />
+          measured={!!row?.measured} cases={row?.observedCases} size={size} caseUnitId={caseUnitFor(row, draft)} />
       )}
     </div>
   );
@@ -465,13 +465,20 @@ export function PortionSummary({ portions, locations, unit }: {
 // Match the server's transaction working-set budget before allocating editor rows.
 const maxTrackedAllocations = 4096;
 
-function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
+function caseUnitFor(row: ReviewRow | undefined, draft: Draft) {
+  if (!row?.observedCases || row.measured || !draft.productId) return undefined;
+  // A case preview records its stock unit in the baseline even when no pack was learned.
+  return draft.pack?.unitId ?? (row.itemSource ? draft.quantityBaseline?.unitId : undefined);
+}
+
+function PurchaseLots({ draft, options, onChange, measured, cases, size, caseUnitId }: {
   draft: Draft;
   options: IntakeOptions;
   onChange: (change: Partial<Draft>) => void;
   measured: boolean;
   cases?: number | string | null;
   size?: number | string | null;
+  caseUnitId?: string;
 }) {
   const saved = draft.breakdown;
   const uniform = cases && size
@@ -485,7 +492,7 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
   const needsPackReview = uniform && saved && (
     Number(saved.quantityPerPack) !== Number(uniform.quantityPerPack) ||
     !!portions && !packsMatch(uniform, portions) ||
-    !!draft.pack && draft.pack.unitId !== draft.unitId
+    !!caseUnitId && caseUnitId !== draft.unitId
   );
   const setPacks = (saleUnits: number, packsPerSaleUnit: number, quantityPerPack: number) => {
     onChange({
@@ -516,8 +523,8 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
       {needsPackReview && (
         <p role="alert">
           Review the pack changes before saving.
-          {draft.pack && draft.pack.unitId !== draft.unitId &&
-            ' New unit: ' + options.units.find(u => u.id === draft.pack?.unitId)?.code + '.'}
+          {caseUnitId && caseUnitId !== draft.unitId &&
+            ' New unit: ' + options.units.find(u => u.id === caseUnitId)?.code + '.'}
           {' '}Apply the changes to the saved locations and dates or use one location.
         </p>
       )}
@@ -564,7 +571,7 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
         {uniform && needsPackReview &&
           Number.isSafeInteger(count) && count > 0 && count <= maxTrackedAllocations && (
           <button type="button" className={secondary} onClick={() => {
-            const unitId = draft.pack?.unitId ?? draft.unitId;
+            const unitId = caseUnitId ?? draft.unitId;
             onChange({
               unitId, quantity: Math.round(count * Number(uniform.quantityPerPack) * 1e6) / 1e6,
               breakdown: { ...uniform, portions: portions && Array.from({ length: count }, (_, index) => ({
@@ -592,11 +599,12 @@ export function complete(draft: Draft, row?: ReviewRow) {
   const portions = draft.breakdown?.portions;
   if (row?.observedCases != null && !row.measured && (draft.createNew || row.itemSource) && !caseSizeFor(row, draft))
     return false;
+  const caseUnitId = caseUnitFor(row, draft);
+  if (caseUnitId && caseUnitId !== draft.unitId) return false;
   if (draft.breakdown && row?.observedCases != null && !row.measured &&
       (Number(draft.breakdown.saleUnits) !== Number(row.observedCases) ||
        Number(draft.breakdown.packsPerSaleUnit) !== 1 ||
-       Number(draft.breakdown.quantityPerPack) !== Number(caseSizeFor(row, draft)) ||
-       draft.pack && draft.pack.unitId !== draft.unitId))
+       Number(draft.breakdown.quantityPerPack) !== Number(caseSizeFor(row, draft))))
     return false;
   if (draft.breakdown?.saleUnits != null) {
     const units = Number(draft.breakdown.saleUnits);

@@ -328,7 +328,9 @@ public sealed class IntakeReviewService(
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered,
                 basisToken: edit.BasisToken, format: edit.Format, reviewToken: edit.ReviewToken,
-                approveStoreItem: edit.ApproveStoreItem, breakdown: edit.Breakdown).ExecuteAsync(ct);
+                approveStoreItem: edit.ApproveStoreItem, breakdown: edit.Breakdown,
+                stockingUnitId: Session.ReferenceData.Products.SingleOrDefault(p => p.Id == edit.ProductId)?.DefaultUnitId)
+                .ExecuteAsync(ct);
         }
 
         if (result.IsFailure)

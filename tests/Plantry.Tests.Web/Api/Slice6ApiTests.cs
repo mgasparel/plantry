@@ -144,12 +144,20 @@ public sealed class Slice6ApiTests
             new(12m, explicitSize.UnitId, ReviewSessionFixture.FridgeLocationId, new DateOnly(2026, 8, 21)),
             new(12m, explicitSize.UnitId, garage.Id, new DateOnly(2026, 8, 24)),
         };
-        (await client.PutAsJsonAsync(item, new
+        var edit = new
         {
             reviewToken = factory.SessionA.ReviewToken, productId = ReviewSessionFixture.MilkProductId,
             unitId = explicitSize.UnitId, locationId = portions[0].LocationId, quantity = explicitSize.Quantity,
             format = new { unitsPerCase = 12 }, breakdown = new PurchaseBreakdown(2, 1, 12m, portions),
-        })).EnsureSuccessStatusCode();
+        };
+        var each = ReviewSessionFixture.EachUnitId;
+        await AssertProblem(await client.PutAsJsonAsync(item, edit with
+        {
+            unitId = each, breakdown = new PurchaseBreakdown(2, 1, 12m, portions.Select(p => p with { UnitId = each }).ToArray()),
+        }), HttpStatusCode.UnprocessableEntity, "invalid_format");
+        Assert.Equal(LineStatus.Pending, line.Status);
+        Assert.Equal(edit.reviewToken, factory.SessionA.ReviewToken);
+        (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Confirmed, line.Status);
         Assert.Equal(12, line.ApprovedPerCase);
         Assert.Equal(portions, line.Breakdown!.Portions);
