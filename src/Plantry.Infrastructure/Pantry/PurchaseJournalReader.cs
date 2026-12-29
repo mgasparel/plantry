@@ -10,9 +10,8 @@ public sealed class PurchaseJournalReader(PlantryDbContext db) : IPurchaseJourna
 {
     private sealed record PurchaseOccasion(Guid ProductId, DateTimeOffset OccurredAt);
 
-    // The allocation is authoritative for a linked purchase. Earlier Intake
-    // movements may carry only a line reference. Keep unlinked movements
-    // independent rather than guessing an occasion from their timestamp.
+    // Only the allocation proves a purchase link. Keep unlinked movements
+    // independent, even when a legacy source reference names a candidate line.
     private IQueryable<PurchaseOccasion> Purchases() =>
         db.Database.SqlQuery<PurchaseOccasion>($"""
             SELECT m.product_id AS "ProductId", min(m.occurred_at) AS "OccurredAt"
@@ -22,8 +21,7 @@ public sealed class PurchaseJournalReader(PlantryDbContext db) : IPurchaseJourna
              AND a.allocation_id = m.allocation_id
             LEFT JOIN intake.import_line l
               ON l.household_id = m.household_id
-             AND l.line_id = CASE WHEN m.allocation_id IS NOT NULL THEN a.line_id
-                                  WHEN m.source_type = 'Intake' THEN m.source_ref END
+             AND l.line_id = a.line_id
              AND coalesce(l.product_id, l.created_product_id) = m.product_id
             WHERE m.household_id = {db.CurrentHouseholdId}
               AND m.kind = 'Movement' AND m.reason = 'Purchase'

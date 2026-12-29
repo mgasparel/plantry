@@ -444,6 +444,38 @@ public sealed class LotStorageMigrationTests(PostgresFixture fixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task Purchase_frequency_and_dates_do_not_attribute_an_unproven_movement_to_its_source_ref()
+    {
+        await _db.Database.MigrateAsync();
+        _db.SetHouseholdId(Id(1));
+        var reader = new PurchaseJournalReader(_db);
+        var when = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        async Task Check(int count)
+        {
+            var counts = await reader.CountPurchasesSinceAsync(when);
+            var dates = await reader.PurchaseDatesForProductsAsync([Id(3)]);
+            Assert.Equal(count, counts[Id(3)]);
+            Assert.Equal(Enumerable.Repeat(when, count), dates[Id(3)]);
+        }
+
+        // Movements 21 and 22 belong to session 41. Movement 23 is disputed
+        // between lines 33 and 34, despite the source reference to line 33.
+        var disputed = await _db.StockMovements.SingleAsync(m => m.Id == JournalId.From(Id(23)));
+        Assert.Null(disputed.PurchaseAllocationId);
+        Assert.Equal(Id(33), disputed.SourceRef);
+        await Check(2);
+        var line = await _db.ImportLines.SingleAsync(l => l.Id == ImportLineId.From(Id(33)));
+        Assert.True(line.FlagAssociation().IsSuccess);
+        await _db.SaveChangesAsync();
+        await Check(2);
+        var proven = await _db.ImportLines.Where(l => l.Id == ImportLineId.From(Id(31)) ||
+            l.Id == ImportLineId.From(Id(32))).ToListAsync();
+        Assert.All(proven, l => Assert.True(l.FlagAssociation().IsSuccess));
+        await _db.SaveChangesAsync();
+        await Check(1);
+    }
+
+    [Fact]
     public async Task HistoryResolvesOnlyProvenPurchaseLinksAndExplicitAmendmentOrigins()
     {
         await _db.Database.ExecuteSqlInterpolatedAsync($"""

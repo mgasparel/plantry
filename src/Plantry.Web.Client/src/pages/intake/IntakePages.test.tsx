@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '../../api/client';
+import { AUTH_SESSION_QUERY_KEY, AuthProvider } from '../../auth/AuthContext';
 import { intakeApi, type Review, type ReviewRow } from '../../api/slice6';
 import { IntakeManualPage } from './IntakeManualPage';
 import { IntakeSessionPage } from './IntakeHistory';
@@ -84,15 +85,22 @@ const review: Review = {
   stagedProducts: null,
 };
 
-function display(element: React.ReactNode) {
+function display(element: React.ReactNode, household = 'home', user = 'member') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(AUTH_SESSION_QUERY_KEY, {
+    authenticated: true, household: { id: household, name: 'Home' },
+    user: { id: user, displayName: 'Member', email: 'member@test.local' },
+    csrfToken: 'test', isDevelopment: false,
+  });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/intake/review/test']}>
-        <Routes>
-          <Route path="/intake/review/:sessionId" element={element} />
-          <Route path="/intake/session/:sessionId" element={<p>Purchase saved</p>} />
-        </Routes>
+        <AuthProvider>
+          <Routes>
+            <Route path="/intake/review/:sessionId" element={element} />
+            <Route path="/intake/session/:sessionId" element={<p>Purchase saved</p>} />
+          </Routes>
+        </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -102,6 +110,7 @@ function display(element: React.ReactNode) {
 describe('Intake', () => {
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -161,7 +170,7 @@ describe('Intake', () => {
     const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
     const before = Date.parse('2026-08-15T23:59:59.123Z');
     vi.setSystemTime(before);
-    const client = display(<IntakeManualPage />);
+    display(<IntakeManualPage />);
     fireEvent.click(await screen.findByText('+ Add line'));
     fireEvent.click(screen.getByText('Milk'));
     fireEvent.click(screen.getByText('Set pack sizes'));
@@ -194,9 +203,18 @@ describe('Intake', () => {
         ] },
     });
     vi.setSystemTime(Date.parse('2026-08-16T00:00:01.123Z'));
-    await act(async () => {
-      client.setQueryData(['intake', 'options'], { today: '2026-08-16', currencySymbol: '$', reference: options });
-    });
+    vi.mocked(intakeApi.options).mockResolvedValue({ today: '2026-08-16', currencySymbol: '$', reference: options });
+    for (const [household, user] of [['another-home', 'member'], ['home', 'other-member']]) {
+      cleanup();
+      display(<IntakeManualPage />, household, user);
+      expect(await screen.findByText('Log purchase')).toBeDisabled();
+      expect(screen.queryByText('Milk')).toBeNull();
+      expect(screen.getByLabelText('Purchase date')).toHaveValue('2026-08-16');
+    }
+    cleanup();
+    display(<IntakeManualPage />);
+    expect(await screen.findByText('Retry purchase')).toBeEnabled();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
     expect(screen.getByLabelText('Purchase date')).toHaveValue('2026-08-15');
     expect(screen.getByLabelText('Purchase date')).toBeDisabled();
     expect(screen.getByText('+ Add line')).toBeDisabled();
@@ -220,6 +238,32 @@ describe('Intake', () => {
     fireEvent.click(screen.getByText('Log purchase'));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(4));
     expect(submit.mock.calls[3]![0].sessionId).not.toBe(first.sessionId);
+  });
+
+  it('clears a pending submission only when a new purchase is deliberately started', async () => {
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: ref });
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await screen.findByText('Connection lost');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText('Start new purchase'));
+    expect(screen.getByText('Retry purchase')).toBeEnabled();
+    fireEvent.click(screen.getByText('Start new purchase'));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Log purchase')).toBeDisabled();
+    cleanup();
+    display(<IntakeManualPage />);
+    expect(await screen.findByText('Log purchase')).toBeDisabled();
+    fireEvent.click(screen.getByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0].sessionId).not.toBe(submit.mock.calls[0]![0].sessionId);
   });
 
   it('reloads and edits per-pack destinations and dates without displaying unused line defaults', async () => {
