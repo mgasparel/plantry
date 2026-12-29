@@ -96,6 +96,21 @@ public static class ReceiptReview
         }
     }
 
+    /// <summary>A receipt keeps its reviewed unit even when the Catalog default changes.
+    /// Only a new match needs fresh pack evidence or the current stocking unit.</summary>
+    public static async Task<(Guid? UnitId, PackSuggestion? Pack)> CaseBasisAsync(
+        IImportSessionRepository sessions, HouseholdId household, ImportSessionId sessionId,
+        ReviewLineView line, Guid productId, Guid? stockingUnitId, CancellationToken ct, ILogger? logger)
+    {
+        if (line.Match?.Pack is { } saved && saved.ProductId == productId)
+            return (saved.UnitId, saved);
+        if (line.ProductId == productId && line.UnitId is { } reviewedUnit)
+            return (reviewedUnit, null);
+
+        var proposal = await PreviewPackAsync(sessions, household, productId, ct, sessionId, logger);
+        return (proposal?.UnitId ?? stockingUnitId, proposal);
+    }
+
     public static async Task<PackSuggestion?> PreviewPackAsync(IImportSessionRepository sessions, HouseholdId household,
         Guid productId, CancellationToken ct, ImportSessionId sessionId, ILogger? logger)
     {

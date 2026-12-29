@@ -122,14 +122,13 @@ public sealed class IntakeReviewService(
         {
             if (unitsPerCase is <= 0)
                 return Reject(Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case."));
-            var pack = line.Match?.Pack?.ProductId == productId
-                ? line.Match.Pack
-                : await ReceiptReview.PreviewPackAsync(sessions, household, productId, ct, ImportSessionId.From(id), resolveLogger);
+            var (caseUnit, pack) = await ReceiptReview.CaseBasisAsync(sessions, household, ImportSessionId.From(id),
+                line, productId, product.DefaultUnitId, ct, resolveLogger);
             if (clearFormat && pack is not null)
                 pack = pack with { Cleared = true };
             var size = clearFormat ? null : unitsPerCase ??
                 (pack?.CanUse(line.PrintedPerCase) == true ? pack.UnitsPerCase : null);
-            return new CountPreview(size is null ? null : (decimal)cases * size, pack?.UnitId ?? product.DefaultUnitId, null,
+            return new CountPreview(size is null ? null : (decimal)cases * size, caseUnit!.Value, null,
                 Pack: IntakeReviewHydrationBuilder.PackFor(line, pack));
         }
         if (line.ReceiptWeight is not { } mass || line.ReceiptWeightUnitLabel is not { } label)

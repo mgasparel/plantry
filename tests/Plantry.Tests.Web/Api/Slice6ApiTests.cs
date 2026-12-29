@@ -100,6 +100,36 @@ public sealed class Slice6ApiTests
     }
 
     [Fact]
+    public async Task Case_preview_and_save_use_the_same_reviewed_unit_without_a_saved_pack()
+    {
+        using var factory = new ReviewFragmentFactory();
+        var line = factory.SessionA.AddLine(9, "CASES", SuggestedConfidence.High, null, cases: 2);
+        var milk = ReviewSessionFixture.MilkProductId;
+        var each = ReviewSessionFixture.EachUnitId;
+        var location = ReviewSessionFixture.FridgeLocationId;
+        Assert.True(line.Confirm(milk, null, 24m, each, location, null, 12m, format: new(12)).IsSuccess);
+        using var client = factory.CreateClient();
+        Authenticate(client, ReviewSessionFixture.HouseholdAId);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
+        var session = $"{Root}/sessions/{factory.SessionAId}";
+        var review = await client.GetFromJsonAsync<JsonElement>(session + "/review");
+        var token = review.GetProperty("reviewToken").GetGuid();
+        var item = $"{session}/lines/{line.Id.Value}";
+        var query = $"{item}/count-preview?reviewToken={token}&unitsPerCase=12&productId=";
+        var preview = (await client.GetFromJsonAsync<CountPreview>(query + milk))!;
+        Assert.Null(preview.Pack);
+        Assert.Equal(each, preview.UnitId);
+        Assert.Equal(24m, preview.Quantity);
+
+        var edit = new { reviewToken = token, productId = milk, unitId = each, quantity = 24m,
+            locationId = location, price = 12m, breakdown = line.Breakdown };
+        await AssertProblem(await client.PutAsJsonAsync(item, edit with { unitId = ReviewSessionFixture.LitreUnitId }),
+            HttpStatusCode.UnprocessableEntity, "invalid_format");
+        (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
+        Assert.Equal(each, line.UnitId);
+    }
+
+    [Fact]
     public async Task Volume_cases_without_pack_history_preview_only_an_explicit_size_in_the_stocking_unit()
     {
         using var factory = new ReviewFragmentFactory();

@@ -72,13 +72,8 @@ public sealed class ResolveLineCommand(
         if (line.Status is LineStatus.Pending or LineStatus.Confirmed && line.ObservedCases is not null
             && line.ReceiptWeight is null)
         {
-            var proposal = line.Match?.Pack;
-            if (line.Match is not null && proposal?.ProductId != productId)
-                proposal = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId, productId, ct, sessionId, logger);
-
-            // A case preview uses the selected product's stocking unit even without learned packs.
-            // A new product cannot inherit the previous product's unit from a saved breakdown.
-            var expectedUnit = stockingUnitId ?? proposal?.UnitId ?? (line.ProductId == productId ? line.UnitId : null);
+            var (expectedUnit, proposal) = await ReceiptReview.CaseBasisAsync(sessions, session.HouseholdId,
+                sessionId, ReviewLineView.FromDomain(line), productId, stockingUnitId, ct, logger);
             if (expectedUnit != unitId)
             {
                 var error = Error.Custom("Intake.InvalidFormat", "Use the product’s stocking unit for this case.");
