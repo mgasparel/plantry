@@ -172,6 +172,43 @@ describe('Intake', () => {
     });
   });
 
+  it('shows each saved destination once when a confirmed review is reloaded', async () => {
+    const locations = [...ref.locations, { id: 'garage', name: 'Garage' }];
+    const saved = {
+      ...row,
+      line: { ...row.line, status: 'Confirmed', quantity: 24, locationId: 'fridge' },
+      prefill: { ...row.prefill, quantity: 24 },
+      observedCases: 2,
+      approvedPerCase: 12,
+      breakdown: {
+        saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
+        portions: [
+          { quantity: 12, unitId: 'l', locationId: 'fridge' },
+          { quantity: 12, unitId: 'l', locationId: 'garage' },
+        ],
+      },
+    };
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({ ...review, locations, lines: [saved] });
+    display(<IntakeReviewPage />);
+    expect(await screen.findAllByText('12 L · Fridge')).toHaveLength(1);
+    expect(screen.getAllByText('12 L · Garage')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /12 L · Garage/ }));
+    expect(screen.getByLabelText('Pack 1 location')).toHaveValue('fridge');
+    expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
+  });
+
+  it('rejects an infeasible manual expansion before creating pack editor rows', async () => {
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: ref });
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Set pack sizes'));
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '2147483647' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Split this purchase');
+    expect(screen.queryByText('Choose locations by pack')).toBeNull();
+    expect(screen.getByText('Save line')).toBeDisabled();
+  });
+
   it('does not report a quantity edit when confirming a prefilled line individually', async () => {
     vi.spyOn(intakeApi, 'review').mockResolvedValue(review);
     const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Request rejected'));

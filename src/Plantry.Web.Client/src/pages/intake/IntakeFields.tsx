@@ -441,6 +441,9 @@ export function LineFields({
   );
 }
 
+// Match the server's transaction working-set budget before allocating editor rows.
+const maxTrackedAllocations = 4096;
+
 function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
   draft: Draft;
   options: IntakeOptions;
@@ -482,6 +485,7 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
         </div>
       )}
       {uniform && <span className={ui.hint}>{count} {count === 1 ? 'pack' : 'packs'} of {uniform.quantityPerPack}</span>}
+      {count > maxTrackedAllocations && <p role="alert">Split this purchase into smaller purchases.</p>}
       {portions?.map((part, index) => (
         <div key={index} className={styles.grid}>
           {!uniform && (
@@ -512,12 +516,12 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
             Set pack sizes
           </button>
         )}
-        {uniform && !portions && Number.isSafeInteger(count) && count > 1 && (
+        {uniform && !portions && Number.isSafeInteger(count) && count > 1 && count <= maxTrackedAllocations && (
           <button type="button" className={secondary} onClick={() => onChange({
             breakdown: { ...uniform, portions: Array.from({ length: count }, () => portion(uniform.quantityPerPack!)) },
           })}>Choose locations by pack</button>
         )}
-        {!uniform && !cases && (
+        {!uniform && !cases && (portions?.length ?? 0) < maxTrackedAllocations && (
           <button type="button" className={secondary} onClick={() => onChange({
             breakdown: { portions: [...(portions ?? [portion(draft.quantity)]), portion('')] },
           })}>{portions ? 'Add portion' : 'Split into known portions'}</button>
@@ -534,6 +538,8 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
 
 export function complete(draft: Draft) {
   const portions = draft.breakdown?.portions;
+  if (Number(draft.breakdown?.saleUnits) * Number(draft.breakdown?.packsPerSaleUnit) > maxTrackedAllocations)
+    return false;
   if (portions && (portions.some(p => !p.locationId || Number(p.quantity) <= 0) ||
       portions.reduce((sum, p) => sum + Math.round(Number(p.quantity) * 1e6), 0) !==
       Math.round(Number(draft.quantity) * 1e6))) return false;

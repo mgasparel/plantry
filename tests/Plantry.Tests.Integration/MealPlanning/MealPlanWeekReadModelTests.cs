@@ -1,3 +1,5 @@
+using Plantry.Intake.Domain;
+using Plantry.Web.Housekeeping;
 using Plantry.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -263,6 +265,44 @@ public sealed class MealPlanWeekReadModelTests(PostgresFixture db) : IAsyncLifet
         // Should return the newer observation (3.00, not 2.50).
         Assert.Equal(3.00m, price.Price);
         Assert.Equal(0.006m, price.UnitPrice);
+    }
+
+    [Fact]
+    public async Task Flagged_newest_price_is_excluded_from_week_and_housekeeping_reads()
+    {
+        var product = await SeedProductAsync("Oats", _gramsId);
+        await SeedRecipeAsync("Porridge", 2, (product, 100m, _gramsId, 1));
+        await SeedPriceObservationAsync(product, 2.50m, 500m, _gramsId, 0.005m, DateTime.UtcNow.AddDays(-7));
+        var newest = await SeedPriceObservationAsync(product, 3m, 500m, _gramsId, 0.006m, DateTime.UtcNow.AddDays(-1));
+
+        await using var context = NewCatalogDb(_household);
+        var receipt = ImportSession.Start(_household, ImportSourceType.Receipt, Guid.NewGuid(), Clock);
+        receipt.MarkReady("Grocer", Clock.UtcNow);
+        var line = receipt.AddLine(1, "Oats", SuggestedConfidence.High, null);
+        line.Confirm(product, null, 500m, _gramsId, Guid.NewGuid(), null, 3m);
+        line.MarkCommitted(Guid.NewGuid(), newest);
+        receipt.MarkCommitted(Clock.UtcNow);
+        context.ImportSessions.Add(receipt);
+        await context.SaveChangesAsync();
+
+        var tenant = new TenantContext();
+        tenant.Set(_household.Value);
+        var housekeeping = new RecipeFactsReadModel(db.ConnectionString, tenant);
+        var week = NewReadModel(_household);
+        Assert.Equal(3m, (await week.LoadAsync([], [product])).GetLatestPrice(product)!.Price);
+        Assert.Equal(2, (await housekeeping.LoadAsync()).PriceObservations[product].Count);
+
+        Assert.True(line.FlagAssociation().IsSuccess);
+        await context.SaveChangesAsync();
+        var fallback = (await week.LoadAsync([], [product])).GetLatestPrice(product);
+        Assert.Equal(2.50m, fallback!.Price);
+        Assert.Equal(0.005m, fallback.UnitPrice);
+        Assert.Equal(2.50m, Assert.Single((await housekeeping.LoadAsync()).PriceObservations[product]).Price);
+        Assert.Equal(2.50m, (await new PriceObservationRepository(context).LatestForProductAsync(product))!.Price);
+
+        // The owner connection bypasses RLS. Neither price leg may supply a foreign household.
+        var foreign = NewReadModel(HouseholdId.New());
+        Assert.Null((await foreign.LoadAsync([], [product])).GetLatestPrice(product));
     }
 
     [Fact(DisplayName = "LoadAsync returns null price when no price history exists")]

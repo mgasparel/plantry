@@ -11,16 +11,22 @@ public sealed record PurchaseBreakdown(
     decimal? QuantityPerPack = null,
     IReadOnlyList<PurchasePortion>? Portions = null)
 {
+    // One transaction tracks allocations, Lots and journal rows together. Bound that
+    // working set across the purchase, including explicit portions and unsplit lines.
+    internal const int MaxTrackedAllocations = 4096;
+
+    internal long AllocationCount => Portions?.Count ?? (long)SaleUnits.GetValueOrDefault() * PacksPerSaleUnit.GetValueOrDefault();
+
     internal bool IsValid(decimal total, Guid unitId, Guid locationId)
     {
-        if (total <= 0 || unitId == Guid.Empty || locationId == Guid.Empty)
+        if (total <= 0 || unitId == Guid.Empty || locationId == Guid.Empty ||
+            AllocationCount is <= 0 or > MaxTrackedAllocations)
             return false;
 
         var uniform = SaleUnits.HasValue || PacksPerSaleUnit.HasValue || QuantityPerPack.HasValue;
         if (uniform && (SaleUnits is not > 0 || PacksPerSaleUnit is not > 0 ||
             QuantityPerPack is not (> 0 and <= 999999999.999999m) ||
             decimal.Round(QuantityPerPack.Value, 6) != QuantityPerPack ||
-            (long)SaleUnits.Value * PacksPerSaleUnit.Value > int.MaxValue ||
             total != (decimal)SaleUnits.Value * PacksPerSaleUnit.Value * QuantityPerPack))
             return false;
 

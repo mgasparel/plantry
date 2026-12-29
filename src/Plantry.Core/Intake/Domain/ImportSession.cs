@@ -309,6 +309,21 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
         return Result.Success();
     }
 
+    internal Error? ValidatePurchaseBreakdowns()
+    {
+        long remaining = PurchaseBreakdown.MaxTrackedAllocations;
+        foreach (var line in _lines.Where(line => line.Status == LineStatus.Confirmed))
+        {
+            var validated = line.ValidatePurchaseBreakdown();
+            if (validated.IsFailure)
+                return validated.Error;
+            remaining -= line.Breakdown?.AllocationCount ?? 1;
+            if (remaining < 0)
+                return Error.Custom("Intake.PurchaseTooLarge", "This purchase has too many lots to save together. Split it into smaller purchases.");
+        }
+        return null;
+    }
+
     public Result MarkCommitted(DateTimeOffset committedAt, Guid? effectiveStoreId = null)
     {
         if (Status != ImportStatus.Ready)

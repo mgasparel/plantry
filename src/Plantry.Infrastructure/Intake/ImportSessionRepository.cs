@@ -181,6 +181,8 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_import_session" })
         {
+            logger?.LogWarning(ex, "Manual purchase insert collided for session {SessionId}: {ErrorCode}.",
+                session.Id.Value, "Intake.ConcurrentInsert");
             // The caller rolls back this attempt and rereads under its household filter.
             return false;
         }

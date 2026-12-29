@@ -70,21 +70,31 @@ public sealed class LogManualPurchaseCommand(
     public async Task<Result<ImportSessionId>> ExecuteAsync(CancellationToken ct = default)
     {
         if (tenant.HouseholdId is not { } householdId)
-            return Error.Unauthorized;
+            return Reject(Error.Unauthorized);
 
         var household = HouseholdId.From(householdId);
         if (sessionId.Value == Guid.Empty)
-            return Error.Custom("Intake.MissingSessionId", "Start a new purchase and try again.");
+            return Reject(Error.Custom("Intake.MissingSessionId", "Start a new purchase and try again."));
 
         var submission = JsonSerializer.Serialize(new { merchantText, selectedStoreId, purchaseDate, lines });
-        var ready = await transaction.RunAsync(token => StageAsync(household, submission, token), ct);
-        if (ready.IsFailure && ready.Error.Code == "Intake.ConcurrentInsert")
+        Result<Guid> ready;
+        try
         {
-            // The losing insert was rolled back. The winner may already have committed.
-            ready = await transaction.RunAsync(token => LoadExistingAsync(household, submission, token), ct);
+            ready = await transaction.RunAsync(token => StageAsync(household, submission, token), ct);
+            if (ready.IsFailure && ready.Error.Code == "Intake.ConcurrentInsert")
+            {
+                // The losing insert was rolled back. The winner may already have committed.
+                ready = await transaction.RunAsync(token => LoadExistingAsync(household, submission, token), ct);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Manual purchase staging failed for session {SessionId}: {ErrorCode}.",
+                sessionId.Value, "Intake.StageFailed");
+            throw;
         }
         if (ready.IsFailure)
-            return ready.Error;
+            return Reject(ready.Error);
 
         var commitResult = await new CommitSessionCommand(
             sessionId, sessions, createProduct, addStock, recordPrice, ensureStore,
@@ -101,6 +111,13 @@ public sealed class LogManualPurchaseCommand(
         }
 
         return sessionId;
+    }
+
+    private Error Reject(Error error)
+    {
+        logger?.LogWarning("Manual purchase staging rejected for session {SessionId}: {ErrorCode}.",
+            sessionId.Value, error.Code);
+        return error;
     }
 
     private static Error Conflict => Error.Custom("Intake.PurchaseConflict", "This purchase ID cannot be used for this submission.");
@@ -129,20 +146,12 @@ public sealed class LogManualPurchaseCommand(
             return Match(existing, household, submission);
 
         if (ValidateLines() is { } validationError)
-        {
-            logger?.LogWarning("LogManualPurchase rejected — {ErrorCode}.", validationError.Code);
             return validationError;
-        }
 
         var reference = await referenceData.GetAsync(ct);
 
         if (selectedStoreId is { } storeId && reference.Stores.All(s => s.Id != storeId))
-        {
-            logger?.LogWarning(
-                "LogManualPurchase rejected — store {StoreId} is not an active store for household {HouseholdId}.",
-                storeId, household.Value);
             return Error.Custom("Intake.UnknownStore", "The selected store no longer exists — pick another or create a new one.");
-        }
 
         var productNames = reference.Products.ToDictionary(p => p.Id, p => p.Name);
 
@@ -156,14 +165,8 @@ public sealed class LogManualPurchaseCommand(
                 reference.Locations.All(l => l.Id != p.LocationId)))
                 return Error.Custom("Intake.InvalidBreakdown", "Choose an active household location for every portion.");
             if (input.ProductId is { } pid && !productNames.ContainsKey(pid))
-            {
-                logger?.LogWarning(
-                    "LogManualPurchase rejected — product {ProductId} is not a stockable product for household {HouseholdId}.",
-                    pid, household.Value);
-                return Error.Custom(
-                    "Intake.UnknownProduct",
+                return Error.Custom("Intake.UnknownProduct",
                     $"Line {i + 1}: that product no longer exists — pick another or add it as a new product.");
-            }
         }
 
         var session = ImportSession.StartManual(sessionId, household, userId, clock, submission);
@@ -171,12 +174,7 @@ public sealed class LogManualPurchaseCommand(
         session.MarkReady(merchantText, clock.UtcNow, new ReceiptMetadata(PurchaseDate: purchaseDate));
         var header = session.CorrectHeader(merchantText, selectedStoreId, purchaseDate, purchaseTime: null, clock);
         if (header.IsFailure)
-        {
-            logger?.LogWarning(
-                "LogManualPurchase failed to set the session header for {SessionId}: {ErrorCode}.",
-                session.Id.Value, header.Error.Code);
             return header.Error;
-        }
 
         var lineNo = 1;
         foreach (var input in lines)
@@ -194,16 +192,13 @@ public sealed class LogManualPurchaseCommand(
                     input.ExpiryDate, input.Price, breakdown: input.Breakdown);
 
             if (confirm.IsFailure)
-            {
-                logger?.LogWarning(
-                    "LogManualPurchase failed to confirm line {LineNo} for session {SessionId}: {ErrorCode}.",
-                    lineNo, session.Id.Value, confirm.Error.Code);
                 return confirm.Error;
-            }
 
             lineNo++;
         }
 
+        if (session.ValidatePurchaseBreakdowns() is { } invalid)
+            return invalid;
         if (!await sessions.TryInsertManualAsync(session, ct))
             return Error.Custom("Intake.ConcurrentInsert", "The purchase was saved concurrently.");
         return session.ReviewToken!.Value;

@@ -99,6 +99,12 @@ public sealed class CommitSessionCommand(
         if (CheckStrictCommitGate(session) is { } gateError)
             return gateError;
 
+        if (session.ValidatePurchaseBreakdowns() is { } invalid)
+        {
+            logger.LogWarning("Purchase validation failed for session {SessionId}: {ErrorCode}.", sessionId.Value, invalid.Code);
+            return invalid;
+        }
+
         // ── Per-line commit phase ──────────────────────────────────────────────────────────────────────
         // The mid-batch catch wraps ONLY this phase (guards and finalize are outside it): a genuine
         // exception becomes Intake.CommitFailed, while a line's own domain-mark failure surfaces directly.
@@ -208,9 +214,7 @@ public sealed class CommitSessionCommand(
         // sourceRef = the committing line's own id (receipt-intake-history.md H1) — stamped onto the
         // resulting journal row so the pantry history provenance reader can resolve straight back to the
         // receipt line, mirroring Cook's event-level SourceRef and Amendment's ImportLine.Id choice.
-        var prepared = line.PrepareAllocations(productId);
-        if (prepared.IsFailure)
-            return prepared.Error;
+        line.PrepareAllocations(productId);
 
         // Keep the first lot as the legacy line checkpoint. Every creation movement
         // identifies its own allocation, including co-located packs of identical size.

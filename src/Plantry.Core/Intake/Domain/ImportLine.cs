@@ -163,20 +163,30 @@ public sealed class ImportLine : Entity<ImportLineId>
 
     public PurchaseBreakdown? Breakdown { get; private set; }
 
-    internal Result PrepareAllocations(Guid productId)
+    internal Result ValidatePurchaseBreakdown()
+    {
+        if (Quantity is not > 0 || UnitId is not { } unit || LocationId is not { } location ||
+            unit == Guid.Empty || location == Guid.Empty)
+            return InvalidBreakdown;
+
+        // Ready lines saved before purchase_breakdown existed retain their approved
+        // size or the accepted suggestion. Never infer a case size from the total.
+        var size = ApprovedPerCase;
+        if (size is null && Match?.Pack is { Ambiguous: false } pack &&
+            pack.ProductId == ProductId && pack.UnitId == unit && pack.CanUse(PrintedPerCase))
+            size = pack.UnitsPerCase;
+
+        return SaveBreakdown(Quantity.Value, unit, location, size, Breakdown);
+    }
+
+    internal void PrepareAllocations(Guid productId)
     {
         if (Status != LineStatus.Confirmed || _allocations.Count != 0)
             throw new InvalidOperationException("A confirmed line can prepare its purchase only once.");
 
-        if (Quantity is not > 0 || UnitId is not { } unit || LocationId is not { } location ||
-            unit == Guid.Empty || location == Guid.Empty ||
-            Breakdown is not null && !Breakdown.IsValid(Quantity.Value, unit, location))
-            return InvalidBreakdown;
-
-        var portions = Breakdown?.Expand(this) ?? [new PurchasePortion(Quantity.Value, unit, location, ExpiryDate)];
+        var portions = Breakdown?.Expand(this) ?? [new PurchasePortion(Quantity!.Value, UnitId!.Value, LocationId!.Value, ExpiryDate)];
         foreach (var portion in portions)
             _allocations.Add(new PurchaseAllocation(this, productId, portion));
-        return Result.Success();
     }
 
     private static Error InvalidBreakdown => Error.Custom("Intake.InvalidBreakdown",

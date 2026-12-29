@@ -122,9 +122,6 @@ function LineSummary({ row, data }: { row: ReviewRow; data: Review }) {
       {!row.quantityEntered && row.estimate?.source === 'PurchaseHistory' && (
         <span>Based on {row.estimate.purchases} {row.estimate.purchases === 1 ? 'purchase' : 'purchases'}</span>
       )}
-      {row.breakdown?.portions?.map((portion, i) => (
-        <span key={i}>{portion.quantity} {unit?.code} · {data.locations.find(l => l.id === portion.locationId)?.name}</span>
-      ))}
       {!row.quantityEntered && row.estimate?.source === 'ConfirmedConversion' && <span>Confirmed conversion</span>}
       {line.expiryDate && <span>Expires {line.expiryDate}</span>}
       {pct > 0 && (
