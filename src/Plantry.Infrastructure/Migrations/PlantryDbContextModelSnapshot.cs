@@ -417,6 +417,10 @@ namespace Plantry.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("association_flagged");
 
+                    b.Property<string>("Breakdown")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("purchase_breakdown");
+
                     b.Property<bool>("CountCorrected")
                         .HasColumnType("boolean")
                         .HasColumnName("count_corrected");
@@ -690,6 +694,10 @@ namespace Plantry.Infrastructure.Migrations
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid")
                         .HasColumnName("household_id");
+
+                    b.Property<string>("ManualSubmission")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("manual_submission");
 
                     b.Property<string>("MerchantText")
                         .HasMaxLength(200)

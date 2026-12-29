@@ -127,7 +127,7 @@ public sealed class DomainTelemetryTests
             new MetricsTestEnsurePurchaseStorePort(),
             new MetricsTestReviewReferenceDataProvider(),
             clock, new MetricsTestTenantContext(household),
-            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, session.ReviewToken);
 
         var before = meter.Read("plantry.intake.sessions_committed");
         await cmd.ExecuteAsync();
@@ -157,7 +157,7 @@ public sealed class DomainTelemetryTests
             new MetricsTestEnsurePurchaseStorePort(),
             new MetricsTestReviewReferenceDataProvider(),
             clock, new MetricsTestTenantContext(household),
-            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, session.ReviewToken);
 
         var before = meter.Read("plantry.intake.sessions_committed");
         await cmd.ExecuteAsync();
@@ -495,8 +495,8 @@ internal sealed class MetricsTestCreateProductPort : ICreateProductPort
 
 internal sealed class MetricsTestAddStockPort : IAddStockPort
 {
-    public Task<Guid> AddStockAsync(Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default, Guid? purchaseAllocationId = null) =>
+    public Task<Guid> AddStockAsync(IReadOnlyList<PurchaseAllocation> allocations, Guid? skuId,
+        DateOnly purchasedAt, Guid userId, CancellationToken ct = default) =>
         Task.FromResult(Guid.CreateVersion7());
 }
 

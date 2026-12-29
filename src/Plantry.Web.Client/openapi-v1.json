@@ -11862,6 +11862,16 @@
               }
             ]
           },
+          "breakdown": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PurchaseBreakdown"
+              }
+            ]
+          },
           "basisToken": {
             "type": [
               "null",
@@ -12540,6 +12550,16 @@
                 "$ref": "#/components/schemas/PackHydration"
               }
             ]
+          },
+          "breakdown": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PurchaseBreakdown"
+              }
+            ]
           }
         }
       },
@@ -12819,6 +12839,16 @@
               "string"
             ],
             "format": "date"
+          },
+          "breakdown": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PurchaseBreakdown"
+              }
+            ]
           }
         }
       },
@@ -12844,6 +12874,7 @@
       },
       "ManualIntakeRequest": {
         "required": [
+          "sessionId",
           "merchantText",
           "selectedStoreId",
           "purchaseDate",
@@ -12851,6 +12882,10 @@
         ],
         "type": "object",
         "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "merchantText": {
             "type": [
               "null",
@@ -15211,6 +15246,80 @@
           },
           "defaults": {
             "$ref": "#/components/schemas/ProductDefaults"
+          }
+        }
+      },
+      "PurchaseBreakdown": {
+        "type": "object",
+        "properties": {
+          "saleUnits": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "packsPerSaleUnit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "quantityPerPack": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "portions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PurchasePortion"
+            }
+          }
+        }
+      },
+      "PurchasePortion": {
+        "required": [
+          "quantity",
+          "unitId",
+          "locationId"
+        ],
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiryDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },

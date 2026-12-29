@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '../../api/client';
+import { AUTH_SESSION_QUERY_KEY, AuthProvider } from '../../auth/AuthContext';
 import { intakeApi, type Review, type ReviewRow } from '../../api/slice6';
+import { complete } from './IntakeFields';
 import { IntakeManualPage } from './IntakeManualPage';
 import { IntakeSessionPage } from './IntakeHistory';
 import { IntakeReviewPage } from './IntakeReviewPage';
@@ -83,22 +86,33 @@ const review: Review = {
   stagedProducts: null,
 };
 
-function display(element: React.ReactNode) {
+function display(element: React.ReactNode, household = 'home', user = 'member') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(AUTH_SESSION_QUERY_KEY, {
+    authenticated: true, household: { id: household, name: 'Home' },
+    user: { id: user, displayName: 'Member', email: 'member@test.local' },
+    csrfToken: 'test', isDevelopment: false,
+  });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/intake/review/test']}>
-        <Routes>
-          <Route path="/intake/review/:sessionId" element={element} />
-        </Routes>
+        <AuthProvider>
+          <Routes>
+            <Route path="/intake/review/:sessionId" element={element} />
+            <Route path="/intake/session/:sessionId" element={<p>Purchase saved</p>} />
+          </Routes>
+        </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe('Intake', () => {
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -128,7 +142,7 @@ describe('Intake', () => {
       currencySymbol: '$',
       reference: ref,
     });
-    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Choose another store'));
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new ApiError(422, { errorCode: 'unknown_store', detail: 'Choose another store' }));
     display(<IntakeManualPage />);
     fireEvent.change(await screen.findByLabelText('Store'), { target: { value: 'Elm Street' } });
     fireEvent.click(screen.getByText('+ Add line'));
@@ -145,6 +159,449 @@ describe('Intake', () => {
     });
     expect(screen.getByText('Milk')).toBeVisible();
     expect(screen.getByRole('combobox')).toHaveValue('Elm Street');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Market' } });
+    fireEvent.click(screen.getByText('Log purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0]).toEqual({ ...submit.mock.calls[0]![0], merchantText: 'Market' });
+  });
+
+  const packDestinations = {
+    saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
+    portions: [
+      { unitId: 'l', locationId: 'fridge', quantity: 12, expiryDate: '2026-08-21' },
+      { unitId: 'l', locationId: 'garage', quantity: 12, expiryDate: '2026-08-24' },
+    ],
+  };
+  const splitLocations = [...ref.locations, { id: 'garage', name: 'Garage' }];
+
+  it('keeps saved manual pack facts through rematching, editing and reloading a retry', async () => {
+    const options = {
+      ...ref,
+      locations: splitLocations,
+      units: [...ref.units, { id: 'ea', code: 'ea', name: 'Each' }],
+      products: [...ref.products, { id: 'cream', name: 'Cream',
+        defaults: { unitId: 'ea', locationId: 'garage', expiry: '2026-09-01' }, skus: [] }],
+    };
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Set pack sizes'));
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Quantity per pack'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Choose locations by pack'));
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Change match'));
+    fireEvent.click(screen.getByText('Cream'));
+    expect(screen.getByLabelText('Unit')).toHaveValue('l');
+    expect(screen.getByLabelText('Quantity')).toHaveValue(24);
+    expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await screen.findByText('Connection lost');
+    const request = submit.mock.calls[0]![0];
+    expect(request.lines?.[0]).toMatchObject({
+      productId: 'cream', quantity: 24, unitId: 'l', locationId: 'fridge', expiryDate: '2026-08-21',
+      breakdown: packDestinations,
+    });
+    cleanup();
+    display(<IntakeManualPage />);
+    expect(await screen.findByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
+    fireEvent.click(screen.getByText('Retry purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0]).toEqual(request);
+  });
+
+  it.each([true, false])('corrects a new product and reloads the reviewed packs (staged: %s)', async staged => {
+    const alias = { id: 'stage-one', name: 'Mlik', categoryId: null, defaultUnitId: 'l', defaultLocationId: 'fridge' };
+    const saved: ReviewRow = {
+      ...row,
+      line: { ...row.line, status: 'Confirmed', isNewProduct: true, newProductName: 'Mlik',
+        newProductDefaultUnitId: 'l', newProductDefaultLocationId: 'fridge',
+        stagedProductId: staged ? alias.id : null, quantity: 24, unitId: 'l', locationId: 'fridge', price: 12 },
+      prefill: { ...row.prefill, productId: null, productName: null, quantity: 24, price: 12 },
+      observedCases: 2, approvedPerCase: 12, breakdown: staged ? packDestinations : null,
+    };
+    const original = { ...review, reviewToken: 'first', locations: splitLocations, lines: [saved],
+      stagedProducts: staged ? [alias, { ...alias, id: 'other-stage', name: 'Cream' }] : [] };
+    const fetch = vi.spyOn(intakeApi, 'review').mockResolvedValue(original);
+    const save = vi.spyOn(intakeApi, 'save').mockImplementation(async (_session, _line, edit) => {
+      const corrected = { ...alias, id: 'stage-two', name: edit.newProductName! };
+      fetch.mockResolvedValue({ ...original, reviewToken: 'second', stagedProducts: [...original.stagedProducts, corrected], lines: [{
+        ...saved, line: { ...saved.line, newProductName: corrected.name, stagedProductId: corrected.id },
+        approvedPerCase: edit.format?.unitsPerCase, breakdown: edit.breakdown,
+        prefill: { ...saved.prefill, quantity: edit.quantity ?? null },
+      }] });
+      return {} as Awaited<ReturnType<typeof intakeApi.save>>;
+    });
+    display(<IntakeReviewPage />);
+    fireEvent.click(await screen.findByText('Edit'));
+    if (staged) {
+      fireEvent.click(screen.getByText('Change match'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cream New in this review' }));
+      expect(screen.getByLabelText(/Units per case/)).toHaveValue(null);
+      expect(screen.getByText('Save changes')).toBeDisabled();
+      expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+      fireEvent.click(screen.getByText('Change match'));
+      fireEvent.click(screen.getByText('New product'));
+    } else {
+      fireEvent.click(screen.getByText('Choose locations by pack'));
+      fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+      fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    }
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Milk' } });
+    expect(screen.getByLabelText('Quantity')).toHaveValue(24);
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![2]).toMatchObject({
+      createNew: true, stagedProductId: null, newProductName: 'Milk', newProductDefaultLocationId: 'fridge',
+      unitId: 'l', quantity: 24, price: 12, format: { unitsPerCase: 12 }, breakdown: packDestinations,
+    });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /12 L · Garage/ }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Milk');
+    expect(screen.getByText('New in this review')).toBeVisible();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(24);
+    expect(screen.getByLabelText(/Units per case/)).toHaveValue(12);
+    expect(screen.getByLabelText('Pack 1 location')).toHaveValue('fridge');
+    expect(screen.getByLabelText('Pack 1 expiry')).toHaveValue('2026-08-21');
+    expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+  });
+
+  it('requires applying a history-free rematch unit to every pack after acknowledging the change', async () => {
+    const cartons = { id: 'cartons', name: 'Cartons', defaults: { ...ref.products[0]!.defaults, unitId: 'ea' }, skus: [] };
+    const saved: ReviewRow = {
+      ...row, itemSource: 'ApprovedPair', observedCases: 2, approvedPerCase: 12,
+      line: { ...row.line, status: 'Confirmed', productId: cartons.id, quantity: 24, unitId: 'ea', price: 12 },
+      prefill: { ...row.prefill, productId: cartons.id, productName: cartons.name, unitId: 'ea', quantity: 24, price: 12 },
+      pack: { productId: cartons.id, unitId: 'ea', unitsPerCase: 12, ambiguous: false, requiresChoice: false, cleared: false },
+      breakdown: { ...packDestinations, portions: packDestinations.portions.map(p => ({ ...p, unitId: 'ea' })) },
+    };
+    const original = {
+      ...review, reviewToken: 'first', units: [...ref.units, { id: 'ea', code: 'ea', name: 'Each' }],
+      products: [...ref.products, cartons], locations: splitLocations, lines: [saved],
+    };
+    vi.spyOn(intakeApi, 'review').mockResolvedValueOnce(original).mockResolvedValue({
+      ...original, reviewToken: 'second', lines: [{
+        ...saved, line: { ...saved.line, productId: 'milk', unitId: 'l' }, pack: null,
+        prefill: { ...saved.prefill, productId: 'milk', productName: 'Milk', unitId: 'l' }, breakdown: packDestinations,
+      }],
+    });
+    const preview = vi.spyOn(intakeApi, 'countPreview').mockImplementation(async (_session, _line, _product, size) => ({
+      quantity: size == null ? null : 2 * size, unitId: 'l', estimate: null, pack: null,
+    }));
+    const save = vi.spyOn(intakeApi, 'save').mockResolvedValue({} as Awaited<ReturnType<typeof intakeApi.save>>);
+    display(<IntakeReviewPage />);
+    fireEvent.click(await screen.findByText('Edit'));
+    fireEvent.click(screen.getByText('Change match'));
+    fireEvent.click(screen.getByText('Milk'));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith('test', 'one', 'milk', undefined, 'first'));
+    fireEvent.change(screen.getByLabelText(/Units per case/), { target: { value: '12' } });
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith('test', 'one', 'milk', 12, 'first'));
+    expect(await screen.findByText(/New unit: L/)).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox', { name: /checked my edits/ }));
+    expect(screen.getByLabelText('Unit')).toHaveValue('ea');
+    expect(screen.getByText('Save changes')).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Apply pack changes'));
+    expect(screen.getByLabelText('Unit')).toHaveValue('l');
+    expect(screen.getByLabelText('Quantity')).toHaveValue(24);
+    expect(screen.getByText('Save changes')).toBeEnabled();
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![2]).toMatchObject({
+      productId: 'milk', unitId: 'l', quantity: 24, price: 12, format: { unitsPerCase: 12 },
+      breakdown: packDestinations,
+    });
+    expect(await screen.findByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
+  });
+
+  it('keeps saved portions for explicit review when a replacement receipt match has a different case size', async () => {
+    const pack = { productId: 'milk', unitId: 'l', unitsPerCase: 12, ambiguous: false,
+      requiresChoice: false, cleared: false };
+    const saved: ReviewRow = {
+      ...row, line: { ...row.line, status: 'Confirmed', productId: 'milk', quantity: 24 },
+      itemSource: 'ApprovedPair', observedCases: 2, approvedPerCase: 12, pack,
+      prefill: { ...row.prefill, quantity: 24 }, breakdown: packDestinations,
+    };
+    const replacement = { ...ref.products[0]!, id: 'cream', name: 'Cream' };
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({
+      ...review, locations: splitLocations, products: [...ref.products, replacement], lines: [saved],
+    });
+    vi.spyOn(intakeApi, 'countPreview').mockResolvedValue({
+      quantity: 16, unitId: 'l', estimate: null, pack: { ...pack, productId: 'cream', unitsPerCase: 8 },
+    });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Review stopped'));
+    display(<IntakeReviewPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /12 L · Garage/ }));
+    fireEvent.click(screen.getByText('Wrong product — review again'));
+    fireEvent.click(screen.getByText('Cream'));
+    const apply = await screen.findByText('Apply pack changes');
+    expect(screen.getByText('Save changes')).toBeDisabled();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(24);
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.click(apply);
+    expect(screen.getByLabelText('Quantity')).toHaveValue(16);
+    fireEvent.click(screen.getByRole('checkbox', { name: /checked my edits/ }));
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![2]).toMatchObject({
+      productId: 'cream', quantity: 16, unitId: 'l',
+      breakdown: { ...packDestinations, quantityPerPack: 8,
+        portions: packDestinations.portions.map(portion => ({ ...portion, quantity: 8 })) },
+    });
+  });
+
+  it('retains the original split during a suggestion refresh and blocks incompatible portion units', () => {
+    const original = { ...row, prefill: { ...row.prefill, quantity: 24 }, breakdown: packDestinations };
+    const fresh = { ...row, prefill: { ...row.prefill, productId: 'cream', unitId: 'ea', quantity: 2 } };
+    expect(section(original, false)).toBe('needs');
+    const refreshed = rebaseDraft(original, fresh, draftFor(original));
+    expect(refreshed).toMatchObject({ quantity: 24, unitId: 'l', breakdown: packDestinations, needsReview: true });
+    expect(complete({ ...refreshed, needsReview: false, unitId: 'ea' })).toBe(false);
+    const staged = selectStaged(refreshed, {
+      id: 'stage', name: 'Cream', categoryId: null, defaultUnitId: 'ea', defaultLocationId: 'garage',
+    });
+    expect(staged).toMatchObject({ quantity: 24, unitId: 'l', locationId: 'fridge', breakdown: packDestinations });
+  });
+
+  it('keeps the two saved pack destinations and dates when regrouping a manual line', async () => {
+    const options = { ...ref, locations: [...ref.locations, { id: 'garage', name: 'Garage' }] };
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Set pack sizes'));
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Quantity per pack'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Choose locations by pack'));
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Milk'));
+
+    const quantity = screen.getByLabelText('Quantity');
+    expect(quantity).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Increase quantity')).toBeDisabled();
+    expect(screen.getByLabelText('Decrease quantity')).toBeDisabled();
+    fireEvent.change(quantity, { target: { value: '25' } });
+    fireEvent.change(quantity, { target: { value: '24' } });
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '1' } });
+    expect(screen.getByText('Save line')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Review the pack changes');
+    fireEvent.change(screen.getByLabelText('Packs per unit'), { target: { value: '2' } });
+    expect(screen.getByText('Save line')).toBeEnabled();
+    expect(quantity).toHaveValue(24);
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await screen.findByText('Connection lost');
+    expect(submit.mock.calls[0]![0].lines?.[0]).toMatchObject({
+      quantity: 24, breakdown: { saleUnits: 1, packsPerSaleUnit: 2, quantityPerPack: 12,
+        portions: [
+          { locationId: 'fridge', quantity: 12, expiryDate: '2026-08-21' },
+          { locationId: 'garage', quantity: 12, expiryDate: '2026-08-24' },
+        ] },
+    });
+  });
+
+  it('retries the exact manual purchase across midnight and starts a new purchase with a fresh UUIDv7', async () => {
+    const options = { ...ref, locations: [...ref.locations, { id: 'garage', name: 'Garage' }] };
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
+    const before = Date.parse('2026-08-15T23:59:59.123Z');
+    vi.setSystemTime(before);
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Set pack sizes'));
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Quantity per pack'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Choose locations by pack'));
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    expect(screen.queryByLabelText('Location')).toBeNull();
+    expect(screen.queryByLabelText('Expiry')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Save line'));
+    expect(screen.getByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
+    fireEvent.click(screen.getByText('Milk'));
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await screen.findByText('Connection lost');
+    const first = submit.mock.calls[0]![0];
+    expect(first.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const time = parseInt(first.sessionId.replaceAll('-', '').slice(0, 12), 16);
+    expect(time).toBe(before);
+    expect(first.purchaseDate).toBe('2026-08-15');
+    expect(first.lines?.[0]).toMatchObject({ price: '12',
+      quantity: 24, breakdown: { saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
+        portions: [
+          { locationId: 'fridge', quantity: 12, expiryDate: '2026-08-21' },
+          { locationId: 'garage', quantity: 12, expiryDate: '2026-08-24' },
+        ] },
+    });
+    vi.setSystemTime(Date.parse('2026-08-16T00:00:01.123Z'));
+    vi.mocked(intakeApi.options).mockResolvedValue({ today: '2026-08-16', currencySymbol: '$', reference: options });
+    for (const [household, user] of [['another-home', 'member'], ['home', 'other-member']]) {
+      cleanup();
+      display(<IntakeManualPage />, household, user);
+      expect(await screen.findByText('Log purchase')).toBeDisabled();
+      expect(screen.queryByText('Milk')).toBeNull();
+      expect(screen.getByLabelText('Purchase date')).toHaveValue('2026-08-16');
+    }
+    cleanup();
+    display(<IntakeManualPage />);
+    expect(await screen.findByText('Retry purchase')).toBeEnabled();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
+    expect(screen.getByLabelText('Purchase date')).toHaveValue('2026-08-15');
+    expect(screen.getByLabelText('Purchase date')).toBeDisabled();
+    expect(screen.getByText('+ Add line')).toBeDisabled();
+    submit.mockRejectedValueOnce(new ApiError(422, {
+      errorCode: 'invalid_breakdown', sessionStatus: 'Ready', detail: 'Location unavailable',
+    }));
+    fireEvent.click(screen.getByText('Retry purchase'));
+    await screen.findByText('Location unavailable');
+    expect(submit.mock.calls[1]![0]).toEqual(first);
+    expect(screen.getByLabelText('Purchase date')).toBeDisabled();
+    submit.mockResolvedValueOnce({ sessionId: first.sessionId });
+    fireEvent.click(screen.getByText('Retry purchase'));
+    await screen.findByText('Purchase saved');
+    expect(submit.mock.calls[2]![0]).toEqual(first);
+
+    cleanup();
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(4));
+    expect(submit.mock.calls[3]![0].sessionId).not.toBe(first.sessionId);
+  });
+
+  it('clears a pending submission only when a new purchase is deliberately started', async () => {
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: ref });
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await screen.findByText('Connection lost');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText('Start new purchase'));
+    expect(screen.getByText('Retry purchase')).toBeEnabled();
+    fireEvent.click(screen.getByText('Start new purchase'));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Log purchase')).toBeDisabled();
+    cleanup();
+    display(<IntakeManualPage />);
+    expect(await screen.findByText('Log purchase')).toBeDisabled();
+    fireEvent.click(screen.getByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0].sessionId).not.toBe(submit.mock.calls[0]![0].sessionId);
+  });
+
+  it('reloads and edits per-pack destinations and dates without displaying unused line defaults', async () => {
+    const locations = [...ref.locations, { id: 'garage', name: 'Garage' }];
+    const saved = {
+      ...row,
+      line: { ...row.line, status: 'Confirmed', quantity: 24, locationId: 'archived', expiryDate: '2026-08-21' },
+      prefill: { ...row.prefill, quantity: 24, locationId: 'archived' },
+      observedCases: 2,
+      approvedPerCase: 12,
+      breakdown: {
+        saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
+        portions: [
+          { quantity: 12, unitId: 'l', locationId: 'fridge', expiryDate: '2026-08-22' },
+          { quantity: 12, unitId: 'l', locationId: 'garage', expiryDate: '2026-08-24' },
+        ],
+      },
+    };
+    vi.spyOn(intakeApi, 'review').mockResolvedValue({ ...review, locations, lines: [saved] });
+    const save = vi.spyOn(intakeApi, 'save').mockRejectedValue(new Error('Review stopped'));
+    display(<IntakeReviewPage />);
+    expect(await screen.findAllByText('12 L · Fridge · Expires 2026-08-22')).toHaveLength(1);
+    expect(screen.getAllByText('12 L · Garage · Expires 2026-08-24')).toHaveLength(1);
+    expect(screen.queryByText(/Expires 2026-08-21/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /12 L · Garage/ }));
+    expect(screen.queryByLabelText('Location')).toBeNull();
+    expect(screen.queryByLabelText('Expiry')).toBeNull();
+    expect(screen.getByLabelText('Pack 1 location')).toHaveValue('fridge');
+    expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
+    expect(screen.getByLabelText('Pack 1 expiry')).toHaveValue('2026-08-22');
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.change(screen.getByLabelText(/Units per case/), { target: { value: '8' } });
+    expect(screen.getByText('Save changes')).toBeDisabled();
+    expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
+    fireEvent.click(screen.getByText('Apply pack changes'));
+    expect(screen.getByText('Save changes')).toBeEnabled();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(16);
+    fireEvent.change(screen.getByLabelText(/Units per case/), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Apply pack changes'));
+    fireEvent.change(screen.getByLabelText('Pack 1 expiry'), { target: { value: '2026-08-23' } });
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'fridge' } });
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![2].breakdown?.portions).toEqual([
+      { quantity: 12, unitId: 'l', locationId: 'fridge', expiryDate: '2026-08-23' },
+      { quantity: 12, unitId: 'l', locationId: 'fridge', expiryDate: '2026-08-24' },
+    ]);
+    fireEvent.click(screen.getByText('Use one location'));
+    expect(screen.getByLabelText('Expiry')).toHaveValue('2026-08-21');
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'garage' } });
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]![2]).toMatchObject({ locationId: 'garage', expiryDate: '2026-08-21',
+      breakdown: { saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12, portions: null } });
+  });
+
+  it('shows individual expiry dates for measured portions and restores shared fields when cleared', async () => {
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: ref });
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Split into known portions'));
+    expect(screen.queryByLabelText('Location')).toBeNull();
+    expect(screen.queryByLabelText('Expiry')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Portion 1'), { target: { value: '0.4' } });
+    fireEvent.change(screen.getByLabelText('Portion 2'), { target: { value: '0.6' } });
+    fireEvent.change(screen.getByLabelText('Portion 1 expiry'), { target: { value: '2026-08-20' } });
+    fireEvent.click(screen.getByText('Save line'));
+    expect(screen.getByText('0.4 L · Fridge · Expires 2026-08-20')).toBeVisible();
+    expect(screen.getByText('0.6 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Clear breakdown'));
+    expect(screen.getByLabelText('Location')).toHaveValue('fridge');
+    expect(screen.getByLabelText('Expiry')).toHaveValue('2026-08-21');
+  });
+
+  it('rejects an infeasible manual expansion before creating pack editor rows', async () => {
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: ref });
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Set pack sizes'));
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '2147483647' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Split this purchase');
+    expect(screen.queryByText('Choose locations by pack')).toBeNull();
+    expect(screen.getByText('Save line')).toBeDisabled();
   });
 
   it('does not report a quantity edit when confirming a prefilled line individually', async () => {
@@ -464,6 +921,51 @@ describe('Intake', () => {
     expect(approvedSizeFor(packed, draft)).toBe(12);
     expect(approvedSizeFor(packed, { ...draft, unitId: 'ea' })).toBeNull();
     expect(approvedSizeFor(packed, { ...draft, skuId: 'other' })).toBeNull();
+  });
+
+  it('previews and saves two volume cases with separate destinations without pack history', async () => {
+    const packed: ReviewRow = {
+      ...row, itemSource: 'Unfamiliar', observedCases: 2, pack: null, requiresIndividualReview: true,
+      prefill: { ...row.prefill, quantity: 2, price: 12 },
+    };
+    const original = { ...review, reviewToken: 'first', locations: splitLocations, lines: [packed] };
+    vi.spyOn(intakeApi, 'review').mockResolvedValueOnce(original).mockResolvedValue({
+      ...original, reviewToken: 'second', lines: [{
+        ...packed, line: { ...packed.line, status: 'Confirmed', productId: 'milk', quantity: 24 },
+        prefill: { ...packed.prefill, quantity: 24 }, approvedPerCase: 12, breakdown: packDestinations,
+      }],
+    });
+    const preview = vi.spyOn(intakeApi, 'countPreview').mockImplementation(async (_session, _line, _product, size) => ({
+      quantity: size == null ? null : 2 * size, unitId: 'l', estimate: null, pack: null,
+    }));
+    const save = vi.spyOn(intakeApi, 'save').mockResolvedValue({} as Awaited<ReturnType<typeof intakeApi.save>>);
+    display(<IntakeReviewPage />);
+    const size = await screen.findByLabelText(/Units per case/);
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(size, { target: { value: '12' } });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.change(size, { target: { value: '' } });
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith('test', 'one', 'milk', null, 'first'));
+    expect(confirm).toBeDisabled();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(null);
+    fireEvent.change(size, { target: { value: '12' } });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(preview).toHaveBeenLastCalledWith('test', 'one', 'milk', 12, 'first');
+    expect(screen.getByLabelText('Quantity')).toHaveValue(24);
+    expect(screen.getByLabelText('Quantity')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Unit')).toHaveValue('l');
+    fireEvent.click(screen.getByText('Choose locations by pack'));
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![2]).toMatchObject({
+      productId: 'milk', quantity: 24, unitId: 'l', format: { unitsPerCase: 12 },
+      breakdown: packDestinations, reviewToken: 'first',
+    });
+    expect(await screen.findByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
   });
 
   it('keeps printed contents separate from the household format and stocking quantity', async () => {

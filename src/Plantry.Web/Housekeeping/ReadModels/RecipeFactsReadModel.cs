@@ -249,9 +249,14 @@ public sealed class RecipeFactsReadModel(
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = """
                 SELECT product_id, price, quantity, unit_id, unit_price
-                FROM pricing.price_observation
+                FROM pricing.price_observation p
                 WHERE household_id = @household_id AND product_id = ANY(@ids)
                   AND superseded_by_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT FROM intake.import_line l
+                      WHERE l.household_id = p.household_id AND l.price_observation_id = p.observation_id
+                        AND l.association_flagged
+                  )
                   AND quantity > 0
                   AND unit_id <> '00000000-0000-0000-0000-000000000000'
                 """;

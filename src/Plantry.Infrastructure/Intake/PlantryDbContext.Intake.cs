@@ -41,6 +41,7 @@ public sealed partial class PlantryDbContext
                 .HasMaxLength(20)
                 .IsRequired();
             b.Property(s => s.UserId).HasColumnName("user_id").IsRequired();
+            b.Property(s => s.ManualSubmission).HasColumnName("manual_submission").HasColumnType("jsonb");
             b.Property(s => s.ReviewToken).HasColumnName("review_token").IsConcurrencyToken();
             b.Property(s => s.Status).IsConcurrencyToken()
                 .HasConversion(s => s.ToDbValue(), v => ImportStatusExtensions.Parse(v))
@@ -121,6 +122,10 @@ public sealed partial class PlantryDbContext
             b.Property(l => l.PrintedPerCase).HasColumnName("printed_per_case");
             b.Property(l => l.StoreItemApproved).HasColumnName("store_item_approved");
             b.Property(l => l.ApprovedPerCase).HasColumnName("approved_per_case");
+            b.Property(l => l.Breakdown).HasColumnName("purchase_breakdown").HasColumnType("jsonb")
+                .HasConversion(
+                    value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+                    value => JsonSerializer.Deserialize<PurchaseBreakdown>(value, (JsonSerializerOptions?)null));
             b.Property(l => l.Match).HasColumnName("receipt_match").HasColumnType("jsonb")
                 .HasConversion(
                     value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),

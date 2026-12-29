@@ -31,6 +31,9 @@ public sealed class DiscardSessionCommand(
             logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
             return stale;
         }
+        if (session.Status is not (ImportStatus.Ready or ImportStatus.Committed))
+            return Error.Custom("Intake.SessionNotReady", "Only a ready review can be discarded.");
+
         var discard = session.Discard();
         if (discard.IsFailure)
         {
@@ -40,6 +43,7 @@ public sealed class DiscardSessionCommand(
             return discard.Error;
         }
 
+        session.AdvanceReview();
         var saved = await ReceiptReview.SaveAsync(sessions, sessionId, nameof(DiscardSessionCommand), logger, ct);
         if (saved.IsFailure)
             return saved.Error;

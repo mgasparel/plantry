@@ -32,7 +32,7 @@ public sealed record StockUpAlert(
 /// a deal lapses, or purchase history ages out — no "is alertable" flag is ever persisted.</para>
 ///
 /// <para><b>Frequency heuristic (locked, tunable):</b> a product is "frequently bought" when it has
-/// <see cref="FrequencyThreshold"/> or more purchase movements within the trailing
+/// <see cref="FrequencyThreshold"/> or more purchase occasions within the trailing
 /// <see cref="FrequencyWindowDays"/> days. This is a heuristic, not a spec'd value — kept as two named
 /// constants in one place so it is cheap to tune against real data.</para>
 /// </summary>
@@ -40,7 +40,7 @@ public sealed class StockUpAlerts(
     Plantry.Pantry.Application.IPurchaseJournalReader purchaseFrequency,
     IClock clock)
 {
-    /// <summary>Minimum purchase movements within the window to count as "frequently bought" (heuristic).</summary>
+    /// <summary>Minimum purchase occasions within the window to count as "frequently bought" (heuristic).</summary>
     public const int FrequencyThreshold = 3;
 
     /// <summary>Trailing window, in days, over which purchases are counted (heuristic; user-locked at 120d).</summary>

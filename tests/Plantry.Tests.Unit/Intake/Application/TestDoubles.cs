@@ -201,16 +201,18 @@ internal sealed class FakeAddStockPort : IAddStockPort
     public List<Guid?> SourceRefs { get; } = [];
     public int? FailOnCall { get; set; }
 
-    public Task<Guid> AddStockAsync(
-        Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-        DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null, CancellationToken ct = default, Guid? purchaseAllocationId = null)
+    public Task<Guid> AddStockAsync(IReadOnlyList<PurchaseAllocation> allocations, Guid? skuId,
+        DateOnly purchasedAt, Guid userId, CancellationToken ct = default)
     {
-        if (FailOnCall == ProductIds.Count + 1)
-            throw new InvalidOperationException("simulated mid-batch stock failure");
+        foreach (var allocation in allocations)
+        {
+            if (FailOnCall == ProductIds.Count + 1)
+                throw new InvalidOperationException("simulated mid-batch stock failure");
 
-        ProductIds.Add(productId);
-        PurchasedAts.Add(purchasedAt);
-        SourceRefs.Add(sourceRef);
+            ProductIds.Add(allocation.ProductId);
+            PurchasedAts.Add(purchasedAt);
+            SourceRefs.Add(allocation.LineId.Value);
+        }
         return Task.FromResult(Guid.CreateVersion7());
     }
 }

@@ -619,7 +619,8 @@ public sealed class AmendCommittedLineTests(PostgresFixture db) : IAsyncLifetime
         var command = new CommitSessionCommand(
             ImportSessionId.From(sessionId), new ImportSessionRepository(intakeDb), createProduct, addStock,
             recordPrice, ensureStore, referenceData, Clock, tenant,
-            intakeDb, NullLogger<CommitSessionCommand>.Instance);
+            intakeDb, NullLogger<CommitSessionCommand>.Instance,
+            await intakeDb.ImportSessions.Where(s => s.Id == ImportSessionId.From(sessionId)).Select(s => s.ReviewToken).SingleAsync());
 
         return (await command.ExecuteAsync()).IsSuccess;
     }

@@ -64,6 +64,8 @@ public sealed class AmendCommittedLineCommand(
         if (line.StockRestriction is { } restriction)
         {
             logger.LogWarning("Stock amendment blocked for line {LineId}. Restriction: {Restriction}.", lineId, restriction);
+            if (restriction == StockAmendmentRestriction.MultipleLots)
+                return Error.Custom("Intake.MultipleLots", "This purchase spans several lots and needs a whole-line correction.");
             return restriction == StockAmendmentRestriction.LegacyCorrection
                 ? Error.Custom("Inventory.AmendmentClosedByCorrection", "This product has been recounted since the purchase.")
                 : Error.Custom("Intake.UnprovenPurchase", "The original stock quantity cannot be verified for this purchase.");

@@ -725,11 +725,17 @@ public sealed class MealPlanWeekReadModel(
                 p.unit_price,
                 p.observed_at
             FROM pricing.price_observation p
-            WHERE p.product_id = ANY(@ids)
+            WHERE p.household_id = @household_id AND p.product_id = ANY(@ids)
                 AND p.source IN ('Purchase', 'Manual')
                 AND p.superseded_by_id IS NULL
+                AND NOT EXISTS (
+                    SELECT FROM intake.import_line l
+                    WHERE l.household_id = p.household_id AND l.price_observation_id = p.observation_id
+                      AND l.association_flagged
+                )
             ORDER BY p.product_id, p.observed_at DESC
             """;
+        baselineCmd.Parameters.AddWithValue("household_id", tenant.HouseholdId ?? Guid.Empty);
         var baselineParam = baselineCmd.CreateParameter();
         baselineParam.ParameterName = "ids";
         baselineParam.Value = productIds.ToArray();
@@ -769,7 +775,7 @@ public sealed class MealPlanWeekReadModel(
                 p.unit_price,
                 p.observed_at
             FROM pricing.price_observation p
-            WHERE p.product_id = ANY(@ids)
+            WHERE p.household_id = @household_id AND p.product_id = ANY(@ids)
                 AND p.source = 'Deal'
                 AND p.valid_from <= @today
                 AND p.valid_to >= @today
@@ -778,6 +784,7 @@ public sealed class MealPlanWeekReadModel(
                 AND p.unit_price IS NOT NULL
             ORDER BY p.product_id, p.unit_price, p.price
             """;
+        dealCmd.Parameters.AddWithValue("household_id", tenant.HouseholdId ?? Guid.Empty);
         var dealIdsParam = dealCmd.CreateParameter();
         dealIdsParam.ParameterName = "ids";
         dealIdsParam.Value = productIds.ToArray();

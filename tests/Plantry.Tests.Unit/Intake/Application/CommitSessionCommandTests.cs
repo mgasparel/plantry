@@ -44,7 +44,7 @@ public sealed class CommitSessionCommandTests
         FakeReviewReferenceDataProvider? reference = null) =>
         new(session.Id, repo, create, add, price, store ?? new FakeEnsurePurchaseStorePort(),
             reference ?? new FakeReviewReferenceDataProvider(),
-            Clock, new FakeTenantContext(_household), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
+            Clock, new FakeTenantContext(_household), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, session.ReviewToken);
 
     [Fact]
     public async Task Commits_A_Confirmed_Existing_Product_Line_With_Stock_And_Price()
@@ -651,7 +651,7 @@ public sealed class CommitSessionCommandTests
         var cmd = new CommitSessionCommand(
             session.Id, repo, new FakeCreateProductPort(), new FakeAddStockPort(), new FakeRecordPricePort(),
             new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(),
-            Clock, new FakeTenantContext(null), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
+            Clock, new FakeTenantContext(null), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);

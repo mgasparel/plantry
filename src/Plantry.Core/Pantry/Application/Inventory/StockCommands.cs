@@ -47,6 +47,16 @@ public sealed class AddStockCommand(
             return Error.Custom("Inventory.InvalidQuantity", "Quantity must be greater than zero.");
         }
 
+        if (await ValidateProductAsync(catalog, productId, logger, ct) is { } error)
+            return error;
+
+        var household = HouseholdId.From(householdId);
+        return await stocks.ExecuteInTransactionAsync(innerCt => AddAsync(household, innerCt), ct);
+    }
+
+    internal static async Task<Error?> ValidateProductAsync(
+        ICatalogReadFacade catalog, Guid productId, ILogger<AddStockCommand>? logger, CancellationToken ct)
+    {
         var product = await catalog.FindProductAsync(productId, ct);
         if (product is null)
         {
@@ -60,8 +70,7 @@ public sealed class AddStockCommand(
             return Error.Custom("Inventory.ProductCannotHoldStock", "A parent product cannot hold stock directly; choose a variant.");
         }
 
-        var household = HouseholdId.From(householdId);
-        return await stocks.ExecuteInTransactionAsync(innerCt => AddAsync(household, innerCt), ct);
+        return null;
     }
 
     private async Task<Result<StockEntryId>> AddAsync(HouseholdId household, CancellationToken ct)

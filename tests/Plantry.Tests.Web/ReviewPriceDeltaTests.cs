@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Plantry.Market.Domain;
 using Plantry.SharedKernel;
 using Plantry.SharedKernel.Domain;
@@ -364,9 +365,11 @@ public sealed class ReviewPriceDeltaTests
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.HouseholdHeader, ReviewSessionFixture.HouseholdAId.ToString());
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
+        var edit = JsonSerializer.SerializeToNode(payload)!.AsObject();
+        edit["reviewToken"] = factory.SessionA.ReviewToken;
         using var request = new HttpRequestMessage(method, $"/api/v1/intake/sessions/{factory.SessionAId}{suffix}")
         {
-            Content = JsonContent.Create(payload)
+            Content = JsonContent.Create(edit)
         };
         using var response = await client.SendAsync(request);
         return await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();

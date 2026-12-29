@@ -30,7 +30,8 @@ public sealed class ConfirmLineAsNewCommand(
     Guid? stagedProductId = null,
     bool quantityEntered = false,
     CaseFormat? format = null,
-    Guid? reviewToken = null)
+    Guid? reviewToken = null,
+    PurchaseBreakdown? breakdown = null)
 {
     public ConfirmLineAsNewCommand(
         ImportSessionId sessionId,
@@ -47,9 +48,10 @@ public sealed class ConfirmLineAsNewCommand(
         ILogger<ConfirmLineAsNewCommand>? logger = null,
         Guid? stagedProductId = null,
         bool quantityEntered = false,
-        CaseFormat? format = null)
+        CaseFormat? format = null,
+        Guid? reviewToken = null)
         : this(sessionId, lineId, newProductName, newProductCategoryId, unitId, null, quantity, unitId, locationId,
-            expiryDate, price, sessions, tenant, logger, stagedProductId, quantityEntered, format)
+            expiryDate, price, sessions, tenant, logger, stagedProductId, quantityEntered, format, reviewToken)
     {
     }
 
@@ -104,7 +106,7 @@ public sealed class ConfirmLineAsNewCommand(
 
         var confirm = line.ConfirmAsNew(
             newProductName, newProductCategoryId, newProductDefaultLocationId, quantity, defaultUnitId, unitId, locationId, expiryDate, price,
-            staged.Value.Id, quantityEntered, format);
+            staged.Value.Id, quantityEntered, format, breakdown);
         if (confirm.IsFailure)
         {
             logger?.LogWarning("ConfirmLineAsNew failed for line {LineId} in session {SessionId}: {ErrorCode}.", lineId.Value, sessionId.Value, confirm.Error.Code);
@@ -137,7 +139,7 @@ public sealed class ConfirmLineAsNewCommand(
                 return staleReview;
             var retry = ConfirmLine(
                 reloaded, lineId, newProductName, newProductCategoryId, defaultUnitId, newProductDefaultLocationId, quantity, unitId, locationId,
-                expiryDate, price, stagedProductId, quantityEntered, format);
+                expiryDate, price, stagedProductId, quantityEntered, format, breakdown);
             if (retry.IsFailure)
                 return retry.Error;
 
@@ -180,7 +182,8 @@ public sealed class ConfirmLineAsNewCommand(
         decimal? price,
         Guid? stagedProductId,
         bool quantityEntered,
-        CaseFormat? format)
+        CaseFormat? format,
+        PurchaseBreakdown? breakdown)
     {
         var line = session.Lines.SingleOrDefault(l => l.Id == lineId);
         if (line is null)
@@ -194,6 +197,6 @@ public sealed class ConfirmLineAsNewCommand(
 
         return line.ConfirmAsNew(
             newProductName, newProductCategoryId, newProductDefaultLocationId, quantity, defaultUnitId, unitId, locationId, expiryDate, price,
-            staged.Value.Id, quantityEntered, format);
+            staged.Value.Id, quantityEntered, format, breakdown);
     }
 }

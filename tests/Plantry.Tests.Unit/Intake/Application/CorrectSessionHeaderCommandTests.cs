@@ -36,7 +36,7 @@ public sealed class CorrectSessionHeaderCommandTests
         Guid? household = null) =>
         new(session.Id, merchantText, selectedStoreId, purchaseDate, purchaseTime,
             repo, reference ?? ReferenceWithStore(), Clock,
-            new FakeTenantContext(household ?? _household), NullLogger<CorrectSessionHeaderCommand>.Instance);
+            new FakeTenantContext(household ?? _household), NullLogger<CorrectSessionHeaderCommand>.Instance, session.ReviewToken);
 
     [Fact]
     public async Task Corrects_The_Header_On_A_Ready_Session()
@@ -108,7 +108,7 @@ public sealed class CorrectSessionHeaderCommandTests
 
         var nullTenantCmd = new CorrectSessionHeaderCommand(
             session.Id, "Food Basics", null, null, null, repo, ReferenceWithStore(), Clock,
-            new FakeTenantContext(null), NullLogger<CorrectSessionHeaderCommand>.Instance);
+            new FakeTenantContext(null), NullLogger<CorrectSessionHeaderCommand>.Instance, session.ReviewToken);
         var result = await nullTenantCmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);

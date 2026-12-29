@@ -37,13 +37,14 @@ public static class ReceiptReview
         foreach (var line in lines)
         {
             var match = ReceiptMatch.Recognize(storeId, line, items);
-            if (line.ProductId is not null || (match.ProductId ?? line.SuggestedProductId) == previous[line.Id])
-                match = match with { Pack = line.Match?.Pack };
+            if (!line.IsNewProduct && (line.ProductId is not null || (match.ProductId ?? line.SuggestedProductId) == previous[line.Id]))
+                match = match with { Pack = line.Match?.PackForReview(line.ProductId, line.UnitId) };
             line.SaveMatch(match);
         }
 
         var affected = lines.Where(l => l.Status is LineStatus.Pending or LineStatus.Dismissed && l.ObservedCases.HasValue
-            && !l.ReceiptWeight.HasValue && l.Match?.Pack is null && (l.ProductId ?? l.ProposedProductId).HasValue).ToList();
+            && !l.ReceiptWeight.HasValue && !l.IsNewProduct && l.Match?.Pack is null
+            && !(l.ProductId.HasValue && l.UnitId.HasValue) && (l.ProductId ?? l.ProposedProductId).HasValue).ToList();
         var products = affected.Select(l => (l.ProductId ?? l.ProposedProductId)!.Value).Distinct().ToArray();
         if (products.Length > 0)
         {
@@ -94,6 +95,21 @@ public static class ReceiptReview
             logger?.LogError(ex, "Measured rematch failed for session {SessionId}.", sessionId.Value);
             throw;
         }
+    }
+
+    /// <summary>A receipt keeps its reviewed unit even when the Catalog default changes.
+    /// Only a new match needs fresh pack evidence or the current stocking unit.</summary>
+    public static async Task<(Guid? UnitId, PackSuggestion? Pack)> CaseBasisAsync(
+        IImportSessionRepository sessions, HouseholdId household, ImportSessionId sessionId,
+        ReviewLineView line, Guid productId, Guid? stockingUnitId, CancellationToken ct, ILogger? logger)
+    {
+        if (line.ReviewPack is { } saved && saved.ProductId == productId)
+            return (saved.UnitId, saved);
+        if (line.ProductId == productId && line.UnitId is { } reviewedUnit)
+            return (reviewedUnit, null);
+
+        var proposal = await PreviewPackAsync(sessions, household, productId, ct, sessionId, logger);
+        return (proposal?.UnitId ?? stockingUnitId, proposal);
     }
 
     public static async Task<PackSuggestion?> PreviewPackAsync(IImportSessionRepository sessions, HouseholdId household,

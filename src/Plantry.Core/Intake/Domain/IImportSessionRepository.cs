@@ -31,6 +31,14 @@ public interface IImportSessionRepository
         FindAsync(id, ct);
 
     Task AddAsync(ImportSession session, CancellationToken ct = default);
+    /// <summary>False when a competing request already inserted this session ID.</summary>
+    async Task<bool> TryInsertManualAsync(ImportSession session, CancellationToken ct)
+    {
+        await AddAsync(session, ct);
+        await SaveChangesAsync(ct);
+        return true;
+    }
+
     Task AddReceiptAsync(ImportReceipt receipt, CancellationToken ct = default);
     Task<ImportSession?> FindAsync(ImportSessionId sessionId, CancellationToken ct = default);
     Task<ImportReceipt?> FindReceiptAsync(ImportSessionId sessionId, CancellationToken ct = default);

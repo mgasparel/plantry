@@ -1,3 +1,5 @@
+using Plantry.Intake.Domain;
+
 namespace Plantry.Intake.Application;
 
 public interface IReviewReferenceDataProvider
@@ -58,6 +60,16 @@ public sealed record ReviewReferenceData(
     IReadOnlyList<ReviewCategoryOption> Categories,
     IReadOnlyList<ReviewStoreOption> Stores)
 {
+    public bool ValidOptions(Guid? unit, Guid? location,
+        Guid? defaultUnit, Guid? defaultLocation, Guid? category, PurchaseBreakdown? breakdown, bool allowMissingLocation = false) =>
+        Units.Any(u => u.Id == unit)
+        && (breakdown?.Portions is { } portions
+            ? portions.All(p => p is not null && Locations.Any(l => l.Id == p.LocationId))
+            : allowMissingLocation && location is null || Locations.Any(l => l.Id == location))
+        && (defaultUnit is null || Units.Any(u => u.Id == defaultUnit))
+        && (defaultLocation is null || Locations.Any(l => l.Id == defaultLocation))
+        && (category is null || Categories.Any(c => c.Id == category));
+
     public Guid? MatchStore(string? merchant, Guid? selectedStoreId)
     {
         if (selectedStoreId.HasValue)

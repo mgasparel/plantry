@@ -72,9 +72,10 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
     }
 
     [Fact(DisplayName = "Concurrent same-name ConfirmAsNew requests reuse one persisted staged alias")]
-    public async Task Concurrent_ConfirmAsNew_Requests_Reuse_One_Staged_Alias()
+    public async Task Concurrent_ConfirmAsNew_Requests_Reject_Stale_Review()
     {
         ImportSessionId sessionId;
+        Guid? token;
         ImportLineId firstLineId;
         ImportLineId secondLineId;
         var categoryId = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
@@ -90,6 +91,7 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
             await setup.ImportSessions.AddAsync(session);
             await setup.SaveChangesAsync();
             sessionId = session.Id;
+            token = session.ReviewToken;
             firstLineId = first.Id;
             secondLineId = second.Id;
         }
@@ -103,14 +105,14 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
             new ConfirmLineAsNewCommand(
                 sessionId, firstLineId, " Oat   Milk ", categoryId, 1m, unitId, locationId,
                 expiryDate: null, price: 4.99m, new ImportSessionRepository(contextA), tenant,
-                NullLogger<ConfirmLineAsNewCommand>.Instance).ExecuteAsync(),
+                NullLogger<ConfirmLineAsNewCommand>.Instance, reviewToken: token).ExecuteAsync(),
             new ConfirmLineAsNewCommand(
                 sessionId, secondLineId, "oat milk", categoryId, 2m, unitId, locationId,
                 expiryDate: null, price: 9.98m, new ImportSessionRepository(contextB), tenant,
-                NullLogger<ConfirmLineAsNewCommand>.Instance).ExecuteAsync());
+                NullLogger<ConfirmLineAsNewCommand>.Instance, reviewToken: token).ExecuteAsync());
 
-        Assert.All(results, result =>
-            Assert.True(result.IsSuccess, result.IsFailure ? result.Error.Description : ""));
+        Assert.Single(results, result => result.IsSuccess);
+        Assert.Equal("Intake.StaleReview", Assert.Single(results, result => result.IsFailure).Error.Code);
 
         await using var verify = NewIntakeDb();
         var persisted = await verify.ImportSessions
@@ -119,11 +121,9 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
             .SingleAsync(s => s.Id == sessionId);
         var staged = Assert.Single(persisted.StagedProducts);
         Assert.Equal("OAT MILK", staged.NormalizedName);
-        Assert.All(persisted.Lines, line =>
-        {
-            Assert.Equal(LineStatus.Confirmed, line.Status);
-            Assert.Equal(staged.Id, line.StagedProductId);
-        });
+        var winner = Assert.Single(persisted.Lines, line => line.Status == LineStatus.Confirmed);
+        Assert.Equal(staged.Id, winner.StagedProductId);
+        Assert.Single(persisted.Lines, line => line.Status == LineStatus.Pending);
     }
 
     [Fact(DisplayName = "Concurrent same-line no-ID ConfirmAsNew requests reject a conflicting default unit")]
@@ -131,6 +131,7 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
     {
         ImportSessionId sessionId;
         ImportLineId lineId;
+        Guid? token;
         var categoryId = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
         var firstUnitId = Guid.Parse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
         var secondUnitId = Guid.Parse("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
@@ -145,6 +146,7 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
             await setup.SaveChangesAsync();
             sessionId = session.Id;
             lineId = line.Id;
+            token = session.ReviewToken;
         }
 
         using var bothRequestsSaving = new Barrier(2);
@@ -155,11 +157,11 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         var firstTask = new ConfirmLineAsNewCommand(
             sessionId, lineId, "Oat Milk", categoryId, 1m, firstUnitId, locationId,
             expiryDate: null, price: 4.99m, new ImportSessionRepository(contextA), tenant,
-            NullLogger<ConfirmLineAsNewCommand>.Instance).ExecuteAsync();
+            NullLogger<ConfirmLineAsNewCommand>.Instance, reviewToken: token).ExecuteAsync();
         var secondTask = new ConfirmLineAsNewCommand(
             sessionId, lineId, "Oat Milk", categoryId, 1m, secondUnitId, locationId,
             expiryDate: null, price: 4.99m, new ImportSessionRepository(contextB), tenant,
-            NullLogger<ConfirmLineAsNewCommand>.Instance).ExecuteAsync();
+            NullLogger<ConfirmLineAsNewCommand>.Instance, reviewToken: token).ExecuteAsync();
 
         await Task.WhenAll(firstTask, secondTask);
         var firstResult = await firstTask;
@@ -167,7 +169,7 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
 
         Assert.Equal(1, new[] { firstResult, secondResult }.Count(result => result.IsSuccess));
         var conflict = Assert.Single(new[] { firstResult, secondResult }, result => result.IsFailure);
-        Assert.Equal("Intake.StagedProductNameConflict", conflict.Error.Code);
+        Assert.Equal("Intake.StaleReview", conflict.Error.Code);
 
         var winningUnitId = firstResult.IsSuccess ? firstUnitId : secondUnitId;
         await using var verify = NewIntakeDb();
@@ -668,7 +670,7 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         }
 
         var error = new InvalidOperationException("Synthetic read or write failure");
-        var failure = new FailingReviewCommand(measured ? "FROM catalog.products" : "UPDATE intake.import_session", error);
+        var failure = new FailingIntakeCommand(measured ? "FROM catalog.products" : "UPDATE intake.import_session", error);
         await using var review = NewIntakeDb(failure);
         var logger = new RecordingLogger<ResolveLineCommand>();
         var command = new ResolveLineCommand(session.Id, line.Id, Guid.NewGuid(), null, 2m, Guid.NewGuid(),
@@ -681,18 +683,6 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         Assert.Contains(session.Id.Value.ToString(), logged.Message);
         Assert.Contains(measured ? "Measured rematch" : nameof(ResolveLineCommand), logged.Message);
         Assert.DoesNotContain("PRIVATE", logged.Message);
-    }
-
-    private sealed class FailingReviewCommand(string sql, Exception failure) : DbCommandInterceptor
-    {
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (command.CommandText.Contains(sql, StringComparison.OrdinalIgnoreCase))
-                throw failure;
-            return ValueTask.FromResult(result);
-        }
     }
 
     private sealed class FirstSaveBarrierInterceptor(Barrier barrier) : SaveChangesInterceptor
@@ -709,5 +699,17 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
 
             return ValueTask.FromResult(result);
         }
+    }
+}
+
+internal sealed class FailingIntakeCommand(string sql, Exception failure) : DbCommandInterceptor
+{
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (command.CommandText.Contains(sql, StringComparison.OrdinalIgnoreCase))
+            throw failure;
+        return ValueTask.FromResult(result);
     }
 }

@@ -101,7 +101,8 @@ public sealed class IntakeReviewHydrationBuilder
                 StoreItemApproved: l.StoreItemApproved,
                 ApprovedPerCase: l.ApprovedPerCase,
                 ItemSource: l.Match?.Source.ToString(),
-                Pack: PackFor(l, l.Match?.Pack));
+                Pack: PackFor(l, l.ReviewPack),
+                Breakdown: l.Breakdown);
         }).ToList();
 
         return new SessionHydration(

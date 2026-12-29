@@ -29,7 +29,9 @@ public sealed class ResolveLineCommand(
     string? basisToken = null,
     CaseFormat? format = null,
     Guid? reviewToken = null,
-    bool? approveStoreItem = null)
+    bool? approveStoreItem = null,
+    PurchaseBreakdown? breakdown = null,
+    Guid? stockingUnitId = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -68,11 +70,19 @@ public sealed class ResolveLineCommand(
         }
 
         if (line.Status is LineStatus.Pending or LineStatus.Confirmed && line.ObservedCases is not null
-            && line.ReceiptWeight is null && line.Match is { } match
-            && (match.Pack is null || match.Pack.ProductId != productId))
+            && line.ReceiptWeight is null)
         {
-            var suggestion = await ReceiptReview.PreviewPackAsync(sessions, session.HouseholdId, productId, ct, sessionId, logger);
-            line.SaveMatch(match with { Pack = suggestion });
+            var (expectedUnit, proposal) = await ReceiptReview.CaseBasisAsync(sessions, session.HouseholdId,
+                sessionId, ReviewLineView.FromDomain(line), productId, stockingUnitId, ct, logger);
+            if (expectedUnit != unitId)
+            {
+                var error = Error.Custom("Intake.InvalidFormat", "Use the product’s stocking unit for this case.");
+                logger?.LogWarning("ResolveLine rejected session {SessionId} line {LineId}. Error: {ErrorCode}.",
+                    sessionId.Value, lineId.Value, error.Code);
+                return error;
+            }
+            if (line.Match is { } match && proposal != match.Pack)
+                line.SaveMatch(match with { Pack = proposal });
         }
 
         if (line.Status is LineStatus.Pending or LineStatus.Confirmed
@@ -104,7 +114,7 @@ public sealed class ResolveLineCommand(
         else if (quantity is > 0 && locationId is { } destination)
         {
             resolve = line.Confirm(productId, skuId, quantity.Value, unitId, destination,
-                expiryDate, price, quantityEntered, format, approveStoreItem);
+                expiryDate, price, quantityEntered, format, approveStoreItem, breakdown);
         }
         else
         {

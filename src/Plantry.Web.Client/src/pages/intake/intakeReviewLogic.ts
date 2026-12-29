@@ -45,6 +45,7 @@ export function draftFor(row?: ReviewRow): Draft {
     },
     estimate: row?.estimate,
     pack: row?.pack,
+    breakdown: row?.breakdown,
     unitId: prefill?.unitId ?? '',
     locationId: prefill?.locationId ?? '',
     expiryDate: prefill?.expiry ?? null,
@@ -83,6 +84,15 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
     });
   }
   const priorEdits = [...(draft.priorEdits ?? [])];
+  const keepBreakdown = draft.breakdown && (edited('breakdown') || changedBasis || productEdited);
+  if (keepBreakdown) {
+    result.breakdown = draft.breakdown;
+    result.unitId = draft.unitId;
+    result.quantity = draft.quantity;
+    result.locationId = draft.locationId;
+    result.expiryDate = draft.expiryDate;
+    result.edited = { ...draft.edited, breakdown: true };
+  }
   if (changedProduct && !productEdited) {
     // The former product's format, unit and SKU cannot become defaults on a different product.
     if (draft.format) priorEdits.push(draft.format.unitsPerCase == null
@@ -94,6 +104,7 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
     result.previewPending = draft.previewPending;
     result.previewError = draft.previewError;
     if (edited('skuId')) result.skuId = draft.skuId;
+    if (edited('breakdown')) result.breakdown = draft.breakdown;
     if (edited('unitId')) result.unitId = draft.unitId;
     if (draft.format) {
       result.format = draft.format;
@@ -106,7 +117,8 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
   }
   result.priorEdits = priorEdits;
   result.needsReview = draft.needsReview || changedBasis &&
-    (productEdited || !!draft.format || !!draft.quantityEntered || !!edited('unitId') || !!edited('skuId'));
+    (productEdited || !!draft.format || !!draft.quantityEntered || !!edited('unitId') || !!edited('skuId') ||
+      !!edited('breakdown') || !!keepBreakdown);
   return result;
 }
 
@@ -123,8 +135,8 @@ export function selectProduct(draft: Draft, product?: IntakeOptions['products'][
     skuId: null,
     stagedProductId: null,
     unitId: draft.unitId || product?.defaults.unitId || '',
-    locationId: draft.edited?.locationId ? draft.locationId : product?.defaults.locationId ?? '',
-    expiryDate: draft.edited?.expiryDate ? draft.expiryDate : product?.defaults.expiry ?? null,
+    locationId: draft.breakdown || draft.edited?.locationId ? draft.locationId : product?.defaults.locationId ?? '',
+    expiryDate: draft.breakdown || draft.edited?.expiryDate ? draft.expiryDate : product?.defaults.expiry ?? null,
   };
 }
 
@@ -132,11 +144,24 @@ export function selectManualProduct(
   draft: Draft,
   product: IntakeOptions['products'][number],
 ): Draft {
+  if (draft.breakdown) return selectProduct(draft, product);
   return {
     ...selectProduct(draft, product),
     unitId: product.defaults.unitId ?? draft.unitId,
     locationId: product.defaults.locationId ?? draft.locationId,
     expiryDate: product.defaults.expiry,
+  };
+}
+
+export function selectNewProduct(draft: Draft, row: ReviewRow | undefined, name: string): Draft {
+  const saved = row?.line.isNewProduct ? row.line : undefined;
+  return {
+    ...selectProduct(draft),
+    createNew: true,
+    newProductName: name,
+    newProductCategoryId: saved?.newProductCategoryId ?? null,
+    newProductDefaultUnitId: saved?.newProductDefaultUnitId ?? (draft.unitId || null),
+    newProductDefaultLocationId: saved?.newProductDefaultLocationId ?? null,
   };
 }
 
@@ -156,13 +181,25 @@ export function selectStaged(draft: Draft, product: StagedProduct): Draft {
   };
 }
 
-// Only the saved identity can carry its deliberate case size into the editor.
+// Keep a reviewed size available to the spelling editor. A replacement staged id
+// needs its own explicit size, even if it has the same defaults.
 export function approvedSizeFor(row: ReviewRow | undefined, draft: Draft) {
   if (!row || row.prefill.productId !== draft.productId ||
       row.prefill.skuId !== draft.skuId || row.prefill.unitId !== draft.unitId ||
-      (row.line.stagedProductId ?? null) !== draft.stagedProductId || row.line.isNewProduct !== draft.createNew)
+      row.line.isNewProduct !== draft.createNew)
+    return null;
+  if ((row.line.stagedProductId ?? null) !== draft.stagedProductId &&
+      (!draft.createNew || draft.stagedProductId ||
+       row.line.newProductDefaultUnitId !== draft.newProductDefaultUnitId ||
+       (row.line.newProductDefaultLocationId ?? null) !== draft.newProductDefaultLocationId ||
+       row.line.newProductCategoryId !== draft.newProductCategoryId))
     return null;
   return row.approvedPerCase;
+}
+
+export function caseSizeFor(row: ReviewRow | undefined, draft: Draft) {
+  if (draft.format) return draft.format.unitsPerCase;
+  return approvedSizeFor(row, draft) ?? (draft.pack?.requiresChoice ? null : draft.pack?.unitsPerCase);
 }
 
 // Bulk accepts saved prefills only. A row with unsaved edits stays in the individual deck.
@@ -173,6 +210,7 @@ export function section(row: ReviewRow, demoted: boolean, draft?: Draft) {
   return !demoted && !draft &&
     line.confidence === 'High' &&
     !row.requiresIndividualReview &&
+    !row.breakdown &&
     prefill.productId &&
     Number(prefill.quantity) > 0 &&
     prefill.unitId &&
