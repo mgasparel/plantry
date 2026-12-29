@@ -235,24 +235,14 @@ public sealed class CommitSessionCommand(
         // receipt line, mirroring Cook's event-level SourceRef and Amendment's ImportLine.Id choice.
         line.PrepareAllocations(productId);
 
-        // Keep the first lot as the legacy line checkpoint. Every creation movement
-        // identifies its own allocation, including co-located packs of identical size.
-        Guid? journalId = null;
-        foreach (var allocation in line.Allocations)
-        {
-            var lot = await addStock.AddStockAsync(
-                productId, line.SkuId, allocation.Quantity, allocation.UnitId, allocation.DestinationId,
-                allocation.ExpiryDate, context.PurchasedOn, session.UserId, sourceRef: line.Id.Value, ct: ct,
-                purchaseAllocationId: allocation.Id);
-            journalId ??= lot;
-        }
+        var journalId = await addStock.AddStockAsync(line.Allocations, line.SkuId, context.PurchasedOn, session.UserId, ct);
 
         // Preserve the measured pricing basis even when stock is counted in pieces.
         var weightUnitId = await ResolveWeightUnitAsync(line, context, ct);
 
         var priceObservationId = await ObservePriceAsync(session, line, productId, weightUnitId, context, ct);
 
-        var mark = line.MarkCommitted(journalId!.Value, priceObservationId, createdProductId, weightUnitId);
+        var mark = line.MarkCommitted(journalId, priceObservationId, createdProductId, weightUnitId);
         if (mark.IsFailure)
             return mark.Error;
 

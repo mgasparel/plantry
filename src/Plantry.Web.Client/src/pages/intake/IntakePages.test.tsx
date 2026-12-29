@@ -102,6 +102,7 @@ function display(element: React.ReactNode) {
 describe('Intake', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -158,7 +159,8 @@ describe('Intake', () => {
     const options = { ...ref, locations: [...ref.locations, { id: 'garage', name: 'Garage' }] };
     vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
     const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
-    const before = Date.now();
+    const before = Date.parse('2026-08-15T23:59:59.123Z');
+    vi.setSystemTime(before);
     const client = display(<IntakeManualPage />);
     fireEvent.click(await screen.findByText('+ Add line'));
     fireEvent.click(screen.getByText('Milk'));
@@ -174,13 +176,13 @@ describe('Intake', () => {
     const first = submit.mock.calls[0]![0];
     expect(first.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     const time = parseInt(first.sessionId.replaceAll('-', '').slice(0, 12), 16);
-    expect(time).toBeGreaterThanOrEqual(before);
-    expect(time).toBeLessThanOrEqual(Date.now());
+    expect(time).toBe(before);
     expect(first.purchaseDate).toBe('2026-08-15');
     expect(first.lines?.[0]).toMatchObject({ price: '12',
       quantity: 24, breakdown: { saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
         portions: [{ locationId: 'fridge', quantity: 12 }, { locationId: 'garage', quantity: 12 }] },
     });
+    vi.setSystemTime(Date.parse('2026-08-16T00:00:01.123Z'));
     await act(async () => {
       client.setQueryData(['intake', 'options'], { today: '2026-08-16', currencySymbol: '$', reference: options });
     });

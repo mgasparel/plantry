@@ -558,6 +558,42 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     }
 
     [Fact]
+    public async Task Catalog_and_stock_history_reads_are_flat_across_packs_of_one_product()
+    {
+        async Task<(int Products, int Stock, int Journal)> CommitPacks(int packs)
+        {
+            await using var setup = NewIntakeDb();
+            var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+            session.MarkReady(null, Clock.UtcNow);
+            var line = session.AddLine(1, "Flour", SuggestedConfidence.High, null);
+            Assert.True(line.Confirm(_productId.Value, null, packs * 12m, _gramsId.Value, _locationId, null, 12m,
+                breakdown: new(packs, 1, 12m)).IsSuccess);
+            setup.ImportSessions.Add(session);
+            await setup.SaveChangesAsync();
+
+            var counter = new QueryCountingInterceptor();
+            await using var commit = new PlantryDbContext(new DbContextOptionsBuilder<PlantryDbContext>()
+                .UseNpgsql(db.ConnectionString).AddInterceptors(counter).Options);
+            commit.SetHouseholdId(_household.Value);
+            Assert.True((await BuildCommand(commit, session.Id, reviewToken: session.ReviewToken).ExecuteAsync()).IsSuccess);
+            var reads = (counter.CountMatching("FROM catalog.products"),
+                counter.CountMatching("SELECT DISTINCT household_id, product_id FROM inventory.lot"),
+                counter.CountMatching("FROM inventory.stock_journal_entry"));
+            Assert.Equal(packs, await setup.StockMovements.CountAsync(m => m.SourceRef == line.Id.Value));
+            Assert.Equal(1, await setup.PriceObservations.CountAsync(p => p.SourceRef == session.Id.Value));
+            return reads;
+        }
+
+        await CommitPacks(1); // Both measured runs start with existing stock.
+        var single = await CommitPacks(1);
+        var many = await CommitPacks(24);
+        Assert.True(single.Products > 0);
+        Assert.Equal(1, single.Stock);
+        Assert.Equal(1, single.Journal);
+        Assert.Equal(single, many);
+    }
+
+    [Fact]
     public async Task Lot_two_failure_rolls_back_staged_product_price_and_earlier_lines()
     {
         await using var setup = NewIntakeDb();
@@ -2054,17 +2090,22 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
 
     private sealed class FailOnCallAddStockPort(IAddStockPort inner, int failOnCall) : IAddStockPort
     {
-        private int _calls;
+        private int _added;
 
-        public Task<Guid> AddStockAsync(
-            Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
-            DateOnly? expiryDate, DateOnly? purchasedAt, Guid userId, Guid? sourceRef = null,
-            CancellationToken ct = default, Guid? purchaseAllocationId = null)
+        public async Task<Guid> AddStockAsync(IReadOnlyList<PurchaseAllocation> allocations, Guid? skuId,
+            DateOnly purchasedAt, Guid userId, CancellationToken ct = default)
         {
-            if (++_calls == failOnCall)
+            var beforeFailure = failOnCall - _added - 1;
+            if (beforeFailure < allocations.Count)
+            {
+                // Flush the earlier Lots inside the receipt transaction before failing
+                // on the requested Lot, including when both are from the same line.
+                if (beforeFailure > 0)
+                    await inner.AddStockAsync(allocations.Take(beforeFailure).ToList(), skuId, purchasedAt, userId, ct);
                 throw new InvalidOperationException("synthetic mid-batch failure");
-            return inner.AddStockAsync(productId, skuId, quantity, unitId, locationId, expiryDate, purchasedAt,
-                userId, sourceRef, ct, purchaseAllocationId);
+            }
+            _added += allocations.Count;
+            return await inner.AddStockAsync(allocations, skuId, purchasedAt, userId, ct);
         }
     }
 }
