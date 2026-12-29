@@ -148,6 +148,11 @@ public sealed class LogManualPurchaseCommand(
         if (existing is not null)
             return Match(existing, household, submission);
 
+        // Existing sessions may predate the UUIDv7 client. Check their ownership
+        // and original submission before enforcing the format for a new insert.
+        if (sessionId.Value.Version != 7 || sessionId.Value.Variant is < 8 or > 11)
+            return Error.Custom("Intake.InvalidSessionId", "Start a new purchase and try again.");
+
         if (ValidateLines() is { } validationError)
             return validationError;
 

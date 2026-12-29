@@ -42,7 +42,8 @@ public static class ReviewPrefill
         && line.SuggestedConfidence == SuggestedConfidence.High;
 
     public static bool NeedsIndividualReview(ReviewLineView line, Guid? unitId, ReviewReferenceData reference) =>
-        line.Match is not null && !EligibleMatch(line)
+        line.Breakdown is not null
+        || line.Match is not null && !EligibleMatch(line)
         || line.ObservedCases.HasValue && line.Match?.Pack?.CanUse(line.PrintedPerCase) != true
         || line.ReceiptWeight.HasValue &&
         (line.CountSuggestion is { Source: CountSource.Ai or CountSource.Required }
@@ -107,7 +108,7 @@ public static class ReviewPrefill
 
         var pack = isPending && line.Match?.Pack is { } proposal && proposal.ProductId == prefillProductId
             ? proposal : null;
-        if (pack is not null && line.ObservedCases is { } cases && line.ApprovedPerCase is null)
+        if (line.Breakdown is null && pack is not null && line.ObservedCases is { } cases && line.ApprovedPerCase is null)
             prefillQty = pack.CanUse(line.PrintedPerCase) ? (decimal)cases * pack.UnitsPerCase : null;
 
         var hasReceiptUnit = isPending && line.SuggestedUnitLabel is not null;

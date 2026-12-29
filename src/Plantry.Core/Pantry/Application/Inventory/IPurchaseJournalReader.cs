@@ -16,17 +16,18 @@ namespace Plantry.Pantry.Application;
 public interface IPurchaseJournalReader
 {
     /// <summary>
-    /// Per-product count of purchase movements occurring at or after <paramref name="since"/>, scoped to the
-    /// signed-in household. Products with no purchases in the window are absent from the map.
+    /// Per-product count of purchase occasions at or after <paramref name="since"/>, scoped to the
+    /// signed-in household. An Intake session counts once per product across eligible lines and lots.
+    /// Standalone purchase movements count independently. Products with no purchases are absent.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, int>> CountPurchasesSinceAsync(
         DateTimeOffset since, CancellationToken ct = default);
 
     /// <summary>
-    /// Every purchase-movement timestamp for each of the given products, oldest-first per product, scoped
+    /// Every purchase occasion timestamp for each of the given products, oldest-first per product, scoped
     /// to the signed-in household — the second <c>Plantry.Market</c> consumer of this journal (plantry-gtgl,
     /// Deals-review purchase-cadence estimate), alongside <see cref="CountPurchasesSinceAsync"/>'s
-    /// stock-up-alert threshold check. Products with no purchase movements are absent from the map.
+    /// stock-up-alert threshold check. Products with no purchases are absent from the map.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<DateTimeOffset>>> PurchaseDatesForProductsAsync(
         IEnumerable<Guid> productIds, CancellationToken ct = default);
