@@ -100,6 +100,62 @@ public sealed class Slice6ApiTests
     }
 
     [Fact]
+    public async Task Volume_cases_without_pack_history_preview_only_an_explicit_size_in_the_stocking_unit()
+    {
+        using var factory = new ReviewFragmentFactory();
+        var line = factory.SessionA.AddLine(9, "MILK 2 CASES", SuggestedConfidence.High, null,
+            suggestedProductId: ReviewSessionFixture.MilkProductId, suggestedUnitLabel: "L",
+            cases: 2, printedPerCase: 8);
+        var reference = ReviewSessionFixture.ReferenceData();
+        var garage = new ReviewLocationOption(Guid.NewGuid(), "Garage");
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IReviewReferenceDataProvider>(_ => new FakeReviewReferenceDataProvider(
+                reference with { Locations = [.. reference.Locations, garage] }))));
+        using var client = configured.CreateClient();
+        Authenticate(client, ReviewSessionFixture.HouseholdAId);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(configured.Services, client));
+        var session = $"{Root}/sessions/{factory.SessionAId}";
+        (await client.PatchAsJsonAsync(session + "/header", new
+        {
+            merchantText = "Fresh Mart", selectedStoreId = ReviewSessionFixture.FreshMartStoreId,
+            reviewToken = factory.SessionA.ReviewToken,
+        })).EnsureSuccessStatusCode();
+        Assert.Equal(ItemSource.Unfamiliar, line.Match!.Source);
+        Assert.Null(line.Match.Pack);
+        var item = $"{session}/lines/{line.Id.Value}";
+        var url = item + "/count-preview" +
+            $"?productId={ReviewSessionFixture.MilkProductId}&reviewToken={factory.SessionA.ReviewToken}";
+
+        async Task<CountPreview> Preview(string query) =>
+            (await client.GetFromJsonAsync<CountPreview>(url + query))!;
+
+        var explicitSize = await Preview("&unitsPerCase=12");
+        Assert.Equal(24m, explicitSize.Quantity);
+        Assert.Equal(ReviewSessionFixture.LitreUnitId, explicitSize.UnitId);
+        Assert.Null(explicitSize.Pack);
+        Assert.Null((await Preview("")).Quantity);
+        Assert.Null((await Preview("&clearFormat=true")).Quantity);
+        Assert.Null((await Preview("&unitsPerCase=12&clearFormat=true")).Quantity);
+        Assert.Equal(LineStatus.Pending, line.Status);
+        Assert.Null(line.ApprovedPerCase);
+
+        var portions = new PurchasePortion[]
+        {
+            new(12m, explicitSize.UnitId, ReviewSessionFixture.FridgeLocationId, new DateOnly(2026, 8, 21)),
+            new(12m, explicitSize.UnitId, garage.Id, new DateOnly(2026, 8, 24)),
+        };
+        (await client.PutAsJsonAsync(item, new
+        {
+            reviewToken = factory.SessionA.ReviewToken, productId = ReviewSessionFixture.MilkProductId,
+            unitId = explicitSize.UnitId, locationId = portions[0].LocationId, quantity = explicitSize.Quantity,
+            format = new { unitsPerCase = 12 }, breakdown = new PurchaseBreakdown(2, 1, 12m, portions),
+        })).EnsureSuccessStatusCode();
+        Assert.Equal(LineStatus.Confirmed, line.Status);
+        Assert.Equal(12, line.ApprovedPerCase);
+        Assert.Equal(portions, line.Breakdown!.Portions);
+    }
+
+    [Fact]
     public async Task Receipt_save_validates_actual_destinations_instead_of_the_unused_shared_location()
     {
         using var factory = new ReviewFragmentFactory();

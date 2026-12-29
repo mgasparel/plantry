@@ -125,12 +125,11 @@ public sealed class IntakeReviewService(
             var pack = line.Match?.Pack?.ProductId == productId
                 ? line.Match.Pack
                 : await ReceiptReview.PreviewPackAsync(sessions, household, productId, ct, ImportSessionId.From(id), resolveLogger);
-            if (pack is null)
-                return new CountPreview(null, product.DefaultUnitId, null);
-            if (clearFormat)
+            if (clearFormat && pack is not null)
                 pack = pack with { Cleared = true };
-            var size = clearFormat ? null : unitsPerCase ?? (pack.CanUse(line.PrintedPerCase) ? pack.UnitsPerCase : null);
-            return new CountPreview(size is null ? null : (decimal)cases * size, pack.UnitId, null,
+            var size = clearFormat ? null : unitsPerCase ??
+                (pack?.CanUse(line.PrintedPerCase) == true ? pack.UnitsPerCase : null);
+            return new CountPreview(size is null ? null : (decimal)cases * size, pack?.UnitId ?? product.DefaultUnitId, null,
                 Pack: IntakeReviewHydrationBuilder.PackFor(line, pack));
         }
         if (line.ReceiptWeight is not { } mass || line.ReceiptWeightUnitLabel is not { } label)

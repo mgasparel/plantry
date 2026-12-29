@@ -102,7 +102,8 @@ export function LineFields({
   const pack = draft.pack;
   const approvedSize = approvedSizeFor(row, draft);
   const size = caseSizeFor(row, draft);
-  const fixedTotal = !!pack || draft.breakdown?.saleUnits != null || !!(row?.observedCases && size);
+  const fixedTotal = !!pack || draft.breakdown?.saleUnits != null ||
+    !!(row?.observedCases && !row.measured && (size || row.itemSource));
   const update = (change: Partial<Draft>) => {
     if (fixedTotal && change.quantity !== undefined && !('breakdown' in change)) return;
     const next = { ...draft, ...change };
@@ -589,7 +590,7 @@ function packsMatch(breakdown: NonNullable<Draft['breakdown']>, portions: Purcha
 
 export function complete(draft: Draft, row?: ReviewRow) {
   const portions = draft.breakdown?.portions;
-  if (draft.createNew && row?.observedCases != null && !row.measured && !caseSizeFor(row, draft))
+  if (row?.observedCases != null && !row.measured && (draft.createNew || row.itemSource) && !caseSizeFor(row, draft))
     return false;
   if (draft.breakdown && row?.observedCases != null && !row.measured &&
       (Number(draft.breakdown.saleUnits) !== Number(row.observedCases) ||

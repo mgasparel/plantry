@@ -874,6 +874,51 @@ describe('Intake', () => {
     expect(approvedSizeFor(packed, { ...draft, skuId: 'other' })).toBeNull();
   });
 
+  it('previews and saves two volume cases with separate destinations without pack history', async () => {
+    const packed: ReviewRow = {
+      ...row, itemSource: 'Unfamiliar', observedCases: 2, pack: null, requiresIndividualReview: true,
+      prefill: { ...row.prefill, quantity: 2, price: 12 },
+    };
+    const original = { ...review, reviewToken: 'first', locations: splitLocations, lines: [packed] };
+    vi.spyOn(intakeApi, 'review').mockResolvedValueOnce(original).mockResolvedValue({
+      ...original, reviewToken: 'second', lines: [{
+        ...packed, line: { ...packed.line, status: 'Confirmed', productId: 'milk', quantity: 24 },
+        prefill: { ...packed.prefill, quantity: 24 }, approvedPerCase: 12, breakdown: packDestinations,
+      }],
+    });
+    const preview = vi.spyOn(intakeApi, 'countPreview').mockImplementation(async (_session, _line, _product, size) => ({
+      quantity: size == null ? null : 2 * size, unitId: 'l', estimate: null, pack: null,
+    }));
+    const save = vi.spyOn(intakeApi, 'save').mockResolvedValue({} as Awaited<ReturnType<typeof intakeApi.save>>);
+    display(<IntakeReviewPage />);
+    const size = await screen.findByLabelText(/Units per case/);
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(size, { target: { value: '12' } });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.change(size, { target: { value: '' } });
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith('test', 'one', 'milk', null, 'first'));
+    expect(confirm).toBeDisabled();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(null);
+    fireEvent.change(size, { target: { value: '12' } });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(preview).toHaveBeenLastCalledWith('test', 'one', 'milk', 12, 'first');
+    expect(screen.getByLabelText('Quantity')).toHaveValue(24);
+    expect(screen.getByLabelText('Quantity')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Unit')).toHaveValue('l');
+    fireEvent.click(screen.getByText('Choose locations by pack'));
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![2]).toMatchObject({
+      productId: 'milk', quantity: 24, unitId: 'l', format: { unitsPerCase: 12 },
+      breakdown: packDestinations, reviewToken: 'first',
+    });
+    expect(await screen.findByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
+    expect(screen.getByText('12 L · Garage · Expires 2026-08-24')).toBeVisible();
+  });
+
   it('keeps printed contents separate from the household format and stocking quantity', async () => {
     const packed: ReviewRow = {
       ...row,
