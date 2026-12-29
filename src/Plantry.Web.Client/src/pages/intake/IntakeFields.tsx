@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { IntakeOptions, PurchasePortion, ReviewRow, StagedProduct } from '../../api/slice6';
 import { Badge, SegmentedControl, uiStyles as ui } from '../../components/ui/Primitives';
-import { approvedSizeFor, caseSizeFor, differsFromBaseline, selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
+import { approvedSizeFor, caseSizeFor, differsFromBaseline, selectManualProduct, selectNewProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
 import { ghost, secondary } from './IntakeCommon';
 import styles from './Intake.module.css';
 
@@ -127,12 +127,8 @@ export function LineFields({
     options.products.find((p) => p.id === row?.prefill.productId)?.defaults.unitId;
   const estimateUnit = options.units.find((u) => u.id === estimateUnitId)?.code;
   const newProduct = () =>
-    onChange({
-      ...selectProduct(draft),
-      createNew: true,
-      newProductName: search.trim() || row?.prefill.productName || row?.line.receiptText || '',
-      newProductDefaultUnitId: draft.unitId || null,
-    });
+    onChange(selectNewProduct(draft, row,
+      search.trim() || row?.line.newProductName || row?.prefill.productName || row?.line.receiptText || ''));
   const matches = (p: { name: string }) =>
     p.name.toLowerCase().includes(search.trim().toLowerCase());
   const products = options.products.filter(matches).slice(0, 12);
@@ -593,6 +589,8 @@ function packsMatch(breakdown: NonNullable<Draft['breakdown']>, portions: Purcha
 
 export function complete(draft: Draft, row?: ReviewRow) {
   const portions = draft.breakdown?.portions;
+  if (draft.createNew && row?.observedCases != null && !row.measured && !caseSizeFor(row, draft))
+    return false;
   if (draft.breakdown && row?.observedCases != null && !row.measured &&
       (Number(draft.breakdown.saleUnits) !== Number(row.observedCases) ||
        Number(draft.breakdown.packsPerSaleUnit) !== 1 ||

@@ -14,7 +14,8 @@ import {
 } from '../deals/dealDeckLogic';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
 import { complete, LineFields, PortionSummary, StoreField, type StoreSelection } from './IntakeFields';
-import { differsFromBaseline, draftFor, priceFor, rebaseDraft, section, selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
+import { approvedSizeFor, differsFromBaseline, draftFor, priceFor, rebaseDraft, section, selectNewProduct,
+  selectProduct, sumPrices, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
 type Transition = 'dismiss' | 'restore' | 'reopen';
@@ -185,8 +186,12 @@ function ReviewWorkspace({ data }: { data: Review }) {
         case 'save':
           const { estimate, quantityBaseline, pack, needsReview, edited, priorEdits, format,
             previewPending, previewError, ...edit } = action.draft;
+          const row = data.lines.find(line => line.line.lineId === action.lineId);
+          const savedSize = edit.createNew && !edit.stagedProductId && row?.observedCases != null
+            ? approvedSizeFor(row, action.draft) : null;
+          const submittedFormat = format ?? (savedSize != null ? { unitsPerCase: Number(savedSize) } : undefined);
           await intakeApi.save(id, action.lineId, {
-            ...edit, ...(format ? { format } : {}), reviewToken: data.reviewToken,
+            ...edit, ...(submittedFormat ? { format: submittedFormat } : {}), reviewToken: data.reviewToken,
             quantity: edit.quantity === '' ? null : edit.quantity,
             locationId: edit.locationId || null,
           });
@@ -420,12 +425,8 @@ function ReviewWorkspace({ data }: { data: Review }) {
       else if (key === 's') skip();
       else if (key === 'm') change(active, selectProduct(draft(active)));
       else if (key === 'n')
-        change(active, {
-          ...selectProduct(draft(active)),
-          createNew: true,
-          newProductName: active.prefill.productName || active.line.receiptText,
-          newProductDefaultUnitId: draft(active).unitId || null,
-        });
+        change(active, selectNewProduct(draft(active), active,
+          active.line.newProductName || active.prefill.productName || active.line.receiptText));
       else if (/^[1-9]$/.test(key)) {
         const alt = active.alternatives?.[Number(key) - 1];
         if (alt)

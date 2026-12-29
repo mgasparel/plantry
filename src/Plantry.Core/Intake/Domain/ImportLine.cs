@@ -409,8 +409,12 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (format?.UnitsPerCase is <= 0)
             return Error.Custom("Intake.InvalidFormat", "Enter a positive number of units per case.");
 
-        var changedMatch = !IsNewProduct || StagedProductId != stagedProductId
-            || NewProductName != newProductName.Trim();
+        // An explicit staged alias has already passed the session's identity and defaults check.
+        // Its normalized spelling may change without invalidating the reviewed case size.
+        var sameName = NewProductName == newProductName.Trim() ||
+            stagedProductId.HasValue && NewProductName is not null &&
+            StagedProduct.NormalizeNameKey(NewProductName) == StagedProduct.NormalizeNameKey(newProductName);
+        var changedMatch = !IsNewProduct || StagedProductId != stagedProductId || !sameName;
         var reviewed = SaveBreakdown(quantity, unitId, locationId,
             format?.UnitsPerCase ?? (!changedMatch && UnitId == unitId ? ApprovedPerCase : null), breakdown);
         if (reviewed.IsFailure)

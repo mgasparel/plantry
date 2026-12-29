@@ -153,6 +153,18 @@ export function selectManualProduct(
   };
 }
 
+export function selectNewProduct(draft: Draft, row: ReviewRow | undefined, name: string): Draft {
+  const saved = row?.line.isNewProduct ? row.line : undefined;
+  return {
+    ...selectProduct(draft),
+    createNew: true,
+    newProductName: name,
+    newProductCategoryId: saved?.newProductCategoryId ?? null,
+    newProductDefaultUnitId: saved?.newProductDefaultUnitId ?? (draft.unitId || null),
+    newProductDefaultLocationId: saved?.newProductDefaultLocationId ?? null,
+  };
+}
+
 export function selectStaged(draft: Draft, product: StagedProduct): Draft {
   return {
     ...draft,
@@ -169,11 +181,18 @@ export function selectStaged(draft: Draft, product: StagedProduct): Draft {
   };
 }
 
-// Only the saved identity can carry its deliberate case size into the editor.
+// Keep a reviewed size available to the spelling editor. A replacement staged id
+// needs its own explicit size, even if it has the same defaults.
 export function approvedSizeFor(row: ReviewRow | undefined, draft: Draft) {
   if (!row || row.prefill.productId !== draft.productId ||
       row.prefill.skuId !== draft.skuId || row.prefill.unitId !== draft.unitId ||
-      (row.line.stagedProductId ?? null) !== draft.stagedProductId || row.line.isNewProduct !== draft.createNew)
+      row.line.isNewProduct !== draft.createNew)
+    return null;
+  if ((row.line.stagedProductId ?? null) !== draft.stagedProductId &&
+      (!draft.createNew || draft.stagedProductId ||
+       row.line.newProductDefaultUnitId !== draft.newProductDefaultUnitId ||
+       (row.line.newProductDefaultLocationId ?? null) !== draft.newProductDefaultLocationId ||
+       row.line.newProductCategoryId !== draft.newProductCategoryId))
     return null;
   return row.approvedPerCase;
 }

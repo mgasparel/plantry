@@ -205,6 +205,118 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         Assert.Equal(0, await otherDb.ImportSessions.CountAsync());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Corrected_new_product_keeps_reviewed_cases_after_reload_and_commit(bool staged)
+    {
+        var tenant = new TestTenant(_household.Value);
+        var each = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var garage = Location.Create(_household, "Garage", LocationType.Ambient);
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        session.MarkReady("Corner shop", Clock.UtcNow);
+        var line = session.AddLine(1, "MLIK", SuggestedConfidence.High, null, cases: 2);
+        var portions = new PurchasePortion[]
+        {
+            new(12m, each.Id.Value, _locationId, new DateOnly(2026, 8, 21)),
+            new(12m, each.Id.Value, garage.Id.Value, new DateOnly(2026, 8, 24)),
+        };
+        var split = new PurchaseBreakdown(2, 1, 12m, portions);
+
+        ConfirmLineAsNewCommand Save(PlantryDbContext context, Guid? token, string name, Guid? alias,
+            CaseFormat? format, PurchaseBreakdown breakdown) =>
+            new(session.Id, line.Id, name, null, each.Id.Value, _locationId, 24m, each.Id.Value, _locationId,
+                portions[0].ExpiryDate, 12m, new ImportSessionRepository(context), tenant,
+                stagedProductId: alias, format: format, reviewToken: token, breakdown: breakdown);
+
+        async Task<LineHydration> Reload(PlantryDbContext context)
+        {
+            var reference = new ReviewReferenceDataProvider(new ProductRepository(context), new UnitRepository(context),
+                new LocationRepository(context), new CategoryRepository(context), new StoreRepository(context));
+            var view = (await new GetSessionForReviewQuery(session.Id, new ImportSessionRepository(context),
+                reference, tenant).ExecuteAsync()).Value;
+            return Assert.Single(new IntakeReviewHydrationBuilder().Build(view,
+                ReviewDate, Clock.UtcNow, TimeZoneInfo.Utc, "$").Lines);
+        }
+
+        await using (var setup = NewIntakeDb())
+        {
+            setup.Units.Add(each);
+            setup.Locations.Add(garage);
+            setup.ImportSessions.Add(session);
+            await setup.SaveChangesAsync();
+            Assert.True((await Save(setup, session.ReviewToken, "Mlik", null, new(12), split).ExecuteAsync()).IsSuccess);
+            Assert.NotNull(line.StagedProductId);
+            if (!staged)
+                await setup.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE intake.import_line SET purchase_breakdown = NULL, staged_product_id = NULL
+                    WHERE household_id = {_household.Value} AND line_id = {line.Id.Value}
+                    """);
+        }
+
+        await using (var review = NewIntakeDb())
+        {
+            var shown = await Reload(review);
+            Assert.Equal(staged ? line.StagedProductId?.ToString() : null, shown.Line.StagedProductId);
+            Assert.Equal(12, shown.ApprovedPerCase);
+            Assert.Equal(24m, shown.Prefill.Quantity);
+            Assert.Equal(staged ? portions : null, shown.Breakdown?.Portions);
+            if (staged)
+            {
+                // Reusing the alias allows a case-only spelling edit without a new size decision.
+                Assert.True((await Save(review, session.ReviewToken, "MLIK", line.StagedProductId,
+                    null, shown.Breakdown!).ExecuteAsync()).IsSuccess);
+                var current = await review.ImportSessions.SingleAsync();
+                Assert.Equal(12, Assert.Single(current.Lines).ApprovedPerCase);
+                var mismatch = await Save(review, current.ReviewToken, "Milk", line.StagedProductId, null, split)
+                    .ExecuteAsync();
+                Assert.Equal("Intake.StagedProductMismatch", mismatch.Error.Code);
+            }
+        }
+
+        await using (var unconfirmed = NewIntakeDb())
+        {
+            var current = await unconfirmed.ImportSessions.SingleAsync();
+            var rejected = await Save(unconfirmed, current.ReviewToken, "Milk", null, null, split).ExecuteAsync();
+            Assert.Equal("Intake.InvalidBreakdown", rejected.Error.Code);
+        }
+
+        await using (var edit = NewIntakeDb())
+        {
+            var shown = await Reload(edit);
+            var current = await edit.ImportSessions.SingleAsync();
+            var corrected = await Save(edit, current.ReviewToken, "Milk", null, new(shown.ApprovedPerCase),
+                shown.Breakdown ?? split).ExecuteAsync();
+            Assert.True(corrected.IsSuccess);
+        }
+
+        await using (var reload = NewIntakeDb())
+        {
+            var shown = await Reload(reload);
+            Assert.Equal("Milk", shown.Line.NewProductName);
+            Assert.NotNull(shown.Line.StagedProductId);
+            Assert.NotEqual(line.StagedProductId?.ToString(), shown.Line.StagedProductId);
+            Assert.Equal(12, shown.ApprovedPerCase);
+            Assert.Equal(24m, shown.Prefill.Quantity);
+            Assert.Equal(2, shown.Breakdown!.SaleUnits);
+            Assert.Equal(1, shown.Breakdown.PacksPerSaleUnit);
+            Assert.Equal(12m, shown.Breakdown.QuantityPerPack);
+            Assert.Equal(portions, shown.Breakdown.Portions);
+        }
+
+        Assert.True((await ExecuteCommitWithRealAdaptersAsync(session.Id, null)).IsSuccess);
+        await using var verify = NewIntakeDb();
+        var committed = await verify.ImportLines.Include(l => l.Allocations).SingleAsync();
+        Assert.Equal(2, committed.Allocations.Count);
+        Assert.Equal("Milk", (await verify.Products.SingleAsync(p => p.Id == ProductId.From(committed.CreatedProductId!.Value))).Name);
+        var lots = await verify.StockEntries.OrderBy(l => l.ExpiryDate).ToListAsync();
+        Assert.Equal(portions.Select(p => (p.Quantity, p.LocationId, p.ExpiryDate)),
+            lots.Select(l => (l.Quantity, l.LocationId, l.ExpiryDate)));
+        var price = await verify.PriceObservations.SingleAsync();
+        Assert.Equal(12m, price.Price);
+        Assert.Equal(24m, price.Quantity);
+    }
+
     [Fact(DisplayName = "A failed batch retry after reload reuses one staged Catalog product and preserves both lines")]
     public async Task Failed_batch_retry_after_reload_reuses_staged_product()
     {
@@ -810,6 +922,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
 
     [Theory]
     [InlineData("approved")]
+    [InlineData("edited")]
     [InlineData("suggested")]
     [InlineData("ambiguous")]
     [InlineData("unconfirmed")]
@@ -832,7 +945,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         var match = evidence == "unconfirmed" ? null : new ReceiptMatch(null, ItemSource.ApprovedDescription,
             product.Id.Value, new(product.Id.Value, each.Id.Value, 12, Ambiguous: evidence == "ambiguous"));
         var savedMatch = match is null ? null : System.Text.Json.JsonSerializer.Serialize(match);
-        int? approved = evidence == "approved" ? 12 : null;
+        int? approved = evidence is "approved" or "edited" ? 12 : null;
         await setup.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE intake.import_line SET purchase_breakdown = NULL, approved_per_case = {approved},
                 receipt_match = CAST({savedMatch} AS jsonb)
@@ -842,6 +955,14 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         await using var reload = NewIntakeDb();
         var ready = (await new ImportSessionRepository(reload).FindAsync(session.Id))!;
         Assert.Null(Assert.Single(ready.Lines).Breakdown);
+        if (evidence == "edited")
+        {
+            var edit = new ResolveLineCommand(session.Id, line.Id, product.Id.Value, null, 24m, each.Id.Value,
+                _locationId, null, 12m, new ImportSessionRepository(reload), new TestTenant(_household.Value),
+                reviewToken: ready.ReviewToken);
+            Assert.True((await edit.ExecuteAsync()).IsSuccess);
+            Assert.Equal(12m, Assert.Single(ready.Lines).Breakdown!.QuantityPerPack);
+        }
         var result = await BuildCommand(reload, session.Id, reviewToken: ready.ReviewToken).ExecuteAsync();
         if (evidence is "ambiguous" or "unconfirmed")
         {

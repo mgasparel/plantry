@@ -218,37 +218,57 @@ describe('Intake', () => {
     expect(submit.mock.calls[1]![0]).toEqual(request);
   });
 
-  it('preserves split receipt packs when correcting a new product name and reloading', async () => {
+  it.each([true, false])('corrects a new product and reloads the reviewed packs (staged: %s)', async staged => {
+    const alias = { id: 'stage-one', name: 'Mlik', categoryId: null, defaultUnitId: 'l', defaultLocationId: 'fridge' };
     const saved: ReviewRow = {
       ...row,
       line: { ...row.line, status: 'Confirmed', isNewProduct: true, newProductName: 'Mlik',
-        newProductDefaultUnitId: 'l', quantity: 24, unitId: 'l', locationId: 'fridge' },
-      prefill: { ...row.prefill, productId: null, productName: null, quantity: 24 },
-      observedCases: 2, approvedPerCase: 12, breakdown: packDestinations,
+        newProductDefaultUnitId: 'l', newProductDefaultLocationId: 'fridge',
+        stagedProductId: staged ? alias.id : null, quantity: 24, unitId: 'l', locationId: 'fridge', price: 12 },
+      prefill: { ...row.prefill, productId: null, productName: null, quantity: 24, price: 12 },
+      observedCases: 2, approvedPerCase: 12, breakdown: staged ? packDestinations : null,
     };
-    const original = { ...review, reviewToken: 'first', locations: splitLocations, lines: [saved] };
+    const original = { ...review, reviewToken: 'first', locations: splitLocations, lines: [saved],
+      stagedProducts: staged ? [alias, { ...alias, id: 'other-stage', name: 'Cream' }] : [] };
     const fetch = vi.spyOn(intakeApi, 'review').mockResolvedValue(original);
     const save = vi.spyOn(intakeApi, 'save').mockImplementation(async (_session, _line, edit) => {
-      fetch.mockResolvedValue({ ...original, reviewToken: 'second', lines: [{
-        ...saved, line: { ...saved.line, newProductName: edit.newProductName ?? null },
-        breakdown: edit.breakdown, prefill: { ...saved.prefill, quantity: edit.quantity ?? null },
+      const corrected = { ...alias, id: 'stage-two', name: edit.newProductName! };
+      fetch.mockResolvedValue({ ...original, reviewToken: 'second', stagedProducts: [...original.stagedProducts, corrected], lines: [{
+        ...saved, line: { ...saved.line, newProductName: corrected.name, stagedProductId: corrected.id },
+        approvedPerCase: edit.format?.unitsPerCase, breakdown: edit.breakdown,
+        prefill: { ...saved.prefill, quantity: edit.quantity ?? null },
       }] });
       return {} as Awaited<ReturnType<typeof intakeApi.save>>;
     });
     display(<IntakeReviewPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /12 L · Garage/ }));
+    fireEvent.click(await screen.findByText('Edit'));
+    if (staged) {
+      fireEvent.click(screen.getByText('Change match'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cream New in this review' }));
+      expect(screen.getByLabelText(/Units per case/)).toHaveValue(null);
+      expect(screen.getByText('Save changes')).toBeDisabled();
+      expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+      fireEvent.click(screen.getByText('Change match'));
+      fireEvent.click(screen.getByText('New product'));
+    } else {
+      fireEvent.click(screen.getByText('Choose locations by pack'));
+      fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+      fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    }
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Milk' } });
     expect(screen.getByLabelText('Quantity')).toHaveValue(24);
     expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
     fireEvent.click(screen.getByText('Save changes'));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0]![2]).toMatchObject({
-      newProductName: 'Milk', unitId: 'l', quantity: 24, breakdown: packDestinations,
+      createNew: true, stagedProductId: null, newProductName: 'Milk', newProductDefaultLocationId: 'fridge',
+      unitId: 'l', quantity: 24, price: 12, format: { unitsPerCase: 12 }, breakdown: packDestinations,
     });
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('12 L · Fridge · Expires 2026-08-21')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /12 L · Garage/ }));
-    expect(screen.getByLabelText('Product name')).toHaveValue('Milk');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Milk');
+    expect(screen.getByText('New in this review')).toBeVisible();
     expect(screen.getByLabelText('Quantity')).toHaveValue(24);
     expect(screen.getByLabelText(/Units per case/)).toHaveValue(12);
     expect(screen.getByLabelText('Pack 1 location')).toHaveValue('fridge');
