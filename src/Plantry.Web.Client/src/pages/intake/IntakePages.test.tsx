@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '../../api/client';
 import { intakeApi, type Review, type ReviewRow } from '../../api/slice6';
 import { IntakeManualPage } from './IntakeManualPage';
 import { IntakeSessionPage } from './IntakeHistory';
@@ -90,10 +91,12 @@ function display(element: React.ReactNode) {
       <MemoryRouter initialEntries={['/intake/review/test']}>
         <Routes>
           <Route path="/intake/review/:sessionId" element={element} />
+          <Route path="/intake/session/:sessionId" element={<p>Purchase saved</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe('Intake', () => {
@@ -128,7 +131,7 @@ describe('Intake', () => {
       currencySymbol: '$',
       reference: ref,
     });
-    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Choose another store'));
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new ApiError(422, { errorCode: 'unknown_store', detail: 'Choose another store' }));
     display(<IntakeManualPage />);
     fireEvent.change(await screen.findByLabelText('Store'), { target: { value: 'Elm Street' } });
     fireEvent.click(screen.getByText('+ Add line'));
@@ -145,17 +148,18 @@ describe('Intake', () => {
     });
     expect(screen.getByText('Milk')).toBeVisible();
     expect(screen.getByRole('combobox')).toHaveValue('Elm Street');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Market' } });
     fireEvent.click(screen.getByText('Log purchase'));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-    expect(submit.mock.calls[0]![0].sessionId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(submit.mock.calls[1]![0]).toEqual(submit.mock.calls[0]![0]);
+    expect(submit.mock.calls[1]![0]).toEqual({ ...submit.mock.calls[0]![0], merchantText: 'Market' });
   });
 
-  it('saves a manual multipack and separate destinations under one purchase ID', async () => {
+  it('retries the exact manual purchase across midnight and starts a new purchase with a fresh UUIDv7', async () => {
     const options = { ...ref, locations: [...ref.locations, { id: 'garage', name: 'Garage' }] };
     vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
     const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
-    display(<IntakeManualPage />);
+    const before = Date.now();
+    const client = display(<IntakeManualPage />);
     fireEvent.click(await screen.findByText('+ Add line'));
     fireEvent.click(screen.getByText('Milk'));
     fireEvent.click(screen.getByText('Set pack sizes'));
@@ -163,13 +167,46 @@ describe('Intake', () => {
     fireEvent.change(screen.getByLabelText('Quantity per pack'), { target: { value: '12' } });
     fireEvent.click(screen.getByText('Choose locations by pack'));
     fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '12' } });
     fireEvent.click(screen.getByText('Save line'));
     fireEvent.click(screen.getByText('Log purchase'));
-    await waitFor(() => expect(submit).toHaveBeenCalled());
-    expect(submit.mock.calls[0]![0].lines?.[0]).toMatchObject({
+    await screen.findByText('Connection lost');
+    const first = submit.mock.calls[0]![0];
+    expect(first.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const time = parseInt(first.sessionId.replaceAll('-', '').slice(0, 12), 16);
+    expect(time).toBeGreaterThanOrEqual(before);
+    expect(time).toBeLessThanOrEqual(Date.now());
+    expect(first.purchaseDate).toBe('2026-08-15');
+    expect(first.lines?.[0]).toMatchObject({ price: '12',
       quantity: 24, breakdown: { saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
         portions: [{ locationId: 'fridge', quantity: 12 }, { locationId: 'garage', quantity: 12 }] },
     });
+    await act(async () => {
+      client.setQueryData(['intake', 'options'], { today: '2026-08-16', currencySymbol: '$', reference: options });
+    });
+    expect(screen.getByLabelText('Purchase date')).toHaveValue('2026-08-15');
+    expect(screen.getByLabelText('Purchase date')).toBeDisabled();
+    expect(screen.getByText('+ Add line')).toBeDisabled();
+    submit.mockRejectedValueOnce(new ApiError(422, {
+      errorCode: 'invalid_breakdown', sessionStatus: 'Ready', detail: 'Location unavailable',
+    }));
+    fireEvent.click(screen.getByText('Retry purchase'));
+    await screen.findByText('Location unavailable');
+    expect(submit.mock.calls[1]![0]).toEqual(first);
+    expect(screen.getByLabelText('Purchase date')).toBeDisabled();
+    submit.mockResolvedValueOnce({ sessionId: first.sessionId });
+    fireEvent.click(screen.getByText('Retry purchase'));
+    await screen.findByText('Purchase saved');
+    expect(submit.mock.calls[2]![0]).toEqual(first);
+
+    cleanup();
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(4));
+    expect(submit.mock.calls[3]![0].sessionId).not.toBe(first.sessionId);
   });
 
   it('shows each saved destination once when a confirmed review is reloaded', async () => {

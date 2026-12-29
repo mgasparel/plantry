@@ -37,9 +37,16 @@ public sealed class IntakeManualService(
             IntakeReviewHydrationBuilder.BuildOptions(await GetReferenceAsync(ct), today));
     }
 
-    public Task<Result<ImportSessionId>> LogAsync(ImportSessionId sessionId, Guid userId, string? merchantText, Guid? selectedStoreId,
-        DateOnly purchaseDate, IReadOnlyList<ManualPurchaseLineInput> lines, CancellationToken ct) =>
-        new LogManualPurchaseCommand(sessionId, userId, merchantText, selectedStoreId, purchaseDate, lines,
+    public bool HasSavedReview { get; private set; }
+
+    public async Task<Result<ImportSessionId>> LogAsync(ImportSessionId sessionId, Guid userId, string? merchantText, Guid? selectedStoreId,
+        DateOnly purchaseDate, IReadOnlyList<ManualPurchaseLineInput> lines, CancellationToken ct)
+    {
+        var command = new LogManualPurchaseCommand(sessionId, userId, merchantText, selectedStoreId, purchaseDate, lines,
             sessions, createProduct, addStock, recordPrice, ensureStore, referenceData,
-            clock, tenant, transaction, commitLogger, logger).ExecuteAsync(ct);
+            clock, tenant, transaction, commitLogger, logger);
+        var result = await command.ExecuteAsync(ct);
+        HasSavedReview = command.HasSavedReview;
+        return result;
+    }
 }

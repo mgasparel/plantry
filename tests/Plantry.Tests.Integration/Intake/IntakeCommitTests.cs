@@ -1772,11 +1772,20 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                     throw new InvalidOperationException("stock");
             }
             attempt.SavedChanges += FailAfterFlush;
-            var command = BuildCommand(attempt, sessionId, reviewToken: await attempt.ImportSessions.Select(s => s.ReviewToken).SingleAsync());
+            var log = new RecordingLogger<CommitSessionCommand>();
+            var command = BuildCommand(attempt, sessionId,
+                reviewToken: await attempt.ImportSessions.Select(s => s.ReviewToken).SingleAsync(), commitLog: log);
             if (fault == "cancel")
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => command.ExecuteAsync(cancellation.Token));
             else if (fault == "finalize")
-                Assert.Equal(fault, (await Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteAsync())).Message);
+            {
+                var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteAsync());
+                Assert.Equal(fault, exception.Message);
+                var entry = Assert.Single(log.Errors);
+                Assert.Same(exception, entry.Exception);
+                Assert.Contains(sessionId.Value.ToString(), entry.Message);
+                Assert.Contains("save committed session", entry.Message);
+            }
             else
             {
                 var failure = await command.ExecuteAsync();
@@ -1803,6 +1812,56 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
         Assert.True((await ExecuteCommitWithRealAdaptersAsync(sessionId, null)).IsSuccess);
         Assert.Contains("recorded", Assert.Single(_priceLog.SuccessMessages));
         await VerifySinglePurchaseAsync();
+    }
+
+    [Fact]
+    public async Task Archived_destination_is_logged_and_blocks_the_entire_purchase()
+    {
+        await using var setup = NewIntakeDb();
+        var garage = Location.Create(_household, "Garage", LocationType.Ambient);
+        setup.Locations.Add(garage);
+        var session = ImportSession.Start(_household, ImportSourceType.Receipt, _userId, Clock);
+        session.MarkReady(null, Clock.UtcNow);
+        var line = session.AddLine(1, "Flour", SuggestedConfidence.High, null);
+        Assert.True(line.Confirm(_productId.Value, null, 24m, _gramsId.Value, _locationId, null, 12m,
+            breakdown: new(2, 1, 12m, [new(12m, _gramsId.Value, _locationId), new(12m, _gramsId.Value, garage.Id.Value)])).IsSuccess);
+        setup.ImportSessions.Add(session);
+        await setup.SaveChangesAsync();
+        garage.Archive(Clock);
+        await setup.SaveChangesAsync();
+
+        var log = new RecordingLogger<CommitSessionCommand>();
+        var result = await BuildCommand(setup, session.Id, reviewToken: session.ReviewToken, commitLog: log).ExecuteAsync();
+        Assert.Equal("Intake.InvalidBreakdown", result.Error.Code);
+        var warning = Assert.Single(log.Warnings);
+        Assert.Contains(session.Id.Value.ToString(), warning);
+        Assert.Contains(line.Id.Value.ToString(), warning);
+        Assert.Contains(result.Error.Code, warning);
+        Assert.Empty(await setup.StockEntries.ToListAsync());
+        Assert.Empty(await setup.PriceObservations.ToListAsync());
+        Assert.Equal(ImportStatus.Ready, (await setup.ImportSessions.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task Session_lock_failure_is_logged_before_rethrow()
+    {
+        var sessionId = await SeedWeightedSessionAsync();
+        var fault = new InvalidOperationException("Synthetic lock failure");
+        var options = new DbContextOptionsBuilder<PlantryDbContext>().UseNpgsql(db.ConnectionString)
+            .AddInterceptors(new FailingIntakeCommand("FOR UPDATE", fault)).Options;
+        await using var setup = new PlantryDbContext(options);
+        setup.SetHouseholdId(_household.Value);
+        var log = new RecordingLogger<CommitSessionCommand>();
+        var command = BuildCommand(setup, sessionId, reviewToken: await setup.ImportSessions.Select(s => s.ReviewToken).SingleAsync(),
+            commitLog: log);
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteAsync());
+        Assert.Same(fault, exception);
+        var entry = Assert.Single(log.Errors);
+        Assert.Same(exception, entry.Exception);
+        Assert.Contains(sessionId.Value.ToString(), entry.Message);
+        Assert.Contains("lock session", entry.Message);
+        Assert.Equal(ImportStatus.Ready, (await setup.ImportSessions.SingleAsync()).Status);
+        Assert.Empty(await setup.StockEntries.ToListAsync());
     }
 
     [Fact]
@@ -1947,7 +2006,7 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
 
     private CommitSessionCommand BuildCommand(PlantryDbContext intakeDb, ImportSessionId sessionId,
         int? failAddStockOnCall = null, Guid? reviewToken = null, ICommandTransaction? transaction = null,
-        RecordingLogger<AddStockCommand>? stockLog = null)
+        RecordingLogger<AddStockCommand>? stockLog = null, RecordingLogger<CommitSessionCommand>? commitLog = null)
     {
         var tenant = new TestTenant(_household.Value);
         var products = new ProductRepository(intakeDb);
@@ -1974,7 +2033,8 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
                 _priceLog),
             new IntakeEnsurePurchaseStoreService(new StoreRepository(intakeDb), tenant, Clock),
             new ReviewReferenceDataProvider(products, units, locations, categories, new StoreRepository(intakeDb)),
-            Clock, tenant, transaction ?? intakeDb, NullLogger<CommitSessionCommand>.Instance, reviewToken);
+            Clock, tenant, transaction ?? intakeDb,
+            commitLog is null ? NullLogger<CommitSessionCommand>.Instance : commitLog, reviewToken);
     }
 
     private PlantryDbContext NewIntakeDb() => NewIntakeDbFor(_household);

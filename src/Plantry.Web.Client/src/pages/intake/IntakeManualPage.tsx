@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { ApiError } from '../../api/client';
 import { intakeApi, refreshIntake } from '../../api/slice6';
 import { Card, PageHeader, Sheet, uiStyles as ui } from '../../components/ui/Primitives';
 import { Alert, LoadState, money, primary, secondary, ghost } from './IntakeCommon';
@@ -8,17 +9,39 @@ import { complete, LineFields, StoreField, type StoreSelection } from './IntakeF
 import { draftFor, type Draft } from './intakeReviewLogic';
 import styles from './Intake.module.css';
 
+// UUIDv7 uses the first 48 bits for Unix milliseconds and the remaining
+// random bits for identity, with the version and RFC variant bits reserved.
+function newSessionId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const view = new DataView(bytes.buffer);
+  const now = Date.now();
+  view.setUint16(0, Math.floor(now / 0x100000000));
+  view.setUint32(2, now);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x70;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 export function IntakeManualPage() {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { data, error } = useQuery({ queryKey: ['intake', 'options'], queryFn: intakeApi.options });
-  const [sessionId] = useState(() => crypto.randomUUID());
+  const [sessionId] = useState(newSessionId);
+  const [submitted, setSubmitted] = useState<Parameters<typeof intakeApi.log>[0]>();
   const [store, setStore] = useState<StoreSelection>({ merchantText: '', selectedStoreId: null });
   const [date, setDate] = useState<string>();
   const [rows, setRows] = useState<Draft[]>([]);
   const [edit, setEdit] = useState<{ index: number; draft: Draft } | null>(null);
   const log = useMutation({
     mutationFn: intakeApi.log,
+    onError: (error) => {
+      // A saved review can still commit on retry. Only a definite rejection
+      // before staging allows the same session ID to carry corrected inputs.
+      if (error instanceof ApiError && (error.status === 400 || error.status === 422) &&
+          error.errorCode && !error.problem?.sessionStatus && error.errorCode !== 'commit_failed')
+        setSubmitted(undefined);
+    },
     onSuccess: ({ sessionId }) => {
       refreshIntake(client);
       navigate('/intake/session/' + sessionId, { replace: true });
@@ -33,11 +56,14 @@ export function IntakeManualPage() {
         className={styles.stack}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!log.isPending && rows.length)
-            log.mutate({ sessionId, ...store, purchaseDate: date ?? data.today, lines: rows });
+          if (log.isPending || !rows.length) return;
+          const request = submitted ?? { sessionId, ...store, purchaseDate: date ?? data.today, lines: rows };
+          setSubmitted(request);
+          setDate(request.purchaseDate);
+          log.mutate(request);
         }}
       >
-        <fieldset disabled={log.isPending} className={styles.stack}>
+        <fieldset disabled={!!submitted} className={styles.stack}>
           <Card>
             <div className={styles.grid}>
               <StoreField stores={ref.stores} value={store} onChange={setStore} />
@@ -99,20 +125,20 @@ export function IntakeManualPage() {
               );
             })}
           </Card>
-          <Alert error={log.error} />
-          <div className={styles.bar}>
-            <strong>
-              {rows.length} items ·{' '}
-              {money(
-                rows.reduce((sum, r) => sum + Number(r.price), 0),
-                data.currencySymbol,
-              )}
-            </strong>
-            <button disabled={!rows.length} className={primary}>
-              {log.isPending ? 'Saving…' : 'Log purchase'}
-            </button>
-          </div>
         </fieldset>
+        <Alert error={log.error} />
+        <div className={styles.bar}>
+          <strong>
+            {rows.length} items ·{' '}
+            {money(
+              rows.reduce((sum, r) => sum + Number(r.price), 0),
+              data.currencySymbol,
+            )}
+          </strong>
+          <button disabled={!rows.length || log.isPending} className={primary}>
+            {log.isPending ? 'Saving…' : submitted ? 'Retry purchase' : 'Log purchase'}
+          </button>
+        </div>
       </form>
       {edit && (
         <Sheet

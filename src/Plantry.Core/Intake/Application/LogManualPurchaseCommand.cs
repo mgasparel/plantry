@@ -67,6 +67,8 @@ public sealed class LogManualPurchaseCommand(
     ILogger<CommitSessionCommand> commitLogger,
     ILogger<LogManualPurchaseCommand>? logger = null)
 {
+    public bool HasSavedReview { get; private set; }
+
     public async Task<Result<ImportSessionId>> ExecuteAsync(CancellationToken ct = default)
     {
         if (tenant.HouseholdId is not { } householdId)
@@ -96,6 +98,7 @@ public sealed class LogManualPurchaseCommand(
         if (ready.IsFailure)
             return Reject(ready.Error);
 
+        HasSavedReview = true;
         var commitResult = await new CommitSessionCommand(
             sessionId, sessions, createProduct, addStock, recordPrice, ensureStore,
             referenceData, clock, tenant, transaction, commitLogger, ready.Value).ExecuteAsync(ct);

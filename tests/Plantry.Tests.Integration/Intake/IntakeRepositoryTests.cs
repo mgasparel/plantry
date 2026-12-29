@@ -670,7 +670,7 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         }
 
         var error = new InvalidOperationException("Synthetic read or write failure");
-        var failure = new FailingReviewCommand(measured ? "FROM catalog.products" : "UPDATE intake.import_session", error);
+        var failure = new FailingIntakeCommand(measured ? "FROM catalog.products" : "UPDATE intake.import_session", error);
         await using var review = NewIntakeDb(failure);
         var logger = new RecordingLogger<ResolveLineCommand>();
         var command = new ResolveLineCommand(session.Id, line.Id, Guid.NewGuid(), null, 2m, Guid.NewGuid(),
@@ -683,18 +683,6 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
         Assert.Contains(session.Id.Value.ToString(), logged.Message);
         Assert.Contains(measured ? "Measured rematch" : nameof(ResolveLineCommand), logged.Message);
         Assert.DoesNotContain("PRIVATE", logged.Message);
-    }
-
-    private sealed class FailingReviewCommand(string sql, Exception failure) : DbCommandInterceptor
-    {
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (command.CommandText.Contains(sql, StringComparison.OrdinalIgnoreCase))
-                throw failure;
-            return ValueTask.FromResult(result);
-        }
     }
 
     private sealed class FirstSaveBarrierInterceptor(Barrier barrier) : SaveChangesInterceptor
@@ -711,5 +699,17 @@ public sealed class IntakeRepositoryTests(PostgresFixture db) : IAsyncLifetime
 
             return ValueTask.FromResult(result);
         }
+    }
+}
+
+internal sealed class FailingIntakeCommand(string sql, Exception failure) : DbCommandInterceptor
+{
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (command.CommandText.Contains(sql, StringComparison.OrdinalIgnoreCase))
+            throw failure;
+        return ValueTask.FromResult(result);
     }
 }

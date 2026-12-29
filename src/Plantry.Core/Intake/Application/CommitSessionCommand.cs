@@ -45,16 +45,30 @@ public sealed class CommitSessionCommand(
             return Error.Unauthorized;
 
         var committedNow = false;
-        var result = await transaction.RunAsync(async token =>
+        var operation = "start transaction";
+        Result result;
+        try
         {
-            var session = await sessions.FindForCommitAsync(HouseholdId.From(householdId), sessionId, token);
-            if (session is null || session.HouseholdId.Value != householdId)
-                return Error.NotFound;
-            var wasReady = session.Status == ImportStatus.Ready;
-            var outcome = await CommitAsync(session, token);
-            committedNow = wasReady && outcome.IsSuccess;
-            return outcome;
-        }, ct);
+            result = await transaction.RunAsync(async token =>
+            {
+                operation = "lock session";
+                var session = await sessions.FindForCommitAsync(HouseholdId.From(householdId), sessionId, token);
+                if (session is null || session.HouseholdId.Value != householdId)
+                    return Error.NotFound;
+                var wasReady = session.Status == ImportStatus.Ready;
+                operation = "save committed session";
+                var outcome = await CommitAsync(session, token);
+                committedNow = wasReady && outcome.IsSuccess;
+                operation = "complete transaction";
+                return outcome;
+            }, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not {Operation} for session {SessionId}: {ErrorCode}.",
+                operation, sessionId.Value, "Intake.CommitFailed");
+            throw;
+        }
         if (committedNow)
         {
             DomainTelemetry.IntakeSessionsCommitted.Add(1);
@@ -206,7 +220,12 @@ public sealed class CommitSessionCommand(
             context.Reference ??= await referenceData.GetAsync(ct);
             if (!context.Reference.ValidOptions(line.UnitId, line.LocationId, null, null, null) ||
                 breakdown.Portions?.Any(p => p is null || context.Reference.Locations.All(l => l.Id != p.LocationId)) == true)
-                return Error.Custom("Intake.InvalidBreakdown", "Choose a valid household unit and location for every pack or portion.");
+            {
+                var invalid = Error.Custom("Intake.InvalidBreakdown", "Choose a valid household unit and location for every pack or portion.");
+                logger.LogWarning("Purchase destination validation failed for session {SessionId}, line {LineId}: {ErrorCode}.",
+                    sessionId.Value, line.Id.Value, invalid.Code);
+                return invalid;
+            }
         }
         var (productId, createdProductId) = await ResolveProductAsync(session, line, ct);
 

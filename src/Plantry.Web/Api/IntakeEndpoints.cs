@@ -149,7 +149,7 @@ internal static class IntakeEndpoints
             l.NewProductCategoryId, l.NewProductDefaultUnitId, l.NewProductDefaultLocationId,
             l.Quantity, l.UnitId, l.LocationId, l.Price, l.ExpiryDate, l.Breakdown)).ToList();
         var result = await manual.LogAsync(ImportSessionId.From(input.SessionId), userId, input.MerchantText, input.SelectedStoreId, input.PurchaseDate, lines, ct);
-        return result.IsFailure ? Problem(result.Error)
+        return result.IsFailure ? Problem(result.Error, manual.HasSavedReview ? ImportStatus.Ready : null)
             : TypedResults.Created($"/api/v1/intake/sessions/{result.Value.Value}", new LoggedPurchase(result.Value.Value));
     }
 
