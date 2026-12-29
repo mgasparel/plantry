@@ -170,6 +170,22 @@ public sealed class ImportSessionRepository(PlantryDbContext db, ILogger<ImportS
     public async Task AddAsync(ImportSession session, CancellationToken ct = default) =>
         await db.ImportSessions.AddAsync(session, ct);
 
+    public async Task<bool> TryInsertManualAsync(ImportSession session, CancellationToken ct)
+    {
+        await AddAsync(session, ct);
+        try
+        {
+            await SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_import_session" })
+        {
+            // The caller rolls back this attempt and rereads under its household filter.
+            return false;
+        }
+    }
+
     public async Task AddReceiptAsync(ImportReceipt receipt, CancellationToken ct = default) =>
         await db.ImportReceipts.AddAsync(receipt, ct);
 

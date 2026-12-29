@@ -728,6 +728,11 @@ public sealed class MealPlanWeekReadModel(
             WHERE p.product_id = ANY(@ids)
                 AND p.source IN ('Purchase', 'Manual')
                 AND p.superseded_by_id IS NULL
+                AND NOT EXISTS (
+                    SELECT FROM intake.import_line l
+                    WHERE l.household_id = p.household_id AND l.price_observation_id = p.observation_id
+                      AND l.association_flagged
+                )
             ORDER BY p.product_id, p.observed_at DESC
             """;
         var baselineParam = baselineCmd.CreateParameter();

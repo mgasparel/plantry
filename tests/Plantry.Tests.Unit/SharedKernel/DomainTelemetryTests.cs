@@ -127,7 +127,7 @@ public sealed class DomainTelemetryTests
             new MetricsTestEnsurePurchaseStorePort(),
             new MetricsTestReviewReferenceDataProvider(),
             clock, new MetricsTestTenantContext(household),
-            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, session.ReviewToken);
 
         var before = meter.Read("plantry.intake.sessions_committed");
         await cmd.ExecuteAsync();
@@ -157,7 +157,7 @@ public sealed class DomainTelemetryTests
             new MetricsTestEnsurePurchaseStorePort(),
             new MetricsTestReviewReferenceDataProvider(),
             clock, new MetricsTestTenantContext(household),
-            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance);
+            new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, session.ReviewToken);
 
         var before = meter.Read("plantry.intake.sessions_committed");
         await cmd.ExecuteAsync();

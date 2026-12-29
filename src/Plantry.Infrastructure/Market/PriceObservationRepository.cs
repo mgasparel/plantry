@@ -29,8 +29,21 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
             .OrderBy(p => p.ObservedAt)
             .ToListAsync(ct);
 
+    // Keep the observation for purchase history and store spending. A flagged line
+    // cannot supply a price for its matched product, even after an amendment.
+    private IQueryable<PriceObservation> ProductPrices =>
+        db.PriceObservations.FromSql($"""
+            SELECT p.* FROM pricing.price_observation p
+            WHERE p.household_id = {db.CurrentHouseholdId}
+              AND NOT EXISTS (
+                  SELECT FROM intake.import_line l
+                  WHERE l.household_id = p.household_id AND l.price_observation_id = p.observation_id
+                    AND l.association_flagged
+              )
+            """);
+
     public Task<PriceObservation?> LatestForProductAsync(Guid productId, CancellationToken ct = default) =>
-        db.PriceObservations
+        ProductPrices
             .Where(p => p.ProductId == productId
                 && (p.Source == PriceSource.Purchase || p.Source == PriceSource.Manual)
                 && p.SupersededById == null)
@@ -38,7 +51,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
             .FirstOrDefaultAsync(ct);
 
     public Task<PriceObservation?> LatestForSkuAsync(Guid skuId, CancellationToken ct = default) =>
-        db.PriceObservations
+        ProductPrices
             .Where(p => p.SkuId == skuId
                 && (p.Source == PriceSource.Purchase || p.Source == PriceSource.Manual)
                 && p.SupersededById == null)
@@ -81,7 +94,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<PriceObservation>> HistoryForProductAsync(Guid productId, CancellationToken ct = default) =>
-        await db.PriceObservations
+        await ProductPrices
             .Where(p => p.ProductId == productId
                 && (p.Source == PriceSource.Purchase || p.Source == PriceSource.Manual)
                 && p.SupersededById == null)
@@ -98,7 +111,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
         if (idList.Count == 0)
             return new Dictionary<Guid, IReadOnlyList<PriceObservation>>();
 
-        var rows = await db.PriceObservations.AsNoTracking()
+        var rows = await ProductPrices.AsNoTracking()
             .Where(p => idList.Contains(p.ProductId)
                 && (p.Source == PriceSource.Purchase || p.Source == PriceSource.Manual)
                 && p.SupersededById == null)
@@ -117,7 +130,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
         if (idList.Count == 0)
             return new HashSet<Guid>();
 
-        var found = await db.PriceObservations
+        var found = await ProductPrices
             .Where(p => idList.Contains(p.ProductId) && p.SupersededById == null)
             .Select(p => p.ProductId)
             .Distinct()
@@ -133,7 +146,7 @@ public sealed class PriceObservationRepository(PlantryDbContext db) : IPriceObse
         if (idList.Count == 0)
             return new Dictionary<Guid, PriceObservation>();
 
-        var rows = await db.PriceObservations.AsNoTracking()
+        var rows = await ProductPrices.AsNoTracking()
             .Where(p => idList.Contains(p.ProductId)
                 && (p.Source == PriceSource.Purchase || p.Source == PriceSource.Manual)
                 && p.SupersededById == null)

@@ -142,29 +142,16 @@ internal static class IntakeEndpoints
         if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return Problem(Error.Unauthorized);
 
-        var reference = await manual.GetReferenceAsync(ct);
-        foreach (var line in input.Lines ?? [])
-        {
-            if (line is null || !ValidOptions(reference, line.UnitId, line.LocationId, line.NewProductDefaultUnitId,
-                    line.NewProductDefaultLocationId, line.NewProductCategoryId))
-                return InvalidOptions();
-        }
+        if (input.Lines?.Any(line => line is null) == true)
+            return InvalidOptions();
 
         var lines = (input.Lines ?? []).Select(l => new ManualPurchaseLineInput(l.ProductId, l.NewProductName,
             l.NewProductCategoryId, l.NewProductDefaultUnitId, l.NewProductDefaultLocationId,
-            l.Quantity, l.UnitId, l.LocationId, l.Price, l.ExpiryDate)).ToList();
-        var result = await manual.LogAsync(userId, input.MerchantText, input.SelectedStoreId, input.PurchaseDate, lines, ct);
+            l.Quantity, l.UnitId, l.LocationId, l.Price, l.ExpiryDate, l.Breakdown)).ToList();
+        var result = await manual.LogAsync(ImportSessionId.From(input.SessionId), userId, input.MerchantText, input.SelectedStoreId, input.PurchaseDate, lines, ct);
         return result.IsFailure ? Problem(result.Error)
             : TypedResults.Created($"/api/v1/intake/sessions/{result.Value.Value}", new LoggedPurchase(result.Value.Value));
     }
-
-    private static bool ValidOptions(ReviewReferenceData reference, Guid? unit, Guid? location,
-        Guid? defaultUnit, Guid? defaultLocation, Guid? category, bool allowMissingLocation = false) =>
-        reference.Units.Any(u => u.Id == unit)
-        && (allowMissingLocation && location is null || reference.Locations.Any(l => l.Id == location))
-        && (defaultUnit is null || reference.Units.Any(u => u.Id == defaultUnit))
-        && (defaultLocation is null || reference.Locations.Any(l => l.Id == defaultLocation))
-        && (category is null || reference.Categories.Any(c => c.Id == category));
 
     private static IResult InvalidOptions() => ApiProblem.Create(422, "Invalid line",
         "Choose a valid unit, location and product details from this household.", "invalid_line_options");
@@ -173,8 +160,10 @@ internal static class IntakeEndpoints
         IntakeReviewService review, IReviewReferenceDataProvider provider, CancellationToken ct)
     {
         var reference = await provider.GetAsync(ct);
-        if (!ValidOptions(reference, edit.UnitId, edit.LocationId, edit.NewProductDefaultUnitId,
+        if (!reference.ValidOptions(edit.UnitId, edit.LocationId, edit.NewProductDefaultUnitId,
                 edit.NewProductDefaultLocationId, edit.NewProductCategoryId, allowMissingLocation: edit.Quantity is null))
+            return InvalidOptions();
+        if (edit.Breakdown?.Portions?.Any(p => p is null || reference.Locations.All(l => l.Id != p.LocationId)) == true)
             return InvalidOptions();
         if (!edit.CreateNew && !reference.Products.Any(p => p.Id == edit.ProductId
                 && (edit.SkuId == null || p.Skus.Any(s => s.Id == edit.SkuId))))
@@ -268,7 +257,7 @@ internal static class IntakeEndpoints
             "not_found" => 404,
             "unauthorized" => 403,
             "file_too_large" => 413,
-            "stale_review" or "session_not_ready" or "session_not_committed" or "invalid_transition" or
+            "purchase_conflict" or "stale_review" or "session_not_ready" or "session_not_committed" or "invalid_transition" or
                 "line_already_committed" or "line_already_dismissed" or "line_not_dismissed" or "line_not_confirmed" => 409,
             "empty_image" or "unsupported_content_type" or "invalid_image_signature" or "undecodable_image"
                 or "validation_failed" or "invalid_purchase_date" or "invalid_purchase_time" or "no_lines_to_confirm" => 400,
@@ -280,11 +269,11 @@ internal static class IntakeEndpoints
     }
 }
 
-public sealed record ManualIntakeRequest(string? MerchantText, Guid? SelectedStoreId, DateOnly PurchaseDate,
+public sealed record ManualIntakeRequest(Guid SessionId, string? MerchantText, Guid? SelectedStoreId, DateOnly PurchaseDate,
     IReadOnlyList<ManualIntakeLine>? Lines);
 public sealed record ManualIntakeLine(Guid? ProductId, string? NewProductName, Guid? NewProductCategoryId,
     Guid? NewProductDefaultUnitId, Guid? NewProductDefaultLocationId, decimal Quantity, Guid UnitId, Guid LocationId,
-    decimal? Price, DateOnly? ExpiryDate);
+    decimal? Price, DateOnly? ExpiryDate, PurchaseBreakdown? Breakdown = null);
 public sealed record LoggedPurchase(Guid SessionId);
 public sealed record IntakeLineStatus(Guid LineId, string Status);
 public sealed record RecentIntake(Guid Id, string? Store, DateTimeOffset CreatedAt, string Status, decimal? Amount);

@@ -56,6 +56,7 @@ public sealed record ReviewLineView(
     public bool? StoreItemApproved { get; init; }
     public int? ApprovedPerCase { get; init; }
     public ReceiptMatch? Match { get; init; }
+    public PurchaseBreakdown? Breakdown { get; init; }
     public Guid? ProposedProductId => Match?.ProductId ?? SuggestedProductId;
 
     /// <summary>
@@ -111,6 +112,7 @@ public sealed record ReviewLineView(
             PrintedPerCase = l.PrintedPerCase,
             StoreItemApproved = l.StoreItemApproved,
             ApprovedPerCase = l.ApprovedPerCase,
+            Breakdown = l.Breakdown,
             Match = l.Match
         };
     }

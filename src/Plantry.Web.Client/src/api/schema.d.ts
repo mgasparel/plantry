@@ -5064,6 +5064,7 @@ export interface components {
             expiryDate?: null | string;
             /** Format: double */
             price?: null | number | string;
+            breakdown?: null | components["schemas"]["PurchaseBreakdown"];
         };
         IntakeLineStatus: {
             /** Format: uuid */
@@ -5196,6 +5197,7 @@ export interface components {
             approvedPerCase?: null | number | string;
             itemSource?: null | string;
             pack?: null | components["schemas"]["PackHydration"];
+            breakdown?: null | components["schemas"]["PurchaseBreakdown"];
         };
         LineSeed: {
             lineId: string;
@@ -5261,6 +5263,7 @@ export interface components {
             price: null | number | string;
             /** Format: date */
             expiryDate: null | string;
+            breakdown?: null | components["schemas"]["PurchaseBreakdown"];
         };
         ManualIntakeOptions: {
             /** Format: date */
@@ -5269,6 +5272,8 @@ export interface components {
             reference: components["schemas"]["IntakeOptions"];
         };
         ManualIntakeRequest: {
+            /** Format: uuid */
+            sessionId: string;
             merchantText: null | string;
             /** Format: uuid */
             selectedStoreId: null | string;
@@ -6969,6 +6974,25 @@ export interface components {
             unitCode: null | string;
             isCompatible: boolean;
             isAutoSelected: boolean;
+        };
+        PurchaseBreakdown: {
+            /** Format: int32 */
+            saleUnits?: null | number | string;
+            /** Format: int32 */
+            packsPerSaleUnit?: null | number | string;
+            /** Format: double */
+            quantityPerPack?: null | number | string;
+            portions?: null | components["schemas"]["PurchasePortion"][];
+        };
+        PurchasePortion: {
+            /** Format: double */
+            quantity: number | string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            locationId: string;
+            /** Format: date */
+            expiryDate?: null | string;
         };
     };
     responses: never;

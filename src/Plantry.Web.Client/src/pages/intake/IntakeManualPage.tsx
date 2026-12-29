@@ -12,6 +12,7 @@ export function IntakeManualPage() {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { data, error } = useQuery({ queryKey: ['intake', 'options'], queryFn: intakeApi.options });
+  const [sessionId] = useState(() => crypto.randomUUID());
   const [store, setStore] = useState<StoreSelection>({ merchantText: '', selectedStoreId: null });
   const [date, setDate] = useState<string>();
   const [rows, setRows] = useState<Draft[]>([]);
@@ -33,7 +34,7 @@ export function IntakeManualPage() {
         onSubmit={(event) => {
           event.preventDefault();
           if (!log.isPending && rows.length)
-            log.mutate({ ...store, purchaseDate: date ?? data.today, lines: rows });
+            log.mutate({ sessionId, ...store, purchaseDate: date ?? data.today, lines: rows });
         }}
       >
         <fieldset disabled={log.isPending} className={styles.stack}>
@@ -80,7 +81,9 @@ export function IntakeManualPage() {
                     <strong>{name}</strong>
                     <span>
                       {row.quantity} {ref.units.find((u) => u.id === row.unitId)?.code} ·{' '}
-                      {ref.locations.find((l) => l.id === row.locationId)?.name}
+                      {row.breakdown?.portions?.map((portion) =>
+                        ref.locations.find((l) => l.id === portion.locationId)?.name).join(', ') ??
+                        ref.locations.find((l) => l.id === row.locationId)?.name}
                     </span>
                     <span>{money(row.price, data.currencySymbol)}</span>
                   </button>

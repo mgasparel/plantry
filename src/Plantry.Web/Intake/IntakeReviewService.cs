@@ -26,6 +26,7 @@ public sealed class IntakeLineEdit
     public decimal? Quantity { get; set; }
     public bool QuantityEntered { get; set; }
     public CaseFormat? Format { get; set; }
+    public PurchaseBreakdown? Breakdown { get; set; }
     public string? BasisToken { get; set; }
     public Guid? UnitId { get; set; }
     public Guid? LocationId { get; set; }
@@ -110,7 +111,7 @@ public sealed class IntakeReviewService(
             return Reject(loaded.Error);
         if (Session.Status != ImportStatus.Ready)
             return Reject(Error.Custom("Intake.SessionNotReady", "This session is no longer awaiting review."));
-        if (Session.ReviewToken != reviewToken && (reviewToken is not null || Session.Lines.Any(l => l.Match is not null)))
+        if (reviewToken is null || Session.ReviewToken != reviewToken)
             return Reject(ImportSession.StaleReview);
         var line = Session.Lines.SingleOrDefault(l => l.LineId == lineId);
         var product = Session.ReferenceData.Products.SingleOrDefault(p => p.Id == productId);
@@ -279,7 +280,7 @@ public sealed class IntakeReviewService(
         var loaded = await LoadAsync(id, ct);
         if (loaded.IsFailure)
             return loaded.Error;
-        if (edit.ReviewToken != Session.ReviewToken && Session.Lines.Any(l => l.Match is not null))
+        if (edit.ReviewToken is null || edit.ReviewToken != Session.ReviewToken)
         {
             resolveLogger.LogWarning("Review save rejected for session {SessionId}. Error: {ErrorCode}.",
                 id, ImportSession.StaleReview.Code);
@@ -314,7 +315,7 @@ public sealed class IntakeReviewService(
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, confirmAsNewLogger,
                 stagedProductId: edit.StagedProductId, quantityEntered: edit.QuantityEntered,
-                format: edit.Format, reviewToken: edit.ReviewToken).ExecuteAsync(ct);
+                format: edit.Format, reviewToken: edit.ReviewToken, breakdown: edit.Breakdown).ExecuteAsync(ct);
         }
         else
         {
@@ -328,7 +329,7 @@ public sealed class IntakeReviewService(
                 edit.ExpiryDate, edit.Price,
                 sessions, tenant, resolveLogger, quantityEntered: edit.QuantityEntered,
                 basisToken: edit.BasisToken, format: edit.Format, reviewToken: edit.ReviewToken,
-                approveStoreItem: edit.ApproveStoreItem).ExecuteAsync(ct);
+                approveStoreItem: edit.ApproveStoreItem, breakdown: edit.Breakdown).ExecuteAsync(ct);
         }
 
         if (result.IsFailure)

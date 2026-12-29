@@ -116,9 +116,15 @@ function LineSummary({ row, data }: { row: ReviewRow; data: Review }) {
         <span>{row.observedCases} × {row.approvedPerCase ?? row.pack.unitsPerCase} = {prefill.quantity} {unit?.code}
           {row.approvedPerCase == null && ' · From your purchases'}</span>
       )}
+      {row.breakdown?.portions?.map((portion, i) => (
+        <span key={i}>{portion.quantity} {unit?.code} · {data.locations.find(l => l.id === portion.locationId)?.name}</span>
+      ))}
       {!row.quantityEntered && row.estimate?.source === 'PurchaseHistory' && (
         <span>Based on {row.estimate.purchases} {row.estimate.purchases === 1 ? 'purchase' : 'purchases'}</span>
       )}
+      {row.breakdown?.portions?.map((portion, i) => (
+        <span key={i}>{portion.quantity} {unit?.code} · {data.locations.find(l => l.id === portion.locationId)?.name}</span>
+      ))}
       {!row.quantityEntered && row.estimate?.source === 'ConfirmedConversion' && <span>Confirmed conversion</span>}
       {line.expiryDate && <span>Expires {line.expiryDate}</span>}
       {pct > 0 && (
@@ -320,7 +326,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
       previous.productId !== next.productId || previous.stagedProductId !== next.stagedProductId;
     if (changedMatch || previous.unitId !== next.unitId || previous.skuId !== next.skuId ||
         previous.newProductName !== next.newProductName)
-      next = { ...next, format: row.approvedPerCase == null ? undefined : { unitsPerCase: null } };
+      next = { ...next, breakdown: undefined, format: row.approvedPerCase == null ? undefined : { unitsPerCase: null } };
     if (changedMatch) next = {
       ...next, approveStoreItem: undefined, previewPending: false, previewError: undefined,
       format: row.itemSource ? undefined : next.format,
@@ -329,7 +335,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
       next = { ...next, quantity: '', quantityEntered: false };
     if (row.itemSource && row.observedCases != null && !row.measured &&
         (changedMatch || previous.format !== next.format && previous.unitId === next.unitId)) {
-      next = { ...next, pack: changedMatch ? null : next.pack, quantity: '', quantityEntered: false };
+      next = { ...next, breakdown: undefined, pack: changedMatch ? null : next.pack, quantity: '', quantityEntered: false };
       if (next.productId) {
         requestPreview({ lineId, productId: next.productId, size: next.format?.unitsPerCase,
           revision: previewRevision.current });

@@ -19,6 +19,16 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
     public string? MerchantText { get; private set; }
     public Guid? EffectiveStoreId { get; private set; }
     public Guid? ReviewToken { get; private set; }
+    public string? ManualSubmission { get; private set; }
+
+    internal static ImportSession StartManual(ImportSessionId id, HouseholdId household, Guid userId,
+        IClock clock, string submission)
+    {
+        var session = Start(household, ImportSourceType.Manual, userId, clock);
+        session.Id = id;
+        session.ManualSubmission = submission;
+        return session;
+    }
 
     internal void AdvanceReview() => ReviewToken = Guid.NewGuid();
 
@@ -26,10 +36,9 @@ public sealed class ImportSession : AggregateRoot<ImportSessionId>
 
     internal Error? CheckReview(Guid? token)
     {
-        // Older receipts and manual purchase commands predate saved review evidence.
-        if (token is null && (SourceType != ImportSourceType.Receipt || _lines.All(l => l.Match is null)))
+        if (ReviewToken is null && Status is not (ImportStatus.Ready or ImportStatus.Committed))
             return null;
-        return token != ReviewToken ? StaleReview : null;
+        return token is null || token != ReviewToken ? StaleReview : null;
     }
 
     /// <summary>

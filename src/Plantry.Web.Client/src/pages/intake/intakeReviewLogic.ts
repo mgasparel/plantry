@@ -45,6 +45,7 @@ export function draftFor(row?: ReviewRow): Draft {
     },
     estimate: row?.estimate,
     pack: row?.pack,
+    breakdown: row?.breakdown,
     unitId: prefill?.unitId ?? '',
     locationId: prefill?.locationId ?? '',
     expiryDate: prefill?.expiry ?? null,
@@ -94,6 +95,7 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
     result.previewPending = draft.previewPending;
     result.previewError = draft.previewError;
     if (edited('skuId')) result.skuId = draft.skuId;
+    if (edited('breakdown')) result.breakdown = draft.breakdown;
     if (edited('unitId')) result.unitId = draft.unitId;
     if (draft.format) {
       result.format = draft.format;
@@ -106,7 +108,7 @@ export function rebaseDraft(previous: ReviewRow, next: ReviewRow, draft: Draft, 
   }
   result.priorEdits = priorEdits;
   result.needsReview = draft.needsReview || changedBasis &&
-    (productEdited || !!draft.format || !!draft.quantityEntered || !!edited('unitId') || !!edited('skuId'));
+    (productEdited || !!draft.format || !!draft.quantityEntered || !!edited('unitId') || !!edited('skuId') || !!edited('breakdown'));
   return result;
 }
 
@@ -121,6 +123,7 @@ export function selectProduct(draft: Draft, product?: IntakeOptions['products'][
     newProductDefaultUnitId: null,
     newProductDefaultLocationId: null,
     skuId: null,
+    breakdown: undefined,
     stagedProductId: null,
     unitId: draft.unitId || product?.defaults.unitId || '',
     locationId: draft.edited?.locationId ? draft.locationId : product?.defaults.locationId ?? '',
@@ -145,6 +148,7 @@ export function selectStaged(draft: Draft, product: StagedProduct): Draft {
     ...draft,
     productId: null,
     skuId: null,
+    breakdown: undefined,
     createNew: true,
     stagedProductId: product.id,
     newProductName: product.name,

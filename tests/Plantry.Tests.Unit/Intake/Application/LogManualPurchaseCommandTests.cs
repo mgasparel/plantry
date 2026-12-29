@@ -36,14 +36,17 @@ public sealed class LogManualPurchaseCommandTests
         FakeReviewReferenceDataProvider? reference = null,
         string? merchantText = null,
         Guid? selectedStoreId = null) =>
-        new(_userId, merchantText, selectedStoreId, PurchaseDate, lines,
+        new(ImportSessionId.New(), _userId, merchantText, selectedStoreId, PurchaseDate, lines,
             repo, create ?? new(), add ?? new(), price ?? new(), store ?? new(),
-            reference ?? new FakeReviewReferenceDataProvider(), Clock,
+            reference ?? new FakeReviewReferenceDataProvider(Options()), Clock,
             new FakeTenantContext(_household), new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance,
             NullLogger<LogManualPurchaseCommand>.Instance);
 
+    private ReviewReferenceData Options() => new([], [new(_unitId, "ea", "each", ReviewUnitDimension.Count)],
+        [new(_locationId, "Pantry")], [new(_categoryId, "Food")], []);
+
     private ReviewReferenceData ReferenceWithProduct(Guid productId, string name) =>
-        new([new ReviewProductOption(productId, name, "ea", _unitId, _locationId, [])], [], [], [], []);
+        Options() with { Products = [new ReviewProductOption(productId, name, "ea", _unitId, _locationId, [])] };
 
     [Fact]
     public async Task Commits_A_Multi_Line_Manual_Purchase_With_Stock_And_Price_Backdated()
@@ -144,9 +147,10 @@ public sealed class LogManualPurchaseCommandTests
     {
         var productId = Guid.CreateVersion7();
         var storeId = Guid.CreateVersion7();
-        var reference = new ReviewReferenceData(
-            [new ReviewProductOption(productId, "Flour", "ea", _unitId, _locationId, [])],
-            [], [], [], [new ReviewStoreOption(storeId, "Corner Store")]);
+        var reference = ReferenceWithProduct(productId, "Flour") with
+        {
+            Stores = [new ReviewStoreOption(storeId, "Corner Store")]
+        };
         var lines = new List<ManualPurchaseLineInput> { new(productId, null, null, 1m, _unitId, _locationId, Price: 3.00m) };
 
         var repo = new FakeImportSessionRepository();
@@ -204,7 +208,7 @@ public sealed class LogManualPurchaseCommandTests
     [Fact]
     public async Task Rejects_An_Unknown_Or_Stale_Product_Id()
     {
-        var reference = new ReviewReferenceData([], [], [], [], []); // no products at all
+        var reference = Options(); // no products at all
         var lines = new List<ManualPurchaseLineInput> { new(Guid.CreateVersion7(), null, null, 1m, _unitId, _locationId, Price: 3.00m) };
         var repo = new FakeImportSessionRepository();
 
@@ -318,11 +322,14 @@ public sealed class LogManualPurchaseCommandTests
     {
         var productA = Guid.CreateVersion7();
         var productB = Guid.CreateVersion7();
-        var reference = new ReviewReferenceData(
+        var reference = Options() with
+        {
+            Products =
             [
                 new ReviewProductOption(productA, "Flour", "ea", _unitId, _locationId, []),
                 new ReviewProductOption(productB, "Sugar", "ea", _unitId, _locationId, []),
-            ], [], [], [], []);
+            ]
+        };
         var lines = new List<ManualPurchaseLineInput>
         {
             new(productA, null, null, 1m, _unitId, _locationId, Price: 2m),
@@ -357,7 +364,7 @@ public sealed class LogManualPurchaseCommandTests
         var repo = new FakeImportSessionRepository();
 
         var cmd = new LogManualPurchaseCommand(
-            _userId, "Corner Store", null, purchaseDate: default, lines, repo,
+            ImportSessionId.New(), _userId, "Corner Store", null, purchaseDate: default, lines, repo,
             new FakeCreateProductPort(), new FakeAddStockPort(), new FakeRecordPricePort(),
             new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(reference),
             Clock, new FakeTenantContext(_household),
@@ -377,7 +384,7 @@ public sealed class LogManualPurchaseCommandTests
         var lines = new List<ManualPurchaseLineInput> { new(null, "Mystery item", _categoryId, 1m, _unitId, _locationId) };
 
         var cmd = new LogManualPurchaseCommand(
-            _userId, null, null, PurchaseDate, lines, repo, new FakeCreateProductPort(), new FakeAddStockPort(),
+            ImportSessionId.New(), _userId, null, null, PurchaseDate, lines, repo, new FakeCreateProductPort(), new FakeAddStockPort(),
             new FakeRecordPricePort(), new FakeEnsurePurchaseStorePort(), new FakeReviewReferenceDataProvider(),
             Clock, new FakeTenantContext(null),
             new InlineTransaction(), NullLogger<CommitSessionCommand>.Instance, NullLogger<LogManualPurchaseCommand>.Instance);

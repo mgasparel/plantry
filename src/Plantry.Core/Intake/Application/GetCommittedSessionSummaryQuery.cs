@@ -60,8 +60,8 @@ public sealed class GetCommittedSessionSummaryQuery(
             .Distinct()
             .Count();
         var soonestExpiry = committedLines
-            .Where(l => l.ExpiryDate.HasValue)
-            .Select(l => (DateOnly?)l.ExpiryDate!.Value)
+            .SelectMany(l => l.Allocations.Count == 0 ? [l.ExpiryDate] : l.Allocations.Select(a => a.ExpiryDate))
+            .Where(expiry => expiry.HasValue)
             .OrderBy(d => d)
             .FirstOrDefault();
 

@@ -20,16 +20,16 @@ public sealed class PurchaseAllocation : Entity<Guid>
 
     private PurchaseAllocation() { } // EF
 
-    internal PurchaseAllocation(ImportLine line, Guid productId)
+    internal PurchaseAllocation(ImportLine line, Guid productId, PurchasePortion portion)
     {
         Id = Guid.CreateVersion7();
         HouseholdId = line.HouseholdId;
         LineId = line.Id;
         ProductId = productId;
-        Quantity = line.Quantity!.Value;
-        UnitId = line.UnitId!.Value;
-        DestinationId = line.LocationId!.Value;
-        ExpiryDate = line.ExpiryDate;
+        Quantity = portion.Quantity;
+        UnitId = portion.UnitId;
+        DestinationId = portion.LocationId;
+        ExpiryDate = portion.ExpiryDate;
     }
 }
 
@@ -38,4 +38,5 @@ public enum StockAmendmentRestriction
     LegacyCorrection,
     UnprovenPurchase,
     UnprovenConversion,
+    MultipleLots,
 }

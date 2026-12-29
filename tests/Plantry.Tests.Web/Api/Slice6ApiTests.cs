@@ -40,7 +40,10 @@ public sealed class Slice6ApiTests
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", TestAuthHandler.CsrfToken(factory.Services, client));
         var url = $"{Root}/sessions/{factory.SessionAId}";
 
+        Guid? Token() => factory.SessionA.ReviewToken;
         await AssertProblem(await client.PostAsync(url + "/commit", null),
+            HttpStatusCode.Conflict, "stale_review");
+        await AssertProblem(await client.PostAsync(url + "/commit?reviewToken=" + Token(), null),
             HttpStatusCode.UnprocessableEntity, "unresolved_line");
         await AssertProblem(await client.PatchAsJsonAsync(url + "/header", new { purchaseDate = "not a date" }),
             HttpStatusCode.BadRequest, "invalid_purchase_date");
@@ -48,11 +51,11 @@ public sealed class Slice6ApiTests
         var first = factory.SessionA.Lines.Single(l => l.LineNo == 1);
         var second = factory.SessionA.Lines.Single(l => l.LineNo == 2);
         await AssertProblem(await client.PostAsJsonAsync(url + "/lines/confirm-bulk",
-            new { lineIds = new[] { first.Id.Value, second.Id.Value } }),
+            new { reviewToken = Token(), lineIds = new[] { first.Id.Value, second.Id.Value } }),
             HttpStatusCode.UnprocessableEntity, "line_not_confirmable");
         Assert.Equal(LineStatus.Pending, first.Status);
 
-        var confirmed = await client.PostAsJsonAsync(url + "/lines/confirm-bulk", new { lineIds = new[] { first.Id.Value } });
+        var confirmed = await client.PostAsJsonAsync(url + "/lines/confirm-bulk", new { reviewToken = Token(), lineIds = new[] { first.Id.Value } });
         confirmed.EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Confirmed, first.Status);
         var item = $"{url}/lines/{second.Id.Value}";
@@ -63,11 +66,12 @@ public sealed class Slice6ApiTests
             locationId = ReviewSessionFixture.FridgeLocationId,
             quantity = 3,
             price = 4.75m,
+            reviewToken = Token(),
         };
         (await client.PutAsJsonAsync(item, edit)).EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Confirmed, second.Status);
         Assert.Equal(3m, second.Quantity);
-        var withFormat = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, format = new { unitsPerCase = 12 } };
+        var withFormat = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, reviewToken = Token(), format = new { unitsPerCase = 12 } };
         (await client.PutAsJsonAsync(item, withFormat)).EnsureSuccessStatusCode();
         var saved = await client.GetFromJsonAsync<JsonElement>(url + "/review");
         Assert.Equal(12, saved.GetProperty("lines")[1].GetProperty("approvedPerCase").GetInt32());
@@ -80,15 +84,15 @@ public sealed class Slice6ApiTests
             HttpStatusCode.Conflict, "stale_review");
         Assert.Equal(LineStatus.Confirmed, second.Status);
         Assert.Equal(12, second.ApprovedPerCase);
-        var cleared = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, format = new { unitsPerCase = (int?)null } };
+        var cleared = new { edit.productId, edit.unitId, edit.locationId, edit.quantity, edit.price, reviewToken = Token(), format = new { unitsPerCase = (int?)null } };
         (await client.PutAsJsonAsync(item, cleared)).EnsureSuccessStatusCode();
         var refreshed = await client.GetFromJsonAsync<JsonElement>(url + "/review");
         Assert.Equal(JsonValueKind.Null, refreshed.GetProperty("lines")[1].GetProperty("approvedPerCase").ValueKind);
-        (await client.PostAsync(item + "/reopen", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync(item + "/reopen?reviewToken=" + Token(), null)).EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Pending, second.Status);
-        (await client.PostAsync(item + "/dismiss", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync(item + "/dismiss?reviewToken=" + Token(), null)).EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Dismissed, second.Status);
-        (await client.PostAsync(item + "/restore", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync(item + "/restore?reviewToken=" + Token(), null)).EnsureSuccessStatusCode();
         Assert.Equal(LineStatus.Pending, second.Status);
         var review = await client.GetFromJsonAsync<JsonElement>(url + "/review");
         Assert.False(review.TryGetProperty("commitUrl", out _));

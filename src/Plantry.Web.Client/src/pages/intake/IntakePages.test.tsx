@@ -145,6 +145,31 @@ describe('Intake', () => {
     });
     expect(screen.getByText('Milk')).toBeVisible();
     expect(screen.getByRole('combobox')).toHaveValue('Elm Street');
+    fireEvent.click(screen.getByText('Log purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[0]![0].sessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(submit.mock.calls[1]![0]).toEqual(submit.mock.calls[0]![0]);
+  });
+
+  it('saves a manual multipack and separate destinations under one purchase ID', async () => {
+    const options = { ...ref, locations: [...ref.locations, { id: 'garage', name: 'Garage' }] };
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Set pack sizes'));
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Quantity per pack'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Choose locations by pack'));
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0]![0].lines?.[0]).toMatchObject({
+      quantity: 24, breakdown: { saleUnits: 2, packsPerSaleUnit: 1, quantityPerPack: 12,
+        portions: [{ locationId: 'fridge', quantity: 12 }, { locationId: 'garage', quantity: 12 }] },
+    });
   });
 
   it('does not report a quantity edit when confirming a prefilled line individually', async () => {

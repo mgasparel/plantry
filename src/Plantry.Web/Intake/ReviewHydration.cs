@@ -1,9 +1,11 @@
 using System.Text.Json.Serialization;
+using Plantry.Intake.Domain;
 
 namespace Plantry.Web.Intake;
 
 public sealed record CountPreview(decimal? Quantity, Guid UnitId, EstimateHydration? Estimate, string? BasisToken = null,
-    PackHydration? Pack = null);
+    PackHydration? Pack = null,
+    PurchaseBreakdown? Breakdown = null);
 public sealed record PackHydration(Guid ProductId, Guid UnitId, int? UnitsPerCase, bool Ambiguous, bool RequiresChoice, bool Cleared = false);
 
 public sealed record SessionHydration(
@@ -117,7 +119,8 @@ public sealed record LineHydration(
     bool? StoreItemApproved = null,
     int? ApprovedPerCase = null,
     string? ItemSource = null,
-    PackHydration? Pack = null);
+    PackHydration? Pack = null,
+    PurchaseBreakdown? Breakdown = null);
 
 /// <summary>Measured sale, approximate count and the reason for the suggestion.</summary>
 public sealed record EstimateHydration(

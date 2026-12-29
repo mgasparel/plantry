@@ -44,8 +44,18 @@ public sealed class CommitSessionCommand(
         if (tenant.HouseholdId is not { } householdId)
             return Error.Unauthorized;
 
-        var result = await transaction.RunAsync(token => CommitAsync(HouseholdId.From(householdId), token), ct);
-        if (result.IsSuccess)
+        var committedNow = false;
+        var result = await transaction.RunAsync(async token =>
+        {
+            var session = await sessions.FindForCommitAsync(HouseholdId.From(householdId), sessionId, token);
+            if (session is null || session.HouseholdId.Value != householdId)
+                return Error.NotFound;
+            var wasReady = session.Status == ImportStatus.Ready;
+            var outcome = await CommitAsync(session, token);
+            committedNow = wasReady && outcome.IsSuccess;
+            return outcome;
+        }, ct);
+        if (committedNow)
         {
             DomainTelemetry.IntakeSessionsCommitted.Add(1);
             logger.LogInformation("Import session {SessionId} committed successfully.", sessionId.Value);
@@ -53,16 +63,15 @@ public sealed class CommitSessionCommand(
         return result;
     }
 
-    private async Task<Result> CommitAsync(HouseholdId household, CancellationToken ct)
+    private async Task<Result> CommitAsync(ImportSession session, CancellationToken ct)
     {
-        var session = await sessions.FindForCommitAsync(household, sessionId, ct);
-        if (session is null || session.HouseholdId != household)
-            return Error.NotFound;
         if (session.CheckReview(reviewToken) is { } stale)
         {
             logger?.LogWarning("Stale review rejected for session {SessionId}.", sessionId.Value);
             return stale;
         }
+        if (session.Status == ImportStatus.Committed)
+            return Result.Success();
         if (session.Status != ImportStatus.Ready)
             return Error.Custom("Intake.SessionNotReady", $"Cannot commit a session in status '{session.Status}'.");
 
@@ -186,23 +195,41 @@ public sealed class CommitSessionCommand(
     private async Task<Error?> CommitLineAsync(
         ImportSession session, ImportLine line, CommitContext context, CancellationToken ct)
     {
+        if (line.Breakdown is { } breakdown)
+        {
+            context.Reference ??= await referenceData.GetAsync(ct);
+            if (!context.Reference.ValidOptions(line.UnitId, line.LocationId, null, null, null) ||
+                breakdown.Portions?.Any(p => p is null || context.Reference.Locations.All(l => l.Id != p.LocationId)) == true)
+                return Error.Custom("Intake.InvalidBreakdown", "Choose a valid household unit and location for every pack or portion.");
+        }
         var (productId, createdProductId) = await ResolveProductAsync(session, line, ct);
 
         // Stock is added in the unit the user actually committed (each-count or weight — their choice).
         // sourceRef = the committing line's own id (receipt-intake-history.md H1) — stamped onto the
         // resulting journal row so the pantry history provenance reader can resolve straight back to the
         // receipt line, mirroring Cook's event-level SourceRef and Amendment's ImportLine.Id choice.
-        var allocation = line.PrepareAllocation(productId);
-        var journalId = await addStock.AddStockAsync(
-            productId, line.SkuId, line.Quantity!.Value, line.UnitId!.Value, line.LocationId!.Value,
-            line.ExpiryDate, context.PurchasedOn, session.UserId, sourceRef: line.Id.Value, ct: ct, purchaseAllocationId: allocation.Id);
+        var prepared = line.PrepareAllocations(productId);
+        if (prepared.IsFailure)
+            return prepared.Error;
+
+        // Keep the first lot as the legacy line checkpoint. Every creation movement
+        // identifies its own allocation, including co-located packs of identical size.
+        Guid? journalId = null;
+        foreach (var allocation in line.Allocations)
+        {
+            var lot = await addStock.AddStockAsync(
+                productId, line.SkuId, allocation.Quantity, allocation.UnitId, allocation.DestinationId,
+                allocation.ExpiryDate, context.PurchasedOn, session.UserId, sourceRef: line.Id.Value, ct: ct,
+                purchaseAllocationId: allocation.Id);
+            journalId ??= lot;
+        }
 
         // Preserve the measured pricing basis even when stock is counted in pieces.
         var weightUnitId = await ResolveWeightUnitAsync(line, context, ct);
 
         var priceObservationId = await ObservePriceAsync(session, line, productId, weightUnitId, context, ct);
 
-        var mark = line.MarkCommitted(journalId, priceObservationId, createdProductId, weightUnitId);
+        var mark = line.MarkCommitted(journalId!.Value, priceObservationId, createdProductId, weightUnitId);
         if (mark.IsFailure)
             return mark.Error;
 

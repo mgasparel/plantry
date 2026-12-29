@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Plantry.Intake.Domain;
 using Plantry.Pantry.Domain;
@@ -26,7 +28,8 @@ public sealed record ManualPurchaseLineInput(
     Guid UnitId,
     Guid LocationId,
     decimal? Price = null,
-    DateOnly? ExpiryDate = null)
+    DateOnly? ExpiryDate = null,
+    PurchaseBreakdown? Breakdown = null)
 {
     public ManualPurchaseLineInput(
         Guid? ProductId,
@@ -36,48 +39,17 @@ public sealed record ManualPurchaseLineInput(
         Guid UnitId,
         Guid LocationId,
         decimal? Price = null,
-        DateOnly? ExpiryDate = null)
-        : this(ProductId, NewProductName, NewProductCategoryId, UnitId, null, Quantity, UnitId, LocationId, Price, ExpiryDate)
+        DateOnly? ExpiryDate = null,
+        PurchaseBreakdown? Breakdown = null)
+        : this(ProductId, NewProductName, NewProductCategoryId, UnitId, null, Quantity, UnitId, LocationId, Price, ExpiryDate, Breakdown)
     {
     }
 }
 
-/// <summary>
-/// Commits a typed purchase (store, date, one or more lines) in a single call — the application command
-/// behind the manual-intake form (parent design plantry-45ba). Reuses the existing receipt-intake domain
-/// and commit path end-to-end so a manual purchase is indistinguishable, once committed, from a receipt scan:
-/// same stock lots (<c>StockSourceType.Intake</c>), same price observations (<c>PriceSource.Purchase</c>),
-/// same intake history and pantry provenance.
-///
-/// <para><b>Sequence</b> (no new <see cref="ImportSession"/> members needed): <see cref="ImportSession.Start"/>
-/// with <see cref="ImportSourceType.Manual"/> (→ Parsing) → <see cref="ImportSession.MarkReady"/> with the
-/// typed purchase date as receipt metadata (→ Ready) → <see cref="ImportSession.CorrectHeader"/> to carry an
-/// explicitly-picked store id straight through to <see cref="CommitSessionCommand"/>
-/// → one <see cref="ImportSession.AddLine"/> + <see cref="ImportLine.Confirm"/>/<see cref="ImportLine.ConfirmAsNew"/>
-/// per typed line, every <c>Suggested*</c> field left null (there is no AI suggestion on a typed line — the
-/// line's own <see cref="SuggestedConfidence"/> is <see cref="SuggestedConfidence.None"/>, literally true) →
-/// save → delegate to the unchanged <see cref="CommitSessionCommand"/>.</para>
-///
-/// <para><b>Line label.</b> <see cref="ImportLine.ReceiptText"/> is the user-facing label for the line in
-/// history and provenance; for a manual line it is the resolved product name (looked up from the household's
-/// reference data for an existing product) or the typed new-product name.</para>
-///
-/// <para><b>Referential ids.</b> <see cref="ManualPurchaseLineInput.UnitId"/>, <see cref="ManualPurchaseLineInput.LocationId"/>,
-/// and <see cref="ManualPurchaseLineInput.NewProductCategoryId"/> are trusted the same way
-/// <see cref="ResolveLineCommand"/> and <see cref="ConfirmLineAsNewCommand"/> already trust them for the receipt
-/// review flow — the downstream write ports (<see cref="IAddStockPort"/>, <see cref="ICreateProductPort"/>,
-/// <see cref="IRecordPricePort"/>) are themselves household-scoped (Gate 3) and reject a cross-tenant or unknown
-/// id when the line actually commits. <see cref="ManualPurchaseLineInput.ProductId"/> and
-/// <see cref="SelectedStoreId"/> are the two exceptions: both are validated against the household's own
-/// reference data here (mirroring <see cref="CorrectSessionHeaderCommand"/>'s store check exactly), because —
-/// unlike a rejected downstream write — an unknown id in either spot would otherwise commit successfully with
-/// a wrong or garbage label (a bogus "Unknown product" <see cref="ImportLine.ReceiptText"/>, or a misattributed
-/// store) rather than simply failing.</para>
-///
-/// <para>The reviewed session is staged before the atomic purchase. A failed purchase
-/// leaves it Ready in history without any committed lines.</para>
-/// </summary>
+/// <summary>Stage the typed purchase once, then use the same locked commitment as a receipt.
+/// The original submission remains available for comparison after review edits or amendments.</summary>
 public sealed class LogManualPurchaseCommand(
+    ImportSessionId sessionId,
     Guid userId,
     string? merchantText,
     Guid? selectedStoreId,
@@ -100,6 +72,62 @@ public sealed class LogManualPurchaseCommand(
         if (tenant.HouseholdId is not { } householdId)
             return Error.Unauthorized;
 
+        var household = HouseholdId.From(householdId);
+        if (sessionId.Value == Guid.Empty)
+            return Error.Custom("Intake.MissingSessionId", "Start a new purchase and try again.");
+
+        var submission = JsonSerializer.Serialize(new { merchantText, selectedStoreId, purchaseDate, lines });
+        var ready = await transaction.RunAsync(token => StageAsync(household, submission, token), ct);
+        if (ready.IsFailure && ready.Error.Code == "Intake.ConcurrentInsert")
+        {
+            // The losing insert was rolled back. The winner may already have committed.
+            ready = await transaction.RunAsync(token => LoadExistingAsync(household, submission, token), ct);
+        }
+        if (ready.IsFailure)
+            return ready.Error;
+
+        var commitResult = await new CommitSessionCommand(
+            sessionId, sessions, createProduct, addStock, recordPrice, ensureStore,
+            referenceData, clock, tenant, transaction, commitLogger, ready.Value).ExecuteAsync(ct);
+
+        if (commitResult.IsFailure)
+        {
+            logger?.LogWarning("Manual purchase commit failed for import session {SessionId}: {ErrorCode}.",
+                sessionId.Value, commitResult.Error.Code);
+            return commitResult.Error.Code == "Intake.CommitFailed"
+                ? Error.Custom(commitResult.Error.Code,
+                    $"{commitResult.Error.Description} No lines were committed — the session remains in Intake history.")
+                : commitResult.Error;
+        }
+
+        return sessionId;
+    }
+
+    private static Error Conflict => Error.Custom("Intake.PurchaseConflict", "This purchase ID cannot be used for this submission.");
+
+    private async Task<Result<Guid>> LoadExistingAsync(HouseholdId household, string submission, CancellationToken ct)
+    {
+        var existing = await sessions.FindAsync(sessionId, ct);
+        return existing is null ? Conflict : Match(existing, household, submission);
+    }
+
+    private static Result<Guid> Match(ImportSession existing, HouseholdId household, string submission)
+    {
+        if (existing.HouseholdId != household || existing.SourceType != ImportSourceType.Manual ||
+            existing.Status is not (ImportStatus.Ready or ImportStatus.Committed) ||
+            existing.ReviewToken is not { } token || existing.ManualSubmission is not { } original ||
+            !JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(submission)))
+            return Conflict;
+
+        return token;
+    }
+
+    private async Task<Result<Guid>> StageAsync(HouseholdId household, string submission, CancellationToken ct)
+    {
+        var existing = await sessions.FindAsync(sessionId, ct);
+        if (existing is not null)
+            return Match(existing, household, submission);
+
         if (ValidateLines() is { } validationError)
         {
             logger?.LogWarning("LogManualPurchase rejected — {ErrorCode}.", validationError.Code);
@@ -112,7 +140,7 @@ public sealed class LogManualPurchaseCommand(
         {
             logger?.LogWarning(
                 "LogManualPurchase rejected — store {StoreId} is not an active store for household {HouseholdId}.",
-                storeId, householdId);
+                storeId, household.Value);
             return Error.Custom("Intake.UnknownStore", "The selected store no longer exists — pick another or create a new one.");
         }
 
@@ -120,20 +148,25 @@ public sealed class LogManualPurchaseCommand(
 
         for (var i = 0; i < lines.Count; i++)
         {
-            if (lines[i].ProductId is { } pid && !productNames.ContainsKey(pid))
+            var input = lines[i];
+            if (!reference.ValidOptions(input.UnitId, input.LocationId, input.NewProductDefaultUnitId,
+                input.NewProductDefaultLocationId, input.NewProductCategoryId))
+                return Error.Custom("Intake.InvalidLineOptions", "Choose a valid unit, location and product details from this household.");
+            if (input.Breakdown?.Portions is { } portions && portions.Any(p => p is null ||
+                reference.Locations.All(l => l.Id != p.LocationId)))
+                return Error.Custom("Intake.InvalidBreakdown", "Choose an active household location for every portion.");
+            if (input.ProductId is { } pid && !productNames.ContainsKey(pid))
             {
                 logger?.LogWarning(
                     "LogManualPurchase rejected — product {ProductId} is not a stockable product for household {HouseholdId}.",
-                    pid, householdId);
+                    pid, household.Value);
                 return Error.Custom(
                     "Intake.UnknownProduct",
                     $"Line {i + 1}: that product no longer exists — pick another or add it as a new product.");
             }
         }
 
-        var household = HouseholdId.From(householdId);
-        var session = ImportSession.Start(household, ImportSourceType.Manual, userId, clock);
-        await sessions.AddAsync(session, ct);
+        var session = ImportSession.StartManual(sessionId, household, userId, clock, submission);
 
         session.MarkReady(merchantText, clock.UtcNow, new ReceiptMetadata(PurchaseDate: purchaseDate));
         var header = session.CorrectHeader(merchantText, selectedStoreId, purchaseDate, purchaseTime: null, clock);
@@ -155,10 +188,10 @@ public sealed class LogManualPurchaseCommand(
             var confirm = isNewProduct
                 ? line.ConfirmAsNew(
                     input.NewProductName!, input.NewProductCategoryId, input.NewProductDefaultLocationId, input.Quantity,
-                    input.NewProductDefaultUnitId ?? input.UnitId, input.UnitId, input.LocationId, input.ExpiryDate, input.Price)
+                    input.NewProductDefaultUnitId ?? input.UnitId, input.UnitId, input.LocationId, input.ExpiryDate, input.Price, breakdown: input.Breakdown)
                 : line.Confirm(
                     input.ProductId!.Value, skuId: null, input.Quantity, input.UnitId, input.LocationId,
-                    input.ExpiryDate, input.Price);
+                    input.ExpiryDate, input.Price, breakdown: input.Breakdown);
 
             if (confirm.IsFailure)
             {
@@ -171,25 +204,9 @@ public sealed class LogManualPurchaseCommand(
             lineNo++;
         }
 
-        await sessions.SaveChangesAsync(ct);
-
-        var commitResult = await new CommitSessionCommand(
-            session.Id, sessions, createProduct, addStock, recordPrice, ensureStore,
-            referenceData, clock, tenant, transaction, commitLogger).ExecuteAsync(ct);
-
-        if (commitResult.IsFailure)
-        {
-            logger?.LogWarning("Manual purchase commit failed for import session {SessionId}: {ErrorCode}.",
-                session.Id.Value, commitResult.Error.Code);
-            return Error.Custom(commitResult.Error.Code,
-                $"{commitResult.Error.Description} No lines were committed — the session remains in Intake history.");
-        }
-
-        logger?.LogInformation(
-            "Manual purchase logged — import session {SessionId} committed with {LineCount} line(s) (store picked: {StorePicked}).",
-            session.Id.Value, lines.Count, selectedStoreId is not null);
-
-        return session.Id;
+        if (!await sessions.TryInsertManualAsync(session, ct))
+            return Error.Custom("Intake.ConcurrentInsert", "The purchase was saved concurrently.");
+        return session.ReviewToken!.Value;
     }
 
     /// <summary>

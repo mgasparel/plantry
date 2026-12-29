@@ -102,11 +102,13 @@ export function LineFields({
     const next = { ...draft, ...change };
     if (row) {
       next.edited = { ...draft.edited };
-      for (const field of ['locationId', 'expiryDate', 'price', 'unitId', 'skuId', 'newProductName',
+      for (const field of ['breakdown', 'locationId', 'expiryDate', 'price', 'unitId', 'skuId', 'newProductName',
         'newProductCategoryId', 'newProductDefaultLocationId', 'newProductDefaultUnitId'] as const) {
         if (field in change) next.edited[field] = true;
       }
     }
+    if (change.unitId !== undefined || change.quantity !== undefined && !('breakdown' in change))
+      next.breakdown = undefined;
     if (row && (change.quantity !== undefined || draft.quantityEntered))
       next.quantityEntered = differsFromBaseline(next);
     onChange(next);
@@ -431,11 +433,110 @@ export function LineFields({
           />
         </label>
       </div>
+      {!clearing && draft.unitId && draft.locationId && (Number(draft.quantity) > 0 || draft.breakdown) && (
+        <PurchaseLots draft={draft} options={options} onChange={update}
+          measured={!!row?.measured} cases={row?.observedCases} size={size} />
+      )}
+    </div>
+  );
+}
+
+function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
+  draft: Draft;
+  options: IntakeOptions;
+  onChange: (change: Partial<Draft>) => void;
+  measured: boolean;
+  cases?: number | string | null;
+  size?: number | string | null;
+}) {
+  const saved = draft.breakdown;
+  const uniform = cases && size
+    ? { saleUnits: Number(cases), packsPerSaleUnit: 1, quantityPerPack: Number(size) }
+    : saved?.saleUnits != null ? saved : null;
+  const count = uniform ? Number(uniform.saleUnits) * Number(uniform.packsPerSaleUnit) : 0;
+  const portion = (quantity: number | string) => ({
+    quantity, unitId: draft.unitId, locationId: draft.locationId, expiryDate: draft.expiryDate,
+  });
+  const portions = saved?.portions;
+  const setPacks = (saleUnits: number, packsPerSaleUnit: number, quantityPerPack: number) => {
+    onChange({
+      quantity: Math.round(saleUnits * packsPerSaleUnit * quantityPerPack * 1e6) / 1e6,
+      breakdown: { saleUnits, packsPerSaleUnit, quantityPerPack },
+    });
+  };
+  return (
+    <div className={styles.stack}>
+      {uniform && !cases && (
+        <div className={styles.grid}>
+          {(['saleUnits', 'packsPerSaleUnit', 'quantityPerPack'] as const).map((key, i) => (
+            <label className={ui.field} key={key}>
+              {['Purchased units', 'Packs per unit', 'Quantity per pack'][i]}
+              <input className={ui.input} type="number" required min={i === 2 ? 0.000001 : 1}
+                step={i === 2 ? 0.000001 : 1} value={uniform[key] || ''}
+                onChange={event => {
+                  const value = { ...uniform, [key]: Number(event.target.value) };
+                  setPacks(Number(value.saleUnits), Number(value.packsPerSaleUnit), Number(value.quantityPerPack));
+                }} />
+            </label>
+          ))}
+        </div>
+      )}
+      {uniform && <span className={ui.hint}>{count} {count === 1 ? 'pack' : 'packs'} of {uniform.quantityPerPack}</span>}
+      {portions?.map((part, index) => (
+        <div key={index} className={styles.grid}>
+          {!uniform && (
+            <label className={ui.field}>
+              Portion {index + 1}
+              <input className={ui.input} type="number" required min="0.000001" step="0.000001"
+                value={part.quantity} onChange={event => onChange({
+                  breakdown: { portions: portions.map((p, i) =>
+                    i === index ? { ...p, quantity: event.target.value } : p) },
+                })} />
+            </label>
+          )}
+          <Picker title={(uniform ? 'Pack ' : 'Portion ') + (index + 1) + ' location'}
+            choices={options.locations} value={part.locationId}
+            onChange={locationId => onChange({ breakdown: { ...uniform, portions: portions.map((p, i) =>
+              i === index ? { ...p, locationId } : p) } })} />
+          <label className={ui.field}>
+            Expiry
+            <input className={ui.input} type="date" value={part.expiryDate ?? ''}
+              onChange={event => onChange({ breakdown: { ...uniform, portions: portions.map((p, i) =>
+                i === index ? { ...p, expiryDate: event.target.value || null } : p) } })} />
+          </label>
+        </div>
+      ))}
+      <div className={styles.actions}>
+        {!cases && !measured && !saved && (
+          <button type="button" className={secondary} onClick={() => setPacks(1, 1, Number(draft.quantity))}>
+            Set pack sizes
+          </button>
+        )}
+        {uniform && !portions && Number.isSafeInteger(count) && count > 1 && (
+          <button type="button" className={secondary} onClick={() => onChange({
+            breakdown: { ...uniform, portions: Array.from({ length: count }, () => portion(uniform.quantityPerPack!)) },
+          })}>Choose locations by pack</button>
+        )}
+        {!uniform && !cases && (
+          <button type="button" className={secondary} onClick={() => onChange({
+            breakdown: { portions: [...(portions ?? [portion(draft.quantity)]), portion('')] },
+          })}>{portions ? 'Add portion' : 'Split into known portions'}</button>
+        )}
+        {portions && uniform && <button type="button" className={ghost}
+          onClick={() => onChange({ breakdown: { ...uniform, portions: null } })}>Use one location</button>}
+        {saved && !cases && <button type="button" className={ghost} onClick={() => onChange({ breakdown: undefined })}>
+          Clear breakdown
+        </button>}
+      </div>
     </div>
   );
 }
 
 export function complete(draft: Draft) {
+  const portions = draft.breakdown?.portions;
+  if (portions && (portions.some(p => !p.locationId || Number(p.quantity) <= 0) ||
+      portions.reduce((sum, p) => sum + Math.round(Number(p.quantity) * 1e6), 0) !==
+      Math.round(Number(draft.quantity) * 1e6))) return false;
   return Boolean(
     !draft.needsReview && Number(draft.quantity) > 0 &&
     draft.unitId &&

@@ -29,7 +29,8 @@ public sealed class ResolveLineCommand(
     string? basisToken = null,
     CaseFormat? format = null,
     Guid? reviewToken = null,
-    bool? approveStoreItem = null)
+    bool? approveStoreItem = null,
+    PurchaseBreakdown? breakdown = null)
 {
     public async Task<Result> ExecuteAsync(CancellationToken ct = default)
     {
@@ -104,7 +105,7 @@ public sealed class ResolveLineCommand(
         else if (quantity is > 0 && locationId is { } destination)
         {
             resolve = line.Confirm(productId, skuId, quantity.Value, unitId, destination,
-                expiryDate, price, quantityEntered, format, approveStoreItem);
+                expiryDate, price, quantityEntered, format, approveStoreItem, breakdown);
         }
         else
         {

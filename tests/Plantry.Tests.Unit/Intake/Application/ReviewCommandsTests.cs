@@ -52,7 +52,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ResolveLineCommand(
             session.Id, line.Id, _productId, skuId: null, 2m, _unitId, _locationId,
-            expiryDate: new DateOnly(2026, 12, 1), price: 4.99m, repo, new FakeTenantContext(_household));
+            expiryDate: new DateOnly(2026, 12, 1), price: 4.99m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsSuccess);
@@ -87,7 +87,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ResolveLineCommand(
             session.Id, line.Id, _productId, null, 1m, _unitId, _locationId, null, null,
-            repo, new FakeTenantContext(_household));
+            repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -102,7 +102,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ResolveLineCommand(
             session.Id, ImportLineId.New(), _productId, null, 1m, _unitId, _locationId, null, null,
-            repo, new FakeTenantContext(_household));
+            repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -118,7 +118,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ResolveLineCommand(
             session.Id, line.Id, _productId, null, 1m, _unitId, _locationId, null, null,
-            repo, new FakeTenantContext(_household));
+            repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -135,7 +135,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ResolveLineCommand(
             session.Id, line.Id, _productId, null, 1m, _unitId, _locationId, null, null,
-            repo, new FakeTenantContext(_household));
+            repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -153,7 +153,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ConfirmLineAsNewCommand(
             session.Id, line.Id, "Artisan sourdough", _categoryId, 1m, _unitId, _locationId,
-            expiryDate: null, price: 6.00m, repo, new FakeTenantContext(_household));
+            expiryDate: null, price: 6.00m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsSuccess);
@@ -174,7 +174,7 @@ public sealed class ReviewCommandsTests
 
         var firstResult = await new ConfirmLineAsNewCommand(
             session.Id, first.Id, " Oat   Milk ", _categoryId, 1m, _unitId, _locationId,
-            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household)).ExecuteAsync();
+            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken).ExecuteAsync();
 
         Assert.True(firstResult.IsSuccess);
         Assert.NotNull(first.StagedProductId);
@@ -182,7 +182,7 @@ public sealed class ReviewCommandsTests
 
         var secondResult = await new ConfirmLineAsNewCommand(
             session.Id, second.Id, "oat milk", _categoryId, 2m, _unitId, _locationId,
-            expiryDate: null, price: 9.98m, repo, new FakeTenantContext(_household)).ExecuteAsync();
+            expiryDate: null, price: 9.98m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken).ExecuteAsync();
 
         Assert.True(secondResult.IsSuccess);
         Assert.Equal(stagedId, second.StagedProductId);
@@ -198,7 +198,7 @@ public sealed class ReviewCommandsTests
 
         var firstResult = await new ConfirmLineAsNewCommand(
             session.Id, line.Id, "Oat Milk", RetryCategoryId, 1m, RetryUnitAId, RetryLocationId,
-            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household)).ExecuteAsync();
+            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken).ExecuteAsync();
 
         Assert.True(firstResult.IsSuccess);
         Assert.NotNull(line.StagedProductId);
@@ -206,7 +206,7 @@ public sealed class ReviewCommandsTests
 
         var retryResult = await new ConfirmLineAsNewCommand(
             session.Id, line.Id, "Oat Milk", RetryCategoryId, 1m, RetryUnitBId, RetryLocationId,
-            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household)).ExecuteAsync();
+            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken).ExecuteAsync();
 
         Assert.True(retryResult.IsFailure);
         Assert.Equal("Intake.StagedProductNameConflict", retryResult.Error.Code);
@@ -226,15 +226,15 @@ public sealed class ReviewCommandsTests
 
         var firstResult = await new ConfirmLineAsNewCommand(
             session.Id, first.Id, "Oat Milk", _categoryId, 1m, _unitId, _locationId,
-            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household)).ExecuteAsync();
+            expiryDate: null, price: 4.99m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken).ExecuteAsync();
         Assert.True(firstResult.IsSuccess);
 
         var categoryResult = await new ConfirmLineAsNewCommand(
             session.Id, categoryConflict.Id, " oat milk ", Guid.CreateVersion7(), 2m, _unitId, _locationId,
-            expiryDate: null, price: 9.98m, repo, new FakeTenantContext(_household)).ExecuteAsync();
+            expiryDate: null, price: 9.98m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken).ExecuteAsync();
         var unitResult = await new ConfirmLineAsNewCommand(
             session.Id, unitConflict.Id, "OAT   MILK", _categoryId, 3m, Guid.CreateVersion7(), _locationId,
-            expiryDate: null, price: 14.97m, repo, new FakeTenantContext(_household)).ExecuteAsync();
+            expiryDate: null, price: 14.97m, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken).ExecuteAsync();
 
         Assert.True(categoryResult.IsFailure);
         Assert.Equal("Intake.StagedProductNameConflict", categoryResult.Error.Code);
@@ -271,7 +271,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ConfirmLineAsNewCommand(
             session.Id, line.Id, "X", _categoryId, 1m, _unitId, _locationId, null, null,
-            repo, new FakeTenantContext(_household));
+            repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -286,7 +286,7 @@ public sealed class ReviewCommandsTests
 
         var cmd = new ConfirmLineAsNewCommand(
             session.Id, line.Id, "   ", _categoryId, 1m, _unitId, _locationId, null, null,
-            repo, new FakeTenantContext(_household));
+            repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -302,7 +302,7 @@ public sealed class ReviewCommandsTests
         var (session, line) = ReadySessionWithLine();
         var repo = RepoWith(session);
 
-        var cmd = new DismissLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new DismissLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsSuccess);
@@ -330,7 +330,7 @@ public sealed class ReviewCommandsTests
         session.Discard();
         var repo = RepoWith(session);
 
-        var cmd = new DismissLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new DismissLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -343,7 +343,7 @@ public sealed class ReviewCommandsTests
         var (session, _) = ReadySessionWithLine();
         var repo = RepoWith(session);
 
-        var cmd = new DismissLineCommand(session.Id, ImportLineId.New(), repo, new FakeTenantContext(_household));
+        var cmd = new DismissLineCommand(session.Id, ImportLineId.New(), repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -359,7 +359,7 @@ public sealed class ReviewCommandsTests
         line.Dismiss();
         var repo = RepoWith(session);
 
-        var cmd = new RestoreLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new RestoreLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsSuccess);
@@ -389,7 +389,7 @@ public sealed class ReviewCommandsTests
         session.Discard();
         var repo = RepoWith(session);
 
-        var cmd = new RestoreLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new RestoreLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -403,7 +403,7 @@ public sealed class ReviewCommandsTests
         var (session, line) = ReadySessionWithLine(); // Pending, never dismissed
         var repo = RepoWith(session);
 
-        var cmd = new RestoreLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new RestoreLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -427,7 +427,7 @@ public sealed class ReviewCommandsTests
         var (session, line) = ReadySessionWithConfirmedLine();
         var repo = RepoWith(session);
 
-        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsSuccess);
@@ -456,7 +456,7 @@ public sealed class ReviewCommandsTests
         var (session, line) = ReadySessionWithConfirmedLine();
         var repo = new FakeImportSessionRepository(); // not added
 
-        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -470,7 +470,7 @@ public sealed class ReviewCommandsTests
         session.Discard(); // session no longer Ready
         var repo = RepoWith(session);
 
-        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -484,7 +484,7 @@ public sealed class ReviewCommandsTests
         var (session, _) = ReadySessionWithConfirmedLine();
         var repo = RepoWith(session);
 
-        var cmd = new ReopenLineCommand(session.Id, ImportLineId.New(), repo, new FakeTenantContext(_household));
+        var cmd = new ReopenLineCommand(session.Id, ImportLineId.New(), repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -497,7 +497,7 @@ public sealed class ReviewCommandsTests
         var (session, line) = ReadySessionWithLine(); // Pending, never confirmed
         var repo = RepoWith(session);
 
-        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household));
+        var cmd = new ReopenLineCommand(session.Id, line.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -530,7 +530,7 @@ public sealed class ReviewCommandsTests
     private ConfirmLinesCommand ConfirmLines(
         ImportSession session, IReadOnlyList<ImportLineId> lineIds, FakeImportSessionRepository repo,
         FakeReviewReferenceDataProvider reference, Guid? household) =>
-        new(session.Id, lineIds, repo, reference, Clock, new FakeTenantContext(household));
+        new(session.Id, lineIds, repo, reference, Clock, new FakeTenantContext(household), reviewToken: session.ReviewToken);
 
     [Fact]
     public async Task Bulk_confirmation_preserves_mass_despite_a_high_confidence_piece_estimate()
@@ -769,7 +769,7 @@ public sealed class ReviewCommandsTests
         var (session, _) = ReadySessionWithLine();
         var repo = RepoWith(session);
 
-        var cmd = new DiscardSessionCommand(session.Id, repo, new FakeTenantContext(_household));
+        var cmd = new DiscardSessionCommand(session.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsSuccess);
@@ -796,7 +796,7 @@ public sealed class ReviewCommandsTests
         var (session, _) = ReadySessionWithLine();
         var repo = new FakeImportSessionRepository(); // not added
 
-        var cmd = new DiscardSessionCommand(session.Id, repo, new FakeTenantContext(_household));
+        var cmd = new DiscardSessionCommand(session.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);
@@ -813,7 +813,7 @@ public sealed class ReviewCommandsTests
         session.MarkCommitted(Clock.UtcNow);
         var repo = RepoWith(session);
 
-        var cmd = new DiscardSessionCommand(session.Id, repo, new FakeTenantContext(_household));
+        var cmd = new DiscardSessionCommand(session.Id, repo, new FakeTenantContext(_household), reviewToken: session.ReviewToken);
         var result = await cmd.ExecuteAsync();
 
         Assert.True(result.IsFailure);

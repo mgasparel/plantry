@@ -161,14 +161,43 @@ public sealed class ImportLine : Entity<ImportLineId>
     public IReadOnlyList<PurchaseAllocation> Allocations => _allocations.AsReadOnly();
     public StockAmendmentRestriction? StockRestriction { get; private set; }
 
-    internal PurchaseAllocation PrepareAllocation(Guid productId)
+    public PurchaseBreakdown? Breakdown { get; private set; }
+
+    internal Result PrepareAllocations(Guid productId)
     {
         if (Status != LineStatus.Confirmed || _allocations.Count != 0)
             throw new InvalidOperationException("A confirmed line can prepare its purchase only once.");
 
-        var allocation = new PurchaseAllocation(this, productId);
-        _allocations.Add(allocation);
-        return allocation;
+        if (Quantity is not > 0 || UnitId is not { } unit || LocationId is not { } location ||
+            unit == Guid.Empty || location == Guid.Empty ||
+            Breakdown is not null && !Breakdown.IsValid(Quantity.Value, unit, location))
+            return InvalidBreakdown;
+
+        var portions = Breakdown?.Expand(this) ?? [new PurchasePortion(Quantity.Value, unit, location, ExpiryDate)];
+        foreach (var portion in portions)
+            _allocations.Add(new PurchaseAllocation(this, productId, portion));
+        return Result.Success();
+    }
+
+    private static Error InvalidBreakdown => Error.Custom("Intake.InvalidBreakdown",
+        "Check the pack sizes, quantities, units and locations against the line total.");
+
+    private Result SaveBreakdown(decimal quantity, Guid unitId, Guid locationId, int? size, PurchaseBreakdown? breakdown)
+    {
+        if (ObservedCases is { } cases && ReceiptWeight is null)
+        {
+            if (size is not > 0 || breakdown is not null &&
+                (breakdown.SaleUnits != cases || breakdown.PacksPerSaleUnit != 1 || breakdown.QuantityPerPack != size))
+                return InvalidBreakdown;
+            breakdown ??= new(cases, 1, size);
+        }
+
+        if (breakdown is not null && (!breakdown.IsValid(quantity, unitId, locationId) ||
+            ReceiptWeight is not null && breakdown.SaleUnits is not null))
+            return InvalidBreakdown;
+
+        Breakdown = breakdown;
+        return Result.Success();
     }
 
     // Linkage written by CommitSessionCommand
@@ -262,6 +291,7 @@ public sealed class ImportLine : Entity<ImportLineId>
         ExpiryDate = expiryDate;
         Price = price;
         ApprovedPerCase = null;
+        Breakdown = null;
         Quantity = null;
         QuantityEntered = null;
         if (ObservedDescription is not null)
@@ -278,7 +308,7 @@ public sealed class ImportLine : Entity<ImportLineId>
     public Result Confirm(
         Guid productId, Guid? skuId, decimal quantity, Guid unitId, Guid locationId,
         DateOnly? expiryDate, decimal? price, bool quantityEntered = false, CaseFormat? format = null,
-        bool? approveStoreItem = null)
+        bool? approveStoreItem = null, PurchaseBreakdown? breakdown = null)
     {
         if (Status == LineStatus.Dismissed)
             return Error.Custom("Intake.LineAlreadyDismissed", "Cannot confirm a dismissed line.");
@@ -294,6 +324,7 @@ public sealed class ImportLine : Entity<ImportLineId>
 
         var changedMatch = ProductId != productId;
         var selectedDifferentProduct = productId != (ProductId ?? ProposedProductId);
+        var acceptedSize = format?.UnitsPerCase ?? (!changedMatch && UnitId == unitId && SkuId == skuId ? ApprovedPerCase : null);
         if (Match?.Pack is { } pack && pack.ProductId == productId && ObservedCases is { } cases)
         {
             if (unitId != pack.UnitId)
@@ -305,6 +336,7 @@ public sealed class ImportLine : Entity<ImportLineId>
             var size = format?.UnitsPerCase ?? (format is null ? savedSize : null) ?? suggestedSize;
             if (size is null || quantity != (decimal)cases * size)
                 return Error.Custom("Intake.InvalidFormat", "Choose the case size and check the stocking quantity.");
+            acceptedSize = size;
             // Re-entering an unchanged prefill does not create a fresh size observation.
             if (savedSize is null && size == suggestedSize)
                 format = null;
@@ -312,6 +344,9 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status == LineStatus.Pending && Match is { Approved: false, Source: not ItemSource.Unfamiliar }
             && !selectedDifferentProduct && StoreItemApproved != true && approveStoreItem != true)
             return Error.Custom("Intake.UnapprovedItem", "Confirm the product for this receipt wording and item number.");
+        var reviewed = SaveBreakdown(quantity, unitId, locationId, acceptedSize, breakdown);
+        if (reviewed.IsFailure)
+            return reviewed;
         if (Match?.Pack is { Cleared: true } cleared)
             Match = Match with { Pack = cleared with { Cleared = false } };
         if (SkuId != skuId)
@@ -348,7 +383,7 @@ public sealed class ImportLine : Entity<ImportLineId>
     public Result ConfirmAsNew(
         string newProductName, Guid? newProductCategoryId, Guid? newProductDefaultLocationId, decimal quantity, Guid defaultUnitId, Guid unitId, Guid locationId,
         DateOnly? expiryDate, decimal? price, Guid? stagedProductId = null, bool quantityEntered = false,
-        CaseFormat? format = null)
+        CaseFormat? format = null, PurchaseBreakdown? breakdown = null)
     {
         if (Status == LineStatus.Dismissed)
             return Error.Custom("Intake.LineAlreadyDismissed", "Cannot confirm a dismissed line.");
@@ -366,6 +401,10 @@ public sealed class ImportLine : Entity<ImportLineId>
 
         var changedMatch = !IsNewProduct || StagedProductId != stagedProductId
             || NewProductName != newProductName.Trim();
+        var reviewed = SaveBreakdown(quantity, unitId, locationId,
+            format?.UnitsPerCase ?? (!changedMatch && UnitId == unitId ? ApprovedPerCase : null), breakdown);
+        if (reviewed.IsFailure)
+            return reviewed;
         CountSuggestion = null;
         if (Match is not null)
             Match = Match with { Pack = null };
@@ -456,6 +495,7 @@ public sealed class ImportLine : Entity<ImportLineId>
         QuantityEntered = null;
         StoreItemApproved = null;
         ApprovedPerCase = null;
+        Breakdown = null;
         UnitId = null;
         LocationId = null;
         ExpiryDate = null;
@@ -472,6 +512,8 @@ public sealed class ImportLine : Entity<ImportLineId>
         if (Status != LineStatus.Confirmed)
             return Error.Custom("Intake.LineNotConfirmed", "Only confirmed lines can be committed.");
 
+        if (_allocations.Count > 1)
+            StockRestriction = StockAmendmentRestriction.MultipleLots;
         ReceiptWeightUnitId = receiptWeightUnitId;
         JournalId = journalId;
         PriceObservationId = priceObservationId;
@@ -499,6 +541,8 @@ public sealed class ImportLine : Entity<ImportLineId>
     {
         if (Status != LineStatus.Committed)
             return Error.Custom("Intake.LineNotCommitted", "Only a committed line can be amended.");
+        if (StockRestriction == StockAmendmentRestriction.MultipleLots)
+            return Error.Custom("Intake.MultipleLots", "This purchase spans several lots and needs a whole-line correction.");
         if (JournalId is null)
             return Error.Custom("Intake.LineNotFromIntakePurchase", "This line has no linked purchase to amend.");
 
