@@ -291,7 +291,7 @@ public sealed class IntakeReviewService(
 
         var pending = Session.Lines.FirstOrDefault(l => l.LineId == edit.LineId);
         var clear = !edit.CreateNew && pending?.ObservedCases is not null &&
-            (edit.Format is { UnitsPerCase: null } || pending.Match?.Pack?.Cleared == true
+            (edit.Format is { UnitsPerCase: null } || pending.ReviewPack?.Cleared == true
                 && edit.Format is null && edit.Quantity is null);
         if (!clear && edit.Quantity is not > 0)
             return Error.Custom("validation_failed", "Enter a quantity greater than zero.");

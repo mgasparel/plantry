@@ -19,6 +19,11 @@ public sealed record ReceiptMatch(Guid? StoreId, ItemSource Source, Guid? Produc
 {
     public bool Approved => Source is ItemSource.ApprovedPair or ItemSource.ApprovedDescription;
 
+    // A refreshed suggestion must never replace the unit already reviewed for a purchase.
+    public PackSuggestion? PackForReview(Guid? productId, Guid? unitId) =>
+        Pack is { } pack && (productId is null || pack.ProductId == productId)
+            && (unitId is null || pack.UnitId == unitId) ? pack : null;
+
     public static ReceiptMatch Recognize(Guid? storeId, ImportLine line, IEnumerable<StoreItemEvidence> candidates)
     {
         var description = line.ObservedDescription;

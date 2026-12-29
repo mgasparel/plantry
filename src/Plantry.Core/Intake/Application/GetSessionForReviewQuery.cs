@@ -58,6 +58,7 @@ public sealed record ReviewLineView(
     public ReceiptMatch? Match { get; init; }
     public PurchaseBreakdown? Breakdown { get; init; }
     public Guid? ProposedProductId => Match?.ProductId ?? SuggestedProductId;
+    public PackSuggestion? ReviewPack => IsNewProduct ? null : Match?.PackForReview(ProductId, UnitId);
 
     /// <summary>
     /// Projects a domain <see cref="ImportLine"/> onto its read view — the single mapping point shared by
