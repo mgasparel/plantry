@@ -5055,6 +5055,7 @@ export interface components {
             quantity?: null | number | string;
             quantityEntered?: boolean;
             format?: null | components["schemas"]["CaseFormat"];
+            breakdown?: null | components["schemas"]["PurchaseBreakdown"];
             basisToken?: null | string;
             /** Format: uuid */
             unitId?: null | string;
@@ -5064,7 +5065,6 @@ export interface components {
             expiryDate?: null | string;
             /** Format: double */
             price?: null | number | string;
-            breakdown?: null | components["schemas"]["PurchaseBreakdown"];
         };
         IntakeLineStatus: {
             /** Format: uuid */
@@ -5830,6 +5830,25 @@ export interface components {
             name: string;
             skus: components["schemas"]["SkuOption"][];
             defaults: components["schemas"]["ProductDefaults"];
+        };
+        PurchaseBreakdown: {
+            /** Format: int32 */
+            saleUnits?: null | number | string;
+            /** Format: int32 */
+            packsPerSaleUnit?: null | number | string;
+            /** Format: double */
+            quantityPerPack?: null | number | string;
+            portions?: null | components["schemas"]["PurchasePortion"][];
+        };
+        PurchasePortion: {
+            /** Format: double */
+            quantity: number | string;
+            /** Format: uuid */
+            unitId: string;
+            /** Format: uuid */
+            locationId: string;
+            /** Format: date */
+            expiryDate?: null | string;
         };
         RecentIntake: {
             /** Format: uuid */
@@ -6974,25 +6993,6 @@ export interface components {
             unitCode: null | string;
             isCompatible: boolean;
             isAutoSelected: boolean;
-        };
-        PurchaseBreakdown: {
-            /** Format: int32 */
-            saleUnits?: null | number | string;
-            /** Format: int32 */
-            packsPerSaleUnit?: null | number | string;
-            /** Format: double */
-            quantityPerPack?: null | number | string;
-            portions?: null | components["schemas"]["PurchasePortion"][];
-        };
-        PurchasePortion: {
-            /** Format: double */
-            quantity: number | string;
-            /** Format: uuid */
-            unitId: string;
-            /** Format: uuid */
-            locationId: string;
-            /** Format: date */
-            expiryDate?: null | string;
         };
     };
     responses: never;

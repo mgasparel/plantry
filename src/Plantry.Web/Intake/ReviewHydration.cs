@@ -4,8 +4,7 @@ using Plantry.Intake.Domain;
 namespace Plantry.Web.Intake;
 
 public sealed record CountPreview(decimal? Quantity, Guid UnitId, EstimateHydration? Estimate, string? BasisToken = null,
-    PackHydration? Pack = null,
-    PurchaseBreakdown? Breakdown = null);
+    PackHydration? Pack = null);
 public sealed record PackHydration(Guid ProductId, Guid UnitId, int? UnitsPerCase, bool Ambiguous, bool RequiresChoice, bool Cleared = false);
 
 public sealed record SessionHydration(

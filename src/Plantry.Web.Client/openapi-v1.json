@@ -11862,6 +11862,16 @@
               }
             ]
           },
+          "breakdown": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PurchaseBreakdown"
+              }
+            ]
+          },
           "basisToken": {
             "type": [
               "null",
@@ -11897,16 +11907,6 @@
               "string"
             ],
             "format": "double"
-          },
-          "breakdown": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/PurchaseBreakdown"
-              }
-            ]
           }
         }
       },
@@ -15246,6 +15246,80 @@
           },
           "defaults": {
             "$ref": "#/components/schemas/ProductDefaults"
+          }
+        }
+      },
+      "PurchaseBreakdown": {
+        "type": "object",
+        "properties": {
+          "saleUnits": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "packsPerSaleUnit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "quantityPerPack": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "portions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PurchasePortion"
+            }
+          }
+        }
+      },
+      "PurchasePortion": {
+        "required": [
+          "quantity",
+          "unitId",
+          "locationId"
+        ],
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiryDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -20101,80 +20175,6 @@
           },
           "isAutoSelected": {
             "type": "boolean"
-          }
-        }
-      },
-      "PurchaseBreakdown": {
-        "type": "object",
-        "properties": {
-          "saleUnits": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "packsPerSaleUnit": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "quantityPerPack": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "portions": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/PurchasePortion"
-            }
-          }
-        }
-      },
-      "PurchasePortion": {
-        "type": "object",
-        "required": [
-          "quantity",
-          "unitId",
-          "locationId"
-        ],
-        "properties": {
-          "quantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "unitId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "locationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "expiryDate": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date"
           }
         }
       }
