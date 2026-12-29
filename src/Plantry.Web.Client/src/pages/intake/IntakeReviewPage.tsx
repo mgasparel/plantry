@@ -278,7 +278,10 @@ function ReviewWorkspace({ data }: { data: Review }) {
           estimate: result.estimate,
           pack: result.pack,
           quantityBaseline,
-          ...(current.quantityEntered ? {} : quantityBaseline),
+          ...(current.quantityEntered || current.breakdown ? {} : quantityBaseline),
+          needsReview: current.needsReview || !!current.breakdown && (
+            current.unitId !== result.unitId || Number(current.quantity) !== Number(result.quantity)
+          ),
         };
         next.quantityEntered = current.quantityEntered && differsFromBaseline(next);
         return { ...prev, [lineId]: next };
@@ -321,19 +324,20 @@ function ReviewWorkspace({ data }: { data: Review }) {
     const previous = draft(row);
     const changedMatch =
       previous.productId !== next.productId || previous.stagedProductId !== next.stagedProductId;
-    const changedItem = changedMatch || previous.unitId !== next.unitId || previous.skuId !== next.skuId ||
-      previous.newProductName !== next.newProductName;
+    const changedItem = changedMatch || previous.skuId !== next.skuId ||
+      previous.unitId !== next.unitId && previous.breakdown === next.breakdown;
     if (changedItem)
-      next = { ...next, breakdown: undefined, format: row.approvedPerCase == null ? undefined : { unitsPerCase: null } };
+      next = { ...next, format: row.approvedPerCase == null || next.breakdown ? undefined : { unitsPerCase: null } };
     if (changedMatch) next = {
       ...next, approveStoreItem: undefined, previewPending: false, previewError: undefined,
-      format: row.itemSource ? undefined : next.format,
+      pack: null,
+      format: row.itemSource || next.breakdown ? undefined : next.format,
     };
-    if (previous.pack && previous.unitId !== next.unitId && !changedMatch)
+    if (previous.pack && previous.unitId !== next.unitId && !changedMatch && !next.breakdown)
       next = { ...next, quantity: '', quantityEntered: false };
     if (row.itemSource && row.observedCases != null && !row.measured &&
         (changedMatch || previous.format !== next.format && previous.unitId === next.unitId)) {
-      next = { ...next, pack: changedMatch ? null : next.pack, quantity: '', quantityEntered: false };
+      next = { ...next, quantity: next.breakdown ? next.quantity : '', quantityEntered: false };
       if (next.productId) {
         requestPreview({ lineId, productId: next.productId, size: next.format?.unitsPerCase,
           revision: previewRevision.current });
@@ -353,7 +357,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
     }
     if (row.measured && changedMatch) {
       const deliberate = Number(previous.quantity) > 0 &&
-        (previous.quantityEntered || previous.quantityBaseline?.deliberate);
+        (previous.quantityEntered || previous.quantityBaseline?.deliberate || !!previous.breakdown);
       next = {
         ...next,
         estimate: null,
@@ -445,7 +449,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
     const clearing = !!current.pack && (current.format?.unitsPerCase === null ||
       current.pack.cleared && !current.format);
     const canSave = !current.previewError &&
-      (complete(current) || clearing && !!current.productId && !current.needsReview && !current.breakdown?.portions);
+      (complete(current, row) || clearing && !!current.productId && !current.needsReview && !current.breakdown?.portions);
     return (
       <form
         ref={editing ? undefined : form}
@@ -478,7 +482,9 @@ function ReviewWorkspace({ data }: { data: Review }) {
             <button
               type="button"
               className={ghost}
-              onClick={() => transition(row.line.lineId, 'reopen')}
+              onClick={() => current.breakdown
+                ? change(row, selectProduct(current))
+                : transition(row.line.lineId, 'reopen')}
             >
               Wrong product — review again
             </button>

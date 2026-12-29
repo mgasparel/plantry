@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { IntakeOptions, PurchasePortion, ReviewRow, StagedProduct } from '../../api/slice6';
 import { Badge, SegmentedControl, uiStyles as ui } from '../../components/ui/Primitives';
-import { approvedSizeFor, differsFromBaseline, selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
+import { approvedSizeFor, caseSizeFor, differsFromBaseline, selectManualProduct, selectProduct, selectStaged, type Draft } from './intakeReviewLogic';
 import { ghost, secondary } from './IntakeCommon';
 import styles from './Intake.module.css';
 
@@ -101,8 +101,7 @@ export function LineFields({
   const product = options.products.find((p) => p.id === draft.productId);
   const pack = draft.pack;
   const approvedSize = approvedSizeFor(row, draft);
-  const size = draft.format ? draft.format.unitsPerCase : approvedSize ??
-    (pack?.requiresChoice ? null : pack?.unitsPerCase);
+  const size = caseSizeFor(row, draft);
   const fixedTotal = !!pack || draft.breakdown?.saleUnits != null || !!(row?.observedCases && size);
   const update = (change: Partial<Draft>) => {
     if (fixedTotal && change.quantity !== undefined && !('breakdown' in change)) return;
@@ -486,7 +485,11 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
     quantity, unitId: draft.unitId, locationId: draft.locationId, expiryDate: draft.expiryDate,
   });
   const portions = saved?.portions;
-  const needsPackReview = uniform && portions && !packsMatch(uniform, portions);
+  const needsPackReview = uniform && saved && (
+    Number(saved.quantityPerPack) !== Number(uniform.quantityPerPack) ||
+    !!portions && !packsMatch(uniform, portions) ||
+    !!draft.pack && draft.pack.unitId !== draft.unitId
+  );
   const setPacks = (saleUnits: number, packsPerSaleUnit: number, quantityPerPack: number) => {
     onChange({
       quantity: Math.round(saleUnits * packsPerSaleUnit * quantityPerPack * 1e6) / 1e6,
@@ -512,8 +515,14 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
       )}
       {uniform && <span className={ui.hint}>{count} {count === 1 ? 'pack' : 'packs'} of {uniform.quantityPerPack}</span>}
       {count > maxTrackedAllocations && <p role="alert">Split this purchase into smaller purchases.</p>}
+      {cases && !size && saved && <p role="alert">Choose a case size for this product before saving.</p>}
       {needsPackReview && (
-        <p role="alert">Review the pack changes before saving. Apply them to the saved locations and dates or use one location.</p>
+        <p role="alert">
+          Review the pack changes before saving.
+          {draft.pack && draft.pack.unitId !== draft.unitId &&
+            ' New unit: ' + options.units.find(u => u.id === draft.pack?.unitId)?.code + '.'}
+          {' '}Apply the changes to the saved locations and dates or use one location.
+        </p>
       )}
       {portions?.map((part, index) => (
         <div key={index} className={styles.grid}>
@@ -555,13 +564,17 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
             breakdown: { portions: [...(portions ?? [portion(draft.quantity)]), portion('')] },
           })}>{portions ? 'Add portion' : 'Split into known portions'}</button>
         )}
-        {portions && uniform && needsPackReview &&
+        {uniform && needsPackReview &&
           Number.isSafeInteger(count) && count > 0 && count <= maxTrackedAllocations && (
-          <button type="button" className={secondary} onClick={() => onChange({
-            breakdown: { ...uniform, portions: Array.from({ length: count }, (_, index) => ({
-              ...(portions[index] ?? portion(uniform.quantityPerPack!)), quantity: uniform.quantityPerPack!,
-            })) },
-          })}>Apply pack changes</button>
+          <button type="button" className={secondary} onClick={() => {
+            const unitId = draft.pack?.unitId ?? draft.unitId;
+            onChange({
+              unitId, quantity: Math.round(count * Number(uniform.quantityPerPack) * 1e6) / 1e6,
+              breakdown: { ...uniform, portions: portions && Array.from({ length: count }, (_, index) => ({
+                ...(portions[index] ?? portion(uniform.quantityPerPack!)), quantity: uniform.quantityPerPack!, unitId,
+              })) },
+            });
+          }}>Apply pack changes</button>
         )}
         {portions && uniform && <button type="button" className={ghost}
           onClick={() => onChange({ breakdown: { ...uniform, portions: null } })}>Use one location</button>}
@@ -578,17 +591,25 @@ function packsMatch(breakdown: NonNullable<Draft['breakdown']>, portions: Purcha
     portions.every(part => Number(part.quantity) === Number(breakdown.quantityPerPack));
 }
 
-export function complete(draft: Draft) {
+export function complete(draft: Draft, row?: ReviewRow) {
   const portions = draft.breakdown?.portions;
+  if (draft.breakdown && row?.observedCases != null && !row.measured &&
+      (Number(draft.breakdown.saleUnits) !== Number(row.observedCases) ||
+       Number(draft.breakdown.packsPerSaleUnit) !== 1 ||
+       Number(draft.breakdown.quantityPerPack) !== Number(caseSizeFor(row, draft)) ||
+       draft.pack && draft.pack.unitId !== draft.unitId))
+    return false;
   if (draft.breakdown?.saleUnits != null) {
     const units = Number(draft.breakdown.saleUnits);
     const packs = Number(draft.breakdown.packsPerSaleUnit);
     const count = units * packs;
     if (!Number.isInteger(units) || !Number.isInteger(packs) || units < 1 || packs < 1 ||
-        count > maxTrackedAllocations || (portions && !packsMatch(draft.breakdown, portions)))
+        count > maxTrackedAllocations || (portions && !packsMatch(draft.breakdown, portions)) ||
+        Math.round(count * Number(draft.breakdown.quantityPerPack) * 1e6) !==
+        Math.round(Number(draft.quantity) * 1e6))
       return false;
   }
-  if (portions && (portions.some(p => !p.locationId || Number(p.quantity) <= 0) ||
+  if (portions && (portions.some(p => p.unitId !== draft.unitId || !p.locationId || Number(p.quantity) <= 0) ||
       portions.reduce((sum, p) => sum + Math.round(Number(p.quantity) * 1e6), 0) !==
       Math.round(Number(draft.quantity) * 1e6))) return false;
   return Boolean(
