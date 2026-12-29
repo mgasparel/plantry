@@ -321,8 +321,9 @@ function ReviewWorkspace({ data }: { data: Review }) {
     const previous = draft(row);
     const changedMatch =
       previous.productId !== next.productId || previous.stagedProductId !== next.stagedProductId;
-    if (changedMatch || previous.unitId !== next.unitId || previous.skuId !== next.skuId ||
-        previous.newProductName !== next.newProductName)
+    const changedItem = changedMatch || previous.unitId !== next.unitId || previous.skuId !== next.skuId ||
+      previous.newProductName !== next.newProductName;
+    if (changedItem)
       next = { ...next, breakdown: undefined, format: row.approvedPerCase == null ? undefined : { unitsPerCase: null } };
     if (changedMatch) next = {
       ...next, approveStoreItem: undefined, previewPending: false, previewError: undefined,
@@ -339,7 +340,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
         next = { ...next, previewPending: true, previewError: undefined };
       }
     }
-    if (!changedMatch && row.observedCases != null && previous.format !== next.format &&
+    if (!changedItem && row.observedCases != null && previous.format !== next.format &&
         next.format && !row.measured) {
       next = {
         ...next,
