@@ -164,6 +164,47 @@ describe('Intake', () => {
     expect(submit.mock.calls[1]![0]).toEqual({ ...submit.mock.calls[0]![0], merchantText: 'Market' });
   });
 
+  it('keeps the two saved pack destinations and dates when regrouping a manual line', async () => {
+    const options = { ...ref, locations: [...ref.locations, { id: 'garage', name: 'Garage' }] };
+    vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
+    const submit = vi.spyOn(intakeApi, 'log').mockRejectedValue(new Error('Connection lost'));
+    display(<IntakeManualPage />);
+    fireEvent.click(await screen.findByText('+ Add line'));
+    fireEvent.click(screen.getByText('Milk'));
+    fireEvent.click(screen.getByText('Set pack sizes'));
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Quantity per pack'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Choose locations by pack'));
+    fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'garage' } });
+    fireEvent.change(screen.getByLabelText('Pack 2 expiry'), { target: { value: '2026-08-24' } });
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Milk'));
+
+    const quantity = screen.getByLabelText('Quantity');
+    expect(quantity).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Increase quantity')).toBeDisabled();
+    expect(screen.getByLabelText('Decrease quantity')).toBeDisabled();
+    fireEvent.change(quantity, { target: { value: '25' } });
+    fireEvent.change(quantity, { target: { value: '24' } });
+    fireEvent.change(screen.getByLabelText('Purchased units'), { target: { value: '1' } });
+    expect(screen.getByText('Save line')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Review the pack changes');
+    fireEvent.change(screen.getByLabelText('Packs per unit'), { target: { value: '2' } });
+    expect(screen.getByText('Save line')).toBeEnabled();
+    expect(quantity).toHaveValue(24);
+    expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.click(screen.getByText('Save line'));
+    fireEvent.click(screen.getByText('Log purchase'));
+    await screen.findByText('Connection lost');
+    expect(submit.mock.calls[0]![0].lines?.[0]).toMatchObject({
+      quantity: 24, breakdown: { saleUnits: 1, packsPerSaleUnit: 2, quantityPerPack: 12,
+        portions: [
+          { locationId: 'fridge', quantity: 12, expiryDate: '2026-08-21' },
+          { locationId: 'garage', quantity: 12, expiryDate: '2026-08-24' },
+        ] },
+    });
+  });
+
   it('retries the exact manual purchase across midnight and starts a new purchase with a fresh UUIDv7', async () => {
     const options = { ...ref, locations: [...ref.locations, { id: 'garage', name: 'Garage' }] };
     vi.spyOn(intakeApi, 'options').mockResolvedValue({ today: '2026-08-15', currencySymbol: '$', reference: options });
@@ -295,6 +336,14 @@ describe('Intake', () => {
     expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
     expect(screen.getByLabelText('Pack 1 expiry')).toHaveValue('2026-08-22');
     expect(screen.getByLabelText('Pack 2 expiry')).toHaveValue('2026-08-24');
+    fireEvent.change(screen.getByLabelText(/Units per case/), { target: { value: '8' } });
+    expect(screen.getByText('Save changes')).toBeDisabled();
+    expect(screen.getByLabelText('Pack 2 location')).toHaveValue('garage');
+    fireEvent.click(screen.getByText('Apply pack changes'));
+    expect(screen.getByText('Save changes')).toBeEnabled();
+    expect(screen.getByLabelText('Quantity')).toHaveValue(16);
+    fireEvent.change(screen.getByLabelText(/Units per case/), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Apply pack changes'));
     fireEvent.change(screen.getByLabelText('Pack 1 expiry'), { target: { value: '2026-08-23' } });
     fireEvent.change(screen.getByLabelText('Pack 2 location'), { target: { value: 'fridge' } });
     fireEvent.click(screen.getByText('Save changes'));

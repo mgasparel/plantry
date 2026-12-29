@@ -332,12 +332,23 @@ function ReviewWorkspace({ data }: { data: Review }) {
       next = { ...next, quantity: '', quantityEntered: false };
     if (row.itemSource && row.observedCases != null && !row.measured &&
         (changedMatch || previous.format !== next.format && previous.unitId === next.unitId)) {
-      next = { ...next, breakdown: undefined, pack: changedMatch ? null : next.pack, quantity: '', quantityEntered: false };
+      next = { ...next, pack: changedMatch ? null : next.pack, quantity: '', quantityEntered: false };
       if (next.productId) {
         requestPreview({ lineId, productId: next.productId, size: next.format?.unitsPerCase,
           revision: previewRevision.current });
         next = { ...next, previewPending: true, previewError: undefined };
       }
+    }
+    if (!changedMatch && row.observedCases != null && previous.format !== next.format &&
+        next.format && !row.measured) {
+      next = {
+        ...next,
+        ...(next.breakdown && {
+          breakdown: { ...next.breakdown, quantityPerPack: next.format.unitsPerCase },
+          edited: { ...next.edited, breakdown: true },
+        }),
+        quantity: next.format.unitsPerCase == null ? '' : Number(row.observedCases) * next.format.unitsPerCase,
+      };
     }
     if (row.measured && changedMatch) {
       const deliberate = Number(previous.quantity) > 0 &&
@@ -433,7 +444,7 @@ function ReviewWorkspace({ data }: { data: Review }) {
     const clearing = !!current.pack && (current.format?.unitsPerCase === null ||
       current.pack.cleared && !current.format);
     const canSave = !current.previewError &&
-      (complete(current) || clearing && !!current.productId && !current.needsReview);
+      (complete(current) || clearing && !!current.productId && !current.needsReview && !current.breakdown?.portions);
     return (
       <form
         ref={editing ? undefined : form}

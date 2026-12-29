@@ -472,6 +472,51 @@ public sealed class IntakeCommitTests(PostgresFixture db, ITestOutputHelper outp
     }
 
     [Fact]
+    public async Task Different_sale_formats_keep_their_own_facts_and_three_linked_lots_per_purchase()
+    {
+        await using var setup = NewIntakeDb();
+        var each = CatalogUnit.Create(_household, "ea", "each", Dimension.Count, 1m, isBase: true);
+        var product = Product.Create(_household, "Buns", each.Id, Clock);
+        setup.Units.Add(each);
+        setup.Products.Add(product);
+        await setup.SaveChangesAsync();
+
+        var purchases = new[] { (Id: ImportSessionId.New(), Units: 1, Packs: 3),
+                                (Id: ImportSessionId.New(), Units: 3, Packs: 1) };
+        foreach (var purchase in purchases)
+        {
+            var input = new ManualPurchaseLineInput(product.Id.Value, null, null, 12m, each.Id.Value, _locationId,
+                12m, Breakdown: new(purchase.Units, purchase.Packs, 4m));
+            Assert.Equal(purchase.Id, (await Manual(setup, purchase.Id, [input]).ExecuteAsync()).Value);
+        }
+
+        await using var verify = NewIntakeDb();
+        Assert.Equal(6, await verify.StockEntries.CountAsync());
+        Assert.Equal(2, await verify.PriceObservations.CountAsync());
+        foreach (var purchase in purchases)
+        {
+            var line = await verify.ImportLines.Include(l => l.Allocations).SingleAsync(l => l.SessionId == purchase.Id);
+            Assert.Equal(purchase.Units, line.Breakdown!.SaleUnits);
+            Assert.Equal(purchase.Packs, line.Breakdown.PacksPerSaleUnit);
+            Assert.Equal(4m, line.Breakdown.QuantityPerPack);
+            Assert.Equal(3, line.Allocations.Count);
+            var movements = await verify.StockMovements.Where(m => m.SourceRef == line.Id.Value).ToListAsync();
+            Assert.Equal(3, movements.Count);
+            Assert.Equal(3, movements.Select(m => m.StockEntryId).Distinct().Count());
+            foreach (var allocation in line.Allocations)
+            {
+                var movement = Assert.Single(movements, m => m.PurchaseAllocationId == allocation.Id);
+                var lot = await verify.StockEntries.SingleAsync(l => l.Id == movement.StockEntryId);
+                Assert.Equal(4m, lot.Quantity);
+                Assert.Equal(4m, movement.Delta);
+            }
+            var price = await verify.PriceObservations.SingleAsync(p => p.SourceRef == purchase.Id.Value);
+            Assert.Equal(12m, price.Quantity);
+            Assert.Equal(12m, price.Price);
+        }
+    }
+
+    [Fact]
     public async Task Concurrent_manual_submissions_and_lost_response_recover_the_same_purchase()
     {
         var id = ImportSessionId.New();

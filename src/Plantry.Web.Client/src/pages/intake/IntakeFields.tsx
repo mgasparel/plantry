@@ -98,7 +98,14 @@ export function LineFields({
 }) {
   const quantityId = useId();
   const [search, setSearch] = useState('');
+  const product = options.products.find((p) => p.id === draft.productId);
+  const pack = draft.pack;
+  const approvedSize = approvedSizeFor(row, draft);
+  const size = draft.format ? draft.format.unitsPerCase : approvedSize ??
+    (pack?.requiresChoice ? null : pack?.unitsPerCase);
+  const fixedTotal = !!pack || draft.breakdown?.saleUnits != null || !!(row?.observedCases && size);
   const update = (change: Partial<Draft>) => {
+    if (fixedTotal && change.quantity !== undefined && !('breakdown' in change)) return;
     const next = { ...draft, ...change };
     if (row) {
       next.edited = { ...draft.edited };
@@ -107,17 +114,10 @@ export function LineFields({
         if (field in change) next.edited[field] = true;
       }
     }
-    if (change.unitId !== undefined || change.quantity !== undefined && !('breakdown' in change))
-      next.breakdown = undefined;
     if (row && (change.quantity !== undefined || draft.quantityEntered))
       next.quantityEntered = differsFromBaseline(next);
     onChange(next);
   };
-  const product = options.products.find((p) => p.id === draft.productId);
-  const pack = draft.pack;
-  const approvedSize = approvedSizeFor(row, draft);
-  const size = draft.format ? draft.format.unitsPerCase : approvedSize ??
-    (pack?.requiresChoice ? null : pack?.unitsPerCase);
   const choice = row?.itemSource === 'Identifier' || row?.itemSource === 'Description' ||
     row?.itemSource === 'Flagged' || row?.itemSource === 'Ambiguous';
   const match = product && row?.prefill.productId === product.id;
@@ -370,7 +370,7 @@ export function LineFields({
             <button
               type="button"
               className={ghost}
-              disabled={!!pack || Number(draft.quantity) <= 1}
+              disabled={fixedTotal || Number(draft.quantity) <= 1}
               aria-label="Decrease quantity"
               onClick={() => update({ quantity: String(Number(draft.quantity) - 1) })}
             >
@@ -384,13 +384,13 @@ export function LineFields({
               step="any"
               required={!clearing}
               value={draft.quantity}
-              readOnly={!!pack}
+              readOnly={fixedTotal}
               onChange={(event) => update({ quantity: event.target.value })}
             />
             <button
               type="button"
               className={ghost}
-              disabled={!!pack}
+              disabled={fixedTotal}
               aria-label="Increase quantity"
               onClick={() => update({ quantity: String(Number(draft.quantity) + 1) })}
             >
@@ -400,7 +400,7 @@ export function LineFields({
         </div>
         <Picker
           title="Unit"
-          disabled={!!pack}
+          disabled={!!pack || !!draft.breakdown}
           choices={options.units}
           value={draft.unitId}
           onChange={(unitId) => update({ unitId })}
@@ -437,6 +437,14 @@ export function LineFields({
           </label>
         )}
       </div>
+      {clearing && draft.breakdown?.portions && (
+        <div className={styles.actions}>
+          <p role="alert">Clearing the case size also clears the saved pack locations and dates.</p>
+          <button type="button" className={ghost} onClick={() => update({ breakdown: undefined })}>
+            Clear pack locations and dates
+          </button>
+        </div>
+      )}
       {!clearing && draft.unitId && draft.locationId && (Number(draft.quantity) > 0 || draft.breakdown) && (
         <PurchaseLots draft={draft} options={options} onChange={update}
           measured={!!row?.measured} cases={row?.observedCases} size={size} />
@@ -478,10 +486,11 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
     quantity, unitId: draft.unitId, locationId: draft.locationId, expiryDate: draft.expiryDate,
   });
   const portions = saved?.portions;
+  const needsPackReview = uniform && portions && !packsMatch(uniform, portions);
   const setPacks = (saleUnits: number, packsPerSaleUnit: number, quantityPerPack: number) => {
     onChange({
       quantity: Math.round(saleUnits * packsPerSaleUnit * quantityPerPack * 1e6) / 1e6,
-      breakdown: { saleUnits, packsPerSaleUnit, quantityPerPack },
+      breakdown: { saleUnits, packsPerSaleUnit, quantityPerPack, portions },
     });
   };
   return (
@@ -503,6 +512,9 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
       )}
       {uniform && <span className={ui.hint}>{count} {count === 1 ? 'pack' : 'packs'} of {uniform.quantityPerPack}</span>}
       {count > maxTrackedAllocations && <p role="alert">Split this purchase into smaller purchases.</p>}
+      {needsPackReview && (
+        <p role="alert">Review the pack changes before saving. Apply them to the saved locations and dates or use one location.</p>
+      )}
       {portions?.map((part, index) => (
         <div key={index} className={styles.grid}>
           {!uniform && (
@@ -543,6 +555,14 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
             breakdown: { portions: [...(portions ?? [portion(draft.quantity)]), portion('')] },
           })}>{portions ? 'Add portion' : 'Split into known portions'}</button>
         )}
+        {portions && uniform && needsPackReview &&
+          Number.isSafeInteger(count) && count > 0 && count <= maxTrackedAllocations && (
+          <button type="button" className={secondary} onClick={() => onChange({
+            breakdown: { ...uniform, portions: Array.from({ length: count }, (_, index) => ({
+              ...(portions[index] ?? portion(uniform.quantityPerPack!)), quantity: uniform.quantityPerPack!,
+            })) },
+          })}>Apply pack changes</button>
+        )}
         {portions && uniform && <button type="button" className={ghost}
           onClick={() => onChange({ breakdown: { ...uniform, portions: null } })}>Use one location</button>}
         {saved && !cases && <button type="button" className={ghost} onClick={() => onChange({ breakdown: undefined })}>
@@ -553,10 +573,21 @@ function PurchaseLots({ draft, options, onChange, measured, cases, size }: {
   );
 }
 
+function packsMatch(breakdown: NonNullable<Draft['breakdown']>, portions: PurchasePortion[]) {
+  return portions.length === Number(breakdown.saleUnits) * Number(breakdown.packsPerSaleUnit) &&
+    portions.every(part => Number(part.quantity) === Number(breakdown.quantityPerPack));
+}
+
 export function complete(draft: Draft) {
   const portions = draft.breakdown?.portions;
-  if (Number(draft.breakdown?.saleUnits) * Number(draft.breakdown?.packsPerSaleUnit) > maxTrackedAllocations)
-    return false;
+  if (draft.breakdown?.saleUnits != null) {
+    const units = Number(draft.breakdown.saleUnits);
+    const packs = Number(draft.breakdown.packsPerSaleUnit);
+    const count = units * packs;
+    if (!Number.isInteger(units) || !Number.isInteger(packs) || units < 1 || packs < 1 ||
+        count > maxTrackedAllocations || (portions && !packsMatch(draft.breakdown, portions)))
+      return false;
+  }
   if (portions && (portions.some(p => !p.locationId || Number(p.quantity) <= 0) ||
       portions.reduce((sum, p) => sum + Math.round(Number(p.quantity) * 1e6), 0) !==
       Math.round(Number(draft.quantity) * 1e6))) return false;
